@@ -1,0 +1,571 @@
+<!--
+=====================================================================
+ResidentPortalTest.html - RESIDENTS PORTAL (TEST COPY - NOT VERSION-NUMBERED)
+=====================================================================
+
+DOCUMENT INFORMATION:
+  File Name:        ResidentPortalTest.html
+  Github Filename:   ResidentPortalTest.html  (when tested and approved, take a version number then and replace ResidentPortal.html)
+  System:           Lake Illawong Management Central System
+  Component Type:   Resident Portal (Public Hub)
+  Frontend Version: TEST (unnumbered; live portal remains V3.8.1)
+  Status:           TEST
+  Created:          Apr 2026
+  Last Modified:    Dec 2026
+
+VERSION HISTORY:
+  TEST COPY (Dec 2026, no version number yet): Redesign to small cards in four functional groups, matching the Zone Rep and Operations portals.
+    (1) Every card has an icon, a title and an always-visible one-line subtitle (phones have no hover). On desktop, hovering a card also shows a fuller description (same data-desc pattern as the Zone Rep Portal).
+    (2) Groups: Problems & Repairs; Village Life; Documents & Safety; Concerns & Disputes.
+    (3) New card: Public Documents (PublicDocuments.html).
+    (4) Emergency Procedures is now an in-page panel (was a browser alert box). Phone numbers are tap-to-call. Never gated.
+    (5) Phone-first sizing: two cards across, taller cards, larger text.
+    (6) Removed: Quick Actions strip, the old large service cards, the header description paragraph, and all unused code (API_URL, updateContactDetails, showMyHistory, showHelp, showContact, showPrivacy, smooth-scroll handler, performance log).
+    (7) The red "Something went wrong. Please refresh the page." toast is gone. Page errors are now written to the console only (the real cause is still to be found from an iPhone console).
+    (8) Book Facilities, Community Surveys and Document Library cards are commented out, not deleted (not in production).
+    Unchanged: VerificationModal.init settings, openGatedModule(), logout(), Back to System Hub, Log Out at the foot of the page, all routes.
+  V3.8.1 (Nov 2026): Log Out added; old information section and footer removed.
+  (Older history is in V3.8.1.)
+
+AUTHENTICATION:
+  Public hub - no OTP required at portal level.
+  Gated modules fire OTP via VerificationModal.js.
+  Session Key: lakeIllawongVerified | smsOnly: false
+
+MODULES (9 cards):
+  Problems & Repairs
+    1. Report a Problem     -> ResidentSubmissionForm.html (public)
+    2. My Problem History   -> ResidentHistory.html (public)
+    3. Problem Queue        -> ProblemQueue.html?portal=residents (public)
+  Village Life
+    4. Resident Directory   -> ResidentDirectory.html?portal=residents (GATED via portal)
+    5. Update My Details    -> ResidentDetailsUpdate.html (GATED via portal)
+  Documents & Safety
+    6. Public Documents     -> PublicDocuments.html (public)
+    7. Emergency Procedures -> in-page panel (always public)
+  Concerns & Disputes
+    8. Lodge a Dispute      -> https://lake-illawong-maintenance.netlify.app/RelationsForm.html (self-gated)
+ 9. My Disputes          -> https://lake-illawong-maintenance.netlify.app/RelationsStatus.html (self-gated)
+  Commented out (not in production): Book Facilities, Community Surveys, Document Library (documents still being loaded)
+=====================================================================
+-->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Residents Portal - Lake Illawong</title>
+    <meta name="description" content="Community hub for Lake Illawong residents with problem requests, directory, and village information">
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+
+        :root {
+            --glass-bg:           rgba(255, 255, 255, 0.08);
+            --glass-bg-hover:     rgba(255, 255, 255, 0.12);
+            --glass-bg-strong:    rgba(255, 255, 255, 0.15);
+            --glass-border:       rgba(255, 255, 255, 0.15);
+            --glass-border-hover: rgba(255, 255, 255, 0.30);
+            --glass-blur:         blur(15px);
+            --glass-text:         #ffffff;
+            --glass-text-muted:   rgba(255, 255, 255, 0.70);
+            --glass-text-subtle:  rgba(255, 255, 255, 0.50);
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+            background: linear-gradient(135deg, #1e40af 0%, #1e3a8a 100%);
+            min-height: 100vh;
+            color: #ffffff;
+            line-height: 1.6;
+        }
+
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+
+        /* Header (transparent with logo) */
+        .header {
+            background: transparent;
+            position: relative;
+            text-align: center;
+            padding: 30px;
+            margin-bottom: 50px;
+            color: white;
+        }
+        .header-content {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 25px;
+            flex-wrap: wrap;
+        }
+        .logo-container { flex-shrink: 0; }
+        .logo-image { width: 120px; height: 120px; border-radius: 50%; object-fit: cover; padding: 5px; }
+        .header-text { text-align: center; }
+        .header-title {
+            font-size: 2.2rem;
+            font-weight: 700;
+            line-height: 1.1;
+            color: white;
+            text-shadow: 2px 2px 4px rgba(0, 0, 0, 0.3);
+        }
+        .header::after {
+            content: '';
+            position: absolute;
+            bottom: -20px;
+            left: 50%;
+            transform: translateX(-50%);
+            width: 80%;
+            height: 2px;
+            background: linear-gradient(90deg,
+                transparent 0%, rgba(255,255,255,0.3) 10%,
+                rgba(255,255,255,0.8) 50%, rgba(255,255,255,0.3) 90%,
+                transparent 100%);
+            border-radius: 2px;
+        }
+
+        /* Back button (glass) */
+        .btn-back-glass {
+            background: rgba(255, 255, 255, 0.08);
+            backdrop-filter: blur(15px);
+            -webkit-backdrop-filter: blur(15px);
+            border: 1px solid rgba(255, 255, 255, 0.15);
+            color: white;
+            padding: 10px 22px;
+            border-radius: 2px;
+            font-weight: 600;
+            cursor: pointer;
+            font-size: 0.9rem;
+            transition: all 0.2s;
+            min-height: 44px;
+        }
+        .btn-back-glass:hover { background: rgba(255, 255, 255, 0.15); border-color: rgba(255, 255, 255, 0.30); }
+        .top-bar { margin-bottom: 20px; }
+        .logout-container { text-align: center; margin-top: 30px; }
+
+        /* Groups */
+        .glass-panel {
+            background: var(--glass-bg);
+            backdrop-filter: var(--glass-blur);
+            -webkit-backdrop-filter: var(--glass-blur);
+            border: 1px solid var(--glass-border);
+            border-radius: 2px;
+            color: var(--glass-text);
+            padding: 20px;
+            margin-bottom: 20px;
+        }
+        .group-title {
+            font-size: 0.8rem;
+            font-weight: 700;
+            color: var(--glass-text-muted);
+            text-transform: uppercase;
+            letter-spacing: 0.08em;
+            margin-bottom: 14px;
+        }
+
+        /* Cards */
+        .glass-card-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+            gap: 16px;
+        }
+        .glass-nav-card {
+            position: relative;
+            background: var(--glass-bg);
+            backdrop-filter: var(--glass-blur);
+            -webkit-backdrop-filter: var(--glass-blur);
+            border: 1px solid var(--glass-border);
+            border-radius: 2px;
+            padding: 20px 14px;
+            cursor: pointer;
+            transition: all 0.2s;
+            text-align: center;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            gap: 6px;
+            min-height: 130px;
+            color: var(--glass-text);
+            -webkit-tap-highlight-color: transparent;
+        }
+        .glass-nav-card:hover,
+        .glass-nav-card:focus-visible {
+            background: var(--glass-bg-hover);
+            border-color: var(--glass-border-hover);
+            transform: translateY(-2px);
+            box-shadow: 0 6px 20px rgba(0,0,0,0.15);
+            outline: none;
+        }
+        .nav-icon { font-size: 1.9rem; line-height: 1; }
+        .nav-title { font-weight: 600; font-size: 1rem; line-height: 1.25; }
+        .nav-sub { font-size: 0.85rem; color: var(--glass-text-muted); line-height: 1.3; }
+
+        /* Hover description: desktop mouse only (phones and tablets never see it) */
+        @media (hover: hover) and (min-width: 769px) {
+            .glass-nav-card[data-desc]::after {
+                content: attr(data-desc);
+                position: absolute;
+                bottom: calc(100% + 8px);
+                left: 50%;
+                transform: translateX(-50%);
+                width: 240px;
+                background: rgba(15, 23, 42, 0.95);
+                border: 1px solid var(--glass-border-hover);
+                border-radius: 2px;
+                color: white;
+                font-size: 0.8rem;
+                font-weight: 400;
+                line-height: 1.4;
+                padding: 8px 10px;
+                text-align: left;
+                pointer-events: none;
+                opacity: 0;
+                transition: opacity 0.15s;
+                z-index: 50;
+            }
+            .glass-nav-card[data-desc]:hover::after { opacity: 1; }
+        }
+
+        @media (max-width: 768px) {
+            .container { padding: 15px; }
+            .header { padding: 20px; }
+            .header-title { font-size: 1.8rem; }
+            .glass-card-grid { grid-template-columns: 1fr 1fr; gap: 10px; }
+            .glass-nav-card { min-height: 130px; padding: 14px 10px; }
+        }
+        @media (max-width: 480px) {
+            .header-content { flex-direction: column; gap: 15px; }
+            .logo-image { width: 70px; height: 70px; }
+            .glass-panel { padding: 14px; }
+        }
+
+        /* Emergency panel (glass modal) */
+        .glass-modal-overlay {
+            position: fixed;
+            top: 0; left: 0; right: 0; bottom: 0;
+            background: rgba(0, 0, 0, 0.5);
+            backdrop-filter: blur(4px);
+            -webkit-backdrop-filter: blur(4px);
+            z-index: 1000;
+            display: none;
+            align-items: center;
+            justify-content: center;
+            padding: 20px;
+        }
+        .glass-modal-overlay.open { display: flex; }
+        .em-modal {
+            background: #1e3a8a;
+            border: 1px solid var(--glass-border);
+            border-radius: 4px;
+            width: 100%;
+            max-width: 560px;
+            max-height: 90vh;
+            overflow-y: auto;
+            box-shadow: 0 20px 60px rgba(0,0,0,0.3);
+            color: var(--glass-text);
+        }
+        .modal-header-gradient {
+            background: linear-gradient(90deg, #1e40af 0%, #1e3a8a 100%);
+            color: white;
+            padding: 18px 22px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            position: sticky;
+            top: 0;
+            z-index: 10;
+            font-weight: 700;
+            font-size: 1.1rem;
+        }
+        .em-body { padding: 20px 22px; }
+        .em-section { margin-bottom: 18px; }
+        .em-section h3 {
+            font-size: 0.8rem;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 0.08em;
+            color: var(--glass-text-muted);
+            margin-bottom: 6px;
+        }
+        .em-section ul { list-style: none; }
+        .em-section li { font-size: 1rem; padding: 3px 0; }
+        .em-body a { color: #bfdbfe; font-weight: 600; }
+        .em-updated { font-size: 0.8rem; color: var(--glass-text-subtle); margin-bottom: 16px; }
+        .glass-btn {
+            background: var(--glass-bg);
+            border: 1px solid var(--glass-border);
+            border-radius: 2px;
+            color: var(--glass-text);
+            padding: 10px 20px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.2s;
+            min-height: 44px;
+        }
+        .glass-btn:hover { background: var(--glass-bg-strong); border-color: var(--glass-border-hover); }
+        .em-close-row { text-align: center; }
+    </style>
+    <script src="VerificationModal.js"></script>
+</head>
+<body>
+    <div class="container">
+
+        <header class="header">
+            <div class="header-content">
+                <div class="logo-container">
+                    <img src="logo.png" alt="Lake Illawong Logo" class="logo-image">
+                </div>
+                <div class="header-text">
+                    <h1 class="header-title">Resident Portal</h1>
+                </div>
+            </div>
+        </header>
+
+        <div class="top-bar">
+            <button class="btn-back-glass" onclick="window.location.href='SystemHub.html'">← Back to System Hub</button>
+        </div>
+
+        <!-- GROUP 1: Problems & Repairs -->
+        <section class="glass-panel">
+            <div class="group-title">Problems &amp; Repairs</div>
+            <div class="glass-card-grid">
+                <div class="glass-nav-card" role="button" tabindex="0" aria-label="Report a Problem"
+                     data-desc="Report a problem in your unit or the village. You will get a confirmation email and updates as it progresses."
+                     onclick="window.location.href='ResidentSubmissionForm.html'" onkeydown="cardKey(event, this)">
+                    <span class="nav-icon">📝</span>
+                    <span class="nav-title">Report a Problem</span>
+                    <span class="nav-sub">Something needs fixing</span>
+                </div>
+                <div class="glass-nav-card" role="button" tabindex="0" aria-label="My Problem History"
+                     data-desc="See every problem reported for your unit, with its current status and timeline."
+                     onclick="window.location.href='ResidentHistory.html'" onkeydown="cardKey(event, this)">
+                    <span class="nav-icon">🕘</span>
+                    <span class="nav-title">My Problem History</span>
+                    <span class="nav-sub">Your unit's reports</span>
+                </div>
+                <div class="glass-nav-card" role="button" tabindex="0" aria-label="Problem Queue"
+                     data-desc="See where problem reports sit in the maintenance queue, in priority and date order."
+                     onclick="window.location.href='ProblemQueue.html?portal=residents'" onkeydown="cardKey(event, this)">
+                    <span class="nav-icon">📋</span>
+                    <span class="nav-title">Problem Queue</span>
+                    <span class="nav-sub">What's waiting to be done</span>
+                </div>
+            </div>
+        </section>
+
+        <!-- GROUP 2: Village Life -->
+        <section class="glass-panel">
+            <div class="group-title">Village Life</div>
+            <div class="glass-card-grid">
+                <div class="glass-nav-card" role="button" tabindex="0" aria-label="Resident Directory"
+                     data-desc="Search the village contact directory by name or unit. Requires a verification code."
+                     onclick="openGatedModule('ResidentDirectory.html?portal=residents')" onkeydown="cardKey(event, this)">
+                    <span class="nav-icon">📞</span>
+                    <span class="nav-title">Resident Directory</span>
+                    <span class="nav-sub">Find a neighbour</span>
+                </div>
+                <div class="glass-nav-card" role="button" tabindex="0" aria-label="Update My Details"
+                     data-desc="Update your phone, email and emergency contact details. Requires a verification code."
+                     onclick="openGatedModule('ResidentDetailsUpdate.html')" onkeydown="cardKey(event, this)">
+                    <span class="nav-icon">✏️</span>
+                    <span class="nav-title">Update My Details</span>
+                    <span class="nav-sub">Keep your contacts current</span>
+                </div>
+                <!-- NOT IN PRODUCTION (commented out, not deleted)
+                <div class="glass-nav-card" role="button" tabindex="0" aria-label="Book Facilities"
+                     data-desc="Book the village clubhouse and check availability."
+                     onclick="window.location.href=''" onkeydown="cardKey(event, this)">
+                    <span class="nav-icon">🏛️</span>
+                    <span class="nav-title">Book Facilities</span>
+                    <span class="nav-sub">Clubhouse bookings</span>
+                </div>
+                <div class="glass-nav-card" role="button" tabindex="0" aria-label="Community Surveys"
+                     data-desc="Share your views on community matters."
+                     onclick="window.location.href=''" onkeydown="cardKey(event, this)">
+                    <span class="nav-icon">🗳️</span>
+                    <span class="nav-title">Community Surveys</span>
+                    <span class="nav-sub">Have your say</span>
+                </div>
+                -->
+            </div>
+        </section>
+
+        <!-- GROUP 3: Documents & Safety -->
+        <section class="glass-panel">
+            <div class="group-title">Documents &amp; Safety</div>
+            <div class="glass-card-grid">
+                <div class="glass-nav-card" role="button" tabindex="0" aria-label="Public Documents"
+                     data-desc="Village documents anyone can open, with no sign-in needed."
+                     onclick="window.location.href='PublicDocuments.html'" onkeydown="cardKey(event, this)">
+                    <span class="nav-icon">📄</span>
+                    <span class="nav-title">Public Documents</span>
+                    <span class="nav-sub">Open to everyone</span>
+                </div>
+                <!-- NOT IN PRODUCTION YET (commented out, not deleted): documents still being loaded
+                <div class="glass-nav-card" role="button" tabindex="0" aria-label="Document Library"
+                     data-desc="By-laws, policies, committee minutes, newsletters and other village documents."
+                     onclick="window.location.href='DocumentLibrary.html'" onkeydown="cardKey(event, this)">
+                    <span class="nav-icon">📚</span>
+                    <span class="nav-title">Document Library</span>
+                    <span class="nav-sub">By-laws, minutes, notices</span>
+                </div>
+                -->
+                <div class="glass-nav-card" role="button" tabindex="0" aria-label="Emergency Procedures"
+                     data-desc="Fire, medical, maintenance and evacuation procedures and emergency contact numbers. No sign-in needed."
+                     onclick="openEmergency()" onkeydown="cardKey(event, this)">
+                    <span class="nav-icon">🚨</span>
+                    <span class="nav-title">Emergency Procedures</span>
+                    <span class="nav-sub">What to do, who to call</span>
+                </div>
+            </div>
+        </section>
+
+        <!-- GROUP 4: Concerns & Disputes -->
+        <section class="glass-panel">
+            <div class="group-title">Concerns &amp; Disputes</div>
+            <div class="glass-card-grid">
+                <div class="glass-nav-card" role="button" tabindex="0" aria-label="Lodge a Dispute"
+                     data-desc="Report an issue with Management or a dispute involving another resident. The Board will review it and be in touch."
+                     onclick="window.location.href='https://lake-illawong-maintenance.netlify.app/RelationsForm.html'" onkeydown="cardKey(event, this)">
+                    <span class="nav-icon">⚖️</span>
+                    <span class="nav-title">Lodge a Dispute</span>
+                    <span class="nav-sub">Raise a concern</span>
+                </div>
+                <div class="glass-nav-card" role="button" tabindex="0" aria-label="My Disputes"
+                     data-desc="Check the status of disputes you have lodged and see any Board response."
+                     onclick="window.location.href='https://lake-illawong-maintenance.netlify.app/RelationsStatus.html'" onkeydown="cardKey(event, this)">
+                    <span class="nav-icon">🔍</span>
+                    <span class="nav-title">My Disputes</span>
+                    <span class="nav-sub">Check progress</span>
+                </div>
+            </div>
+        </section>
+
+        <div class="logout-container">
+            <button id="logoutBtn" class="btn-back-glass" onclick="logout()">🚪 Log Out</button>
+        </div>
+    </div>
+
+    <!-- Emergency Procedures panel (never gated) -->
+    <div class="glass-modal-overlay" id="emergencyOverlay" onclick="if (event.target === this) closeEmergency()">
+        <div class="em-modal" role="dialog" aria-modal="true" aria-labelledby="emTitle">
+            <div class="modal-header-gradient"><span id="emTitle">🚨 Emergency Procedures</span></div>
+            <div class="em-body">
+                <div class="em-section">
+                    <h3>Fire Emergency</h3>
+                    <ul>
+                        <li>Call <a href="tel:000">000</a> immediately</li>
+                        <li>Evacuate via nearest exit</li>
+                        <li>Assembly point: as per Evacuation Document</li>
+                    </ul>
+                </div>
+                <div class="em-section">
+                    <h3>Medical Emergency</h3>
+                    <ul>
+                        <li>Call <a href="tel:000">000</a> for ambulance</li>
+                        <li>Notify Sue: <a href="tel:0412386802">0412 386 802</a></li>
+                        <li>Provide unit number and details</li>
+                    </ul>
+                </div>
+                <div class="em-section">
+                    <h3>Maintenance Emergency</h3>
+                    <ul>
+                        <li>After hours: <a href="tel:0412386802">0412 386 802</a></li>
+                        <li>Water/gas leaks: turn off mains</li>
+                        <li>Electrical issues: switch off power</li>
+                    </ul>
+                </div>
+                <div class="em-section">
+                    <h3>Evacuation Procedures</h3>
+                    <ul>
+                        <li>Follow directions of Fire Wardens</li>
+                        <li>Assist mobility-impaired residents</li>
+                        <li>Wait at assembly point for roll call</li>
+                        <li>Do not re-enter until all clear</li>
+                    </ul>
+                </div>
+                <div class="em-section">
+                    <h3>Emergency Contacts</h3>
+                    <ul>
+                        <li>Police / Fire / Ambulance: <a href="tel:000">000</a></li>
+                        <li>Office: <a href="tel:0412386802">0412 386 802</a></li>
+                        <li>After hours: <a href="tel:0412386802">0412 386 802</a></li>
+                    </ul>
+                </div>
+                <div class="em-updated">Last updated: December 2026</div>
+                <div class="em-close-row"><button class="glass-btn" onclick="closeEmergency()">Close</button></div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // Initialise VerificationModal (no auto-show - fires on gated card click)
+        VerificationModal.init({
+            moduleName: 'Residents Portal',
+            moduleIcon: '🏠',
+            sessionKey: 'lakeIllawongVerified',
+            smsOnly: false,
+            onSuccess: function(userData) {
+                console.log('✅ Resident verified:', userData.name);
+                if (pendingModule) {
+                    document.body.style.opacity = '0';
+                    window.location.href = pendingModule;
+                }
+            }
+        });
+
+        let pendingModule = null;
+
+        function logout() {
+            if (confirm('Are you sure you want to log out?')) {
+                VerificationModal.logout();
+                location.reload();
+            }
+        }
+
+        function openGatedModule(url) {
+            if (sessionStorage.getItem('lakeIllawongVerified') === 'true') {
+                showLoadingOverlay();
+                window.location.href = url;
+            } else {
+                pendingModule = url;
+                VerificationModal.show();
+            }
+        }
+
+        function showLoadingOverlay() {
+            const overlay = document.createElement('div');
+            overlay.style.cssText = 'position:fixed; top:0; left:0; right:0; bottom:0; background:linear-gradient(90deg,#1e40af 0%,#1e3a8a 100%); z-index:99999; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:20px;';
+            overlay.innerHTML = `
+                <div style="width:48px; height:48px; border:4px solid rgba(255,255,255,0.3); border-top-color:white; border-radius:50%; animation:spin 0.8s linear infinite;"></div>
+                <p style="color:white; font-size:1rem; font-weight:600; margin:0;">Loading...</p>
+            `;
+            document.head.insertAdjacentHTML('beforeend', '<style>@keyframes spin{to{transform:rotate(360deg)}}</style>');
+            document.body.appendChild(overlay);
+        }
+
+        // Keyboard access for cards (Enter or Space)
+        function cardKey(e, el) {
+            if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                el.click();
+            }
+        }
+
+        // Emergency Procedures panel
+        function openEmergency() {
+            document.getElementById('emergencyOverlay').classList.add('open');
+        }
+        function closeEmergency() {
+            document.getElementById('emergencyOverlay').classList.remove('open');
+        }
+        document.addEventListener('keydown', function(e) {
+            if (e.key === 'Escape') closeEmergency();
+        });
+
+        // Page errors: console only (no on-screen alarm)
+        window.addEventListener('error', function(e) {
+            console.error('❌ Page error:', e.message, e.filename, e.lineno, e.error);
+        });
+    </script>
+</body>
+</html>
