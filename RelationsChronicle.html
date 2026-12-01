@@ -1,9 +1,12 @@
 <!--
-  V1.4.0 (Nov 2026, tidy-up): Director access: the Director role can now open the Chronicle (read-only view of Relations records) alongside Relations-Manager. Nothing else changed. 
+  V1.4.1 (Dec 2026, print pop-up): FIX: the print window is now opened at the moment a print button is clicked (showing "Preparing the record...") and filled in when the events arrive, instead of being opened after the events had been fetched. Browsers only allow a pop-up straight after a click, so Safari blocked the first print and Firefox asked Deny / Allow. If the events cannot be loaded the window is closed and the existing message shown; if a browser still refuses the window, a message says to allow pop-ups. Print content, wording and layout unchanged. No backend change.
+-->
+<!--
+  V1.4.0 (Nov 2026, tidy-up): Director access: the Director role can now open the Chronicle (read-only view of Relations records) alongside Relations-Manager. Nothing else changed.
   (Older history follows in the header block below.)
 -->
 <!--
-  V1.4.0 (Nov 2026, tidy-up): Tidy-up: logo, title and subtitle follow the Design System header standard; Back button reads "Back to Portal". 
+  V1.4.0 (Nov 2026, tidy-up): Tidy-up: logo, title and subtitle follow the Design System header standard; Back button reads "Back to Portal".
   (Older history follows in the header block below.)
 -->
 <!--
@@ -322,7 +325,7 @@ TECHNICAL:
     // ── AUTH ──────────────────────────────────────────────────────────────
 
     document.addEventListener('DOMContentLoaded', function () {
-        if (IN_OPERATIONS) document.querySelectorAll('[data-portal-back]').forEach(function (el) { el.textContent = '\u2190 Back to Portal'; });
+        if (IN_OPERATIONS) document.querySelectorAll('[data-portal-back]').forEach(function (el) { el.textContent = '← Back to Portal'; });
         const alreadyVerified = VerificationModal.init({
             moduleName: 'Relations Chronicle',
             moduleIcon: '📋',
@@ -527,10 +530,33 @@ TECHNICAL:
             + '</div>';
         document.body.appendChild(dialog);
 
-        document.getElementById('rpb-full').addEventListener('click', function() { doPrintWithEvents(ref, 'full'); });
-        document.getElementById('rpb-partyA').addEventListener('click', function() { doPrintWithEvents(ref, 'partyA'); });
-        if (isResident) document.getElementById('rpb-partyB').addEventListener('click', function() { doPrintWithEvents(ref, 'partyB'); });
+        // V1.4.1: the print window is opened here, straight from the click
+        document.getElementById('rpb-full').addEventListener('click', function() { doPrintWithEvents(ref, 'full', openPrintWindow()); });
+        document.getElementById('rpb-partyA').addEventListener('click', function() { doPrintWithEvents(ref, 'partyA', openPrintWindow()); });
+        if (isResident) document.getElementById('rpb-partyB').addEventListener('click', function() { doPrintWithEvents(ref, 'partyB', openPrintWindow()); });
         document.getElementById('rpb-cancel').addEventListener('click', function() { dialog.remove(); });
+    }
+
+    // V1.4.1: open the print window at the moment of the click (browsers
+    // only allow a pop-up straight after a click, not after a server
+    // reply). It shows a short message until the record is written in.
+    // Returns null if the browser refused it.
+    function openPrintWindow() {
+        var w = null;
+        try { w = window.open('', '_blank', 'width=800,height=900'); } catch (e) { w = null; }
+        if (w) {
+            try {
+                w.document.open();
+                w.document.write('<!DOCTYPE html><html><head><meta charset="UTF-8"><title>Preparing…</title></head>'
+                    + '<body style="font-family:Arial,sans-serif;padding:32px;color:#374151;">Preparing the record…</body></html>');
+                w.document.close();
+            } catch (e) { /* leave the window as it is */ }
+        }
+        return w;
+    }
+
+    function closePrintWindow(w) {
+        try { if (w && !w.closed) w.close(); } catch (e) { /* ignore */ }
     }
 
     // Events aren't part of getRelationByRef's response -- fetch once per
@@ -538,19 +564,20 @@ TECHNICAL:
     // Full Record prints because its card view usually already triggered
     // it (toggleCard -> loadAllEvents); Chronicle never pre-loads events
     // since there's no card to expand, so it always fetches here.
-    function doPrintWithEvents(ref, printType) {
+    function doPrintWithEvents(ref, printType, pw) {
         var dlg = document.getElementById('relationsPrintDialog');
         if (dlg) dlg.remove();
 
         if (_eventCache[ref]) {
-            doRelationsPrint(ref, printType);
+            doRelationsPrint(ref, printType, pw);
             return;
         }
         jsonp({ action: 'getEvents', matterRef: ref }, function(data) {
             _eventCache[ref] = (data.success && data.events) ? data.events : [];
-            doRelationsPrint(ref, printType);
+            doRelationsPrint(ref, printType, pw);
         }, function() {
             // V1.1.0: do not print a record that is missing its events
+            closePrintWindow(pw);
             alert('Could not load the dispute events, so the record was not printed. Please try again.');
         });
     }
@@ -566,9 +593,9 @@ TECHNICAL:
     //    replaced with the local _resultRelations cache; everything else
     //    unchanged. ─────────────────────────────────────────────────────
 
-    function doRelationsPrint(ref, printType) {
+    function doRelationsPrint(ref, printType, pw) {
         var r = _resultRelations[ref];
-        if (!r) { alert('Dispute record not found.'); return; }
+        if (!r) { closePrintWindow(pw); alert('Dispute record not found.'); return; }
         var isResident = r.matterType === 'Resident';
 
         var isFull   = printType === 'full';
@@ -722,7 +749,15 @@ TECHNICAL:
             + printRelationsFooter()
             + '</body></html>';
 
-        var w = window.open('', '_blank', 'width=800,height=900');
+        // V1.4.1: use the window opened at the click; fall back to opening
+        // one here (works where the browser allows it), else say so.
+        var w = (pw && !pw.closed) ? pw : null;
+        if (!w) { try { w = window.open('', '_blank', 'width=800,height=900'); } catch (e) { w = null; } }
+        if (!w) {
+            alert('Your browser blocked the print window. Please allow pop-ups for this site and try again.');
+            return;
+        }
+        w.document.open();
         w.document.write(html);
         w.document.close();
         w.focus();
