@@ -1,11 +1,11 @@
 /**
  * =====================================================================
- * VERIFICATION MODAL COMPONENT V2.7.2
+ * VERIFICATION MODAL COMPONENT V2.7.3
  * =====================================================================
  * PURPOSE: Reusable OTP verification for all Lake Illawong modules
- * VERSION: 2.7.2
+ * VERSION: 2.7.3
  * CREATED: February 16, 2026
- * LAST UPDATED: November 2026
+ * LAST UPDATED: December 2026
  * FILE: VerificationModal.js (generic name, no version in the filename)
  * DESIGN: Glass effect modal from Unified Design System V2.4
  *
@@ -14,6 +14,19 @@
  * as ApiClient.js and EventEntryModal.js. The frozen predecessor
  * VerificationModal_V1_0.js keeps the old "1.0" numbering and must not be
  * changed; ALL changes go in this file only.):
+ * - V2.7.3 (Dec 2026, Cancel link and expired-code wording): (1) Both sign-in
+ *   screens (send the code, enter the code) now have a "Cancel" link in the
+ *   existing link style (.vm-resend-btn, no new CSS). Before, a person who
+ *   opened a module by mistake had to close the tab. Cancel abandons any send
+ *   still in flight and leaves the page: it goes back to the page the person
+ *   came from when that was a page on this site, otherwise to SystemHub.html.
+ *   A page can choose another place with the new optional init() setting
+ *   cancelUrl (default: not set). Cancel signs nobody in or out and changes
+ *   no session. (2) When the server rejects a code as expired, the red message
+ *   now adds: Press "Resend code" below to get a new one. (Wrong-code and
+ *   'Too many incorrect attempts' messages are unchanged.) No change to
+ *   sessions, sending, verifying, the relay, the access log or the API.
+ *   Nothing else changed from V2.7.2.
  * - V2.7.2 (Nov 2026, wrong code / Resend code fix; companion to ManagementCentral
  *   V1.5.14. An earlier build, V2.7.1, was never put live): found by Tony's testing of the
  *   new attempt limit (28 Nov). (1) After ANY rejected code (wrong, expired or
@@ -329,6 +342,7 @@ const VerificationModal = (function() {
         storageType: 'session', // 'session' (default, unchanged) or 'local' for a persistent session
         expiryDays: null,       // only used when storageType is 'local'; null/omitted = no expiry
         smsOnly: false,
+        cancelUrl: null,        // V2.7.3: optional; where the Cancel link goes (default: back, else SystemHub.html)
         onSuccess: null
     };
 
@@ -1132,6 +1146,10 @@ const VerificationModal = (function() {
             <button id="vmSendBtn" class="vm-btn" onclick="VerificationModal._sendCode()" disabled>
                 Send Verification Code →
             </button>
+
+            <div class="vm-resend">
+                <button class="vm-resend-btn" onclick="VerificationModal._cancel()">Cancel</button>
+            </div>
         </div>
 
         <!-- Step 2: Enter Code -->
@@ -1167,6 +1185,10 @@ const VerificationModal = (function() {
                 <button id="vmResendBtn" class="vm-resend-btn" onclick="VerificationModal._resend()" disabled>
                     Resend code (<span id="vmResendTimer">60</span>s)
                 </button>
+            </div>
+
+            <div class="vm-resend">
+                <button class="vm-resend-btn" onclick="VerificationModal._cancel()">Cancel</button>
             </div>
         </div>
     </div>
@@ -1444,7 +1466,12 @@ const VerificationModal = (function() {
                     config.onSuccess(userData);
                 }
             } else {
-                errorEl.textContent = response.error || 'Invalid or expired code';
+                let errText = response.error || 'Invalid or expired code';
+                // V2.7.3: an expired code tells the person what to do next
+                if (/expired/i.test(errText) && !/resend/i.test(errText)) {
+                    errText += ' Press "Resend code" below to get a new one.';
+                }
+                errorEl.textContent = errText;
                 errorEl.classList.remove('hidden');
 
                 // V2.7.2: a rejected code is never left in the box -- clear it back to
@@ -1473,6 +1500,23 @@ const VerificationModal = (function() {
         _resetStep2();   // V2.7.2: do not carry the old code or error over
         document.getElementById('vmStep2').classList.remove('active');
         document.getElementById('vmStep1').classList.add('active');
+    }
+
+    // V2.7.3: Cancel link on both sign-in screens. Leaves the page; changes no session.
+    function _cancel() {
+        sendToken++;   // abandon any send still in flight
+        let target = config.cancelUrl;
+        if (!target) {
+            let cameFromHere = false;
+            try {
+                cameFromHere = !!document.referrer &&
+                    new URL(document.referrer).origin === window.location.origin &&
+                    window.history.length > 1;
+            } catch (e) { cameFromHere = false; }
+            if (cameFromHere) { window.history.back(); return; }
+            target = 'SystemHub.html';
+        }
+        window.location.href = target;
     }
 
     // Mask identifier
@@ -1789,6 +1833,7 @@ const VerificationModal = (function() {
         _sendCode: _sendCode,
         _validateCode: _validateCode,
         _verifyCode: _verifyCode,
-        _resend: _resend
+        _resend: _resend,
+        _cancel: _cancel
     };
 })();
