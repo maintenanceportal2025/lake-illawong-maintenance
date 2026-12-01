@@ -1,4 +1,7 @@
 <!--
+  V1.4.2 (Dec 2026, print without a pop-up): the record is now printed through a hidden frame inside the page, so no second window is opened and no pop-up permission is needed (V1.4.1's open-on-click was still met by a Deny / Allow bar in Firefox). The print button's printer symbol is replaced by a standard one (the old symbol showed as a blank box in Firefox on Mac). Print content, wording and layout unchanged. No backend change. Replaces V1.4.1.
+-->
+<!--
   V1.4.1 (Dec 2026, print pop-up): FIX: the print window is now opened at the moment a print button is clicked (showing "Preparing the record...") and filled in when the events arrive, instead of being opened after the events had been fetched. Browsers only allow a pop-up straight after a click, so Safari blocked the first print and Firefox asked Deny / Allow. If the events cannot be loaded the window is closed and the existing message shown; if a browser still refuses the window, a message says to allow pop-ups. Print content, wording and layout unchanged. No backend change.
 -->
 <!--
@@ -478,7 +481,7 @@ TECHNICAL:
             '</div>' +
             '<span class="result-dispute-type ' + matterTypeClass(r) + '">' + matterTypeLabel(r) + '</span>' +
             '<span class="status-pill ' + statusPillClass(r.status) + '">' + escHtml(statusDisplayLabel(r)) + '</span>' +
-            '<button class="btn-print-record" onclick=\'showPrintDialog(' + JSON.stringify(r.referenceNumber) + ')\'>&#128438; Print</button>' +
+            '<button class="btn-print-record" onclick=\'showPrintDialog(' + JSON.stringify(r.referenceNumber) + ')\'>&#128424; Print</button>' +
         '</div>';
     }
 
@@ -517,7 +520,7 @@ TECHNICAL:
             + '<div style="color:white;font-size:1.1rem;font-weight:600;margin-bottom:8px;">Print Dispute Record</div>'
             + '<div style="color:rgba(255,255,255,0.7);font-size:0.85rem;margin-bottom:24px;">' + escHtml(ref) + '</div>'
             + '<button id="rpb-full" style="display:block;width:100%;padding:12px;margin-bottom:10px;background:rgba(255,255,255,0.15);border:1px solid rgba(255,255,255,0.3);border-radius:2px;color:white;font-size:0.95rem;font-weight:600;cursor:pointer;">'
-            + '&#128438; Print Full Record'
+            + '&#128424; Print Full Record'
             + '<div style="font-size:0.78rem;font-weight:400;color:rgba(255,255,255,0.6);margin-top:3px;">All sections — Board only.</div>'
             + '</button>'
             + '<button id="rpb-partyA" style="display:block;width:100%;padding:12px;margin-bottom:10px;background:rgba(255,255,255,0.08);border:1px solid rgba(255,255,255,0.2);border-radius:2px;color:white;font-size:0.95rem;font-weight:600;cursor:pointer;">'
@@ -530,33 +533,35 @@ TECHNICAL:
             + '</div>';
         document.body.appendChild(dialog);
 
-        // V1.4.1: the print window is opened here, straight from the click
-        document.getElementById('rpb-full').addEventListener('click', function() { doPrintWithEvents(ref, 'full', openPrintWindow()); });
-        document.getElementById('rpb-partyA').addEventListener('click', function() { doPrintWithEvents(ref, 'partyA', openPrintWindow()); });
-        if (isResident) document.getElementById('rpb-partyB').addEventListener('click', function() { doPrintWithEvents(ref, 'partyB', openPrintWindow()); });
+        document.getElementById('rpb-full').addEventListener('click', function() { doPrintWithEvents(ref, 'full'); });
+        document.getElementById('rpb-partyA').addEventListener('click', function() { doPrintWithEvents(ref, 'partyA'); });
+        if (isResident) document.getElementById('rpb-partyB').addEventListener('click', function() { doPrintWithEvents(ref, 'partyB'); });
         document.getElementById('rpb-cancel').addEventListener('click', function() { dialog.remove(); });
     }
 
-    // V1.4.1: open the print window at the moment of the click (browsers
-    // only allow a pop-up straight after a click, not after a server
-    // reply). It shows a short message until the record is written in.
-    // Returns null if the browser refused it.
-    function openPrintWindow() {
-        var w = null;
-        try { w = window.open('', '_blank', 'width=800,height=900'); } catch (e) { w = null; }
-        if (w) {
-            try {
-                w.document.open();
-                w.document.write('<!DOCTYPE html><html><head><meta charset="UTF-8"><title>Preparing…</title></head>'
-                    + '<body style="font-family:Arial,sans-serif;padding:32px;color:#374151;">Preparing the record…</body></html>');
-                w.document.close();
-            } catch (e) { /* leave the window as it is */ }
-        }
-        return w;
-    }
-
-    function closePrintWindow(w) {
-        try { if (w && !w.closed) w.close(); } catch (e) { /* ignore */ }
+    // V1.4.2: print through a hidden frame in this page (no pop-up window).
+    function printInFrame(html, title) {
+        var old = document.getElementById('relPrintFrame');
+        if (old) old.remove();
+        var f = document.createElement('iframe');
+        f.id = 'relPrintFrame';
+        f.setAttribute('aria-hidden', 'true');
+        f.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden;';
+        document.body.appendChild(f);
+        var fw = f.contentWindow;
+        fw.document.open();
+        fw.document.write(html);
+        fw.document.close();
+        var prevTitle = document.title;
+        var restore = function() { document.title = prevTitle; };
+        document.title = title;
+        fw.addEventListener('afterprint', restore);
+        window.addEventListener('afterprint', restore);
+        // short wait so the frame has laid out (Safari needs it)
+        setTimeout(function() {
+            try { fw.focus(); fw.print(); }
+            catch (e) { restore(); alert('Could not open the print dialog. Please try again.'); }
+        }, 300);
     }
 
     // Events aren't part of getRelationByRef's response -- fetch once per
@@ -564,20 +569,19 @@ TECHNICAL:
     // Full Record prints because its card view usually already triggered
     // it (toggleCard -> loadAllEvents); Chronicle never pre-loads events
     // since there's no card to expand, so it always fetches here.
-    function doPrintWithEvents(ref, printType, pw) {
+    function doPrintWithEvents(ref, printType) {
         var dlg = document.getElementById('relationsPrintDialog');
         if (dlg) dlg.remove();
 
         if (_eventCache[ref]) {
-            doRelationsPrint(ref, printType, pw);
+            doRelationsPrint(ref, printType);
             return;
         }
         jsonp({ action: 'getEvents', matterRef: ref }, function(data) {
             _eventCache[ref] = (data.success && data.events) ? data.events : [];
-            doRelationsPrint(ref, printType, pw);
+            doRelationsPrint(ref, printType);
         }, function() {
             // V1.1.0: do not print a record that is missing its events
-            closePrintWindow(pw);
             alert('Could not load the dispute events, so the record was not printed. Please try again.');
         });
     }
@@ -593,9 +597,9 @@ TECHNICAL:
     //    replaced with the local _resultRelations cache; everything else
     //    unchanged. ─────────────────────────────────────────────────────
 
-    function doRelationsPrint(ref, printType, pw) {
+    function doRelationsPrint(ref, printType) {
         var r = _resultRelations[ref];
-        if (!r) { closePrintWindow(pw); alert('Dispute record not found.'); return; }
+        if (!r) { alert('Dispute record not found.'); return; }
         var isResident = r.matterType === 'Resident';
 
         var isFull   = printType === 'full';
@@ -749,19 +753,7 @@ TECHNICAL:
             + printRelationsFooter()
             + '</body></html>';
 
-        // V1.4.1: use the window opened at the click; fall back to opening
-        // one here (works where the browser allows it), else say so.
-        var w = (pw && !pw.closed) ? pw : null;
-        if (!w) { try { w = window.open('', '_blank', 'width=800,height=900'); } catch (e) { w = null; } }
-        if (!w) {
-            alert('Your browser blocked the print window. Please allow pop-ups for this site and try again.');
-            return;
-        }
-        w.document.open();
-        w.document.write(html);
-        w.document.close();
-        w.focus();
-        w.print();
+        printInFrame(html, printTitle + ' — ' + ref);
     }
 
     function relationsFieldRow(label, value, full) {
