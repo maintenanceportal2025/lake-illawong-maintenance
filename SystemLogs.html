@@ -1,8 +1,11 @@
 <!--
+  v1.9.0 (Dec 2026, security events): new "Security Events" tab (🛡️) showing the SecurityLog sheet. It lists what the Management Central backend now records when it refuses or limits something (Developer-tag attempts, sign-in code lock-outs, contact-change limits, V1.5.17) as well as the older security entries. Reads SystemServices getSecurityLogs (no backend change). Same Quick Range / From / To controls as the other tabs, plus a Status filter built from the rows loaded. Columns: Date, Time, Portal, User, Action, Status, Details, newest first. Existing badge styles are reused (no new styles). Text from the log is escaped before it is shown. All other tabs unchanged.
+-->
+<!--
   v1.8.0 (Nov 2026, module access): the Access Log tab now recognises the new 'Module-Access' rows written by VerificationModal V2.4.0 (one per person, module, device and day; detail = module name). They are labelled "Module Access" (before, anything that was not a Portal Login was labelled "Directory Access"), and the Type filter gains a "Module Access" option. Directory Access rows still show as before. No new styles, no other change.
 -->
 <!--
-  v1.7.0 (Nov 2026, tidy-up): Role tag renamed to System-Admin (the disused portal tags are gone from this module). Logo, title and subtitle now follow the Design System header standard. 
+  v1.7.0 (Nov 2026, tidy-up): Role tag renamed to System-Admin (the disused portal tags are gone from this module). Logo, title and subtitle now follow the Design System header standard.
   (Older history follows in the header block below.)
 -->
 <!--
@@ -11,8 +14,8 @@
 =====================================================================
 PURPOSE: Centralized viewer for all system logging activities
 PORTAL: SysAdmin Portal Module
-VERSION: v1.8.0
-LAST UPDATED: November 2026
+VERSION: v1.9.0
+LAST UPDATED: December 2026
 DESIGN SYSTEM: Lake Illawong Unified v2.0
 - Glass-morphism applied to all UI panels, stats, filter bars, tab nav
 - Data tables retain white background per Design System rule
@@ -23,6 +26,7 @@ LOG SHEETS:
 • SMSLog - SMS notifications (auto-created when first SMS sent)
 • ContactUpdateLog - Resident contact updates
 • AccessLog - Portal logins and module access
+• SecurityLog - Security events and refusals (v1.9.0)
 FEATURES:
 • Email activity tracking (service filter removed — single server)
 • SMS usage and cost monitoring (when active)
@@ -30,6 +34,7 @@ FEATURES:
 • System dashboard with aggregated stats
 • Preset + date picker range filtering on all applicable tabs
 • Access log (Connections by Person summary removed)
+• Security events (v1.9.0)
 VERSION HISTORY:
 * v1.6.0 (Nov 2026): Access control. The old guard only checked that
 *   portalSysAdminVerified existed, which under the shared session no longer
@@ -566,6 +571,7 @@ VERSION HISTORY:
             <button class="tab-btn" onclick="switchTab('contact-changes')">👤 Contact Changes</button>
             <button class="tab-btn" onclick="switchTab('dashboard')">📊 Dashboard</button>
             <button class="tab-btn" onclick="switchTab('access-log')">🔑 Access Log</button>
+            <button class="tab-btn" onclick="switchTab('security-events')">🛡️ Security Events</button>
         </div>
 
         <!-- CONTENT AREA -->
@@ -665,10 +671,7 @@ VERSION HISTORY:
                 </div>
             </div>
 
-            <!-- TAB 3: SECURITY EVENTS  removed as not used-->
-
-
-            <!-- TAB 4: CONTACT CHANGES -->
+            <!-- TAB 3: CONTACT CHANGES -->
             <div id="contact-changes" class="tab-content">
                 <div class="tab-heading">👤 Contact Changes</div>
 
@@ -755,6 +758,44 @@ VERSION HISTORY:
                 </div>
             </div>
 
+            <!-- TAB 7: SECURITY EVENTS (v1.9.0) -->
+            <div id="security-events" class="tab-content">
+                <div class="tab-heading">🛡️ Security Events</div>
+
+                <div class="filter-bar">
+                    <div class="filter-group">
+                        <div class="filter-label">Quick Range</div>
+                        <select class="glass-select" id="security-range-select" onchange="onSecurityRange(this.value)">
+                            <option value="7">Last 7 days</option>
+                            <option value="30" selected>Last 30 days</option>
+                            <option value="90">Last 90 days</option>
+                            <option value="custom">Custom</option>
+                        </select>
+                    </div>
+                    <div class="filter-group">
+                        <div class="filter-label">From</div>
+                        <input type="date" id="security-date-from" class="glass-date-input" onchange="document.getElementById('security-range-select').value='custom'; loadSecurityLogs();">
+                    </div>
+                    <div class="filter-group">
+                        <div class="filter-label">To</div>
+                        <input type="date" id="security-date-to" class="glass-date-input" onchange="document.getElementById('security-range-select').value='custom'; loadSecurityLogs();">
+                    </div>
+                    <div class="filter-group">
+                        <div class="filter-label">Status</div>
+                        <select class="glass-select" id="security-status-filter" onchange="filterSecurityTable()">
+                            <option value="all">All Status</option>
+                        </select>
+                    </div>
+                </div>
+
+                <div id="security-logs-container">
+                    <div class="loading">
+                        <div class="spinner"></div>
+                        <div>Loading security events...</div>
+                    </div>
+                </div>
+            </div>
+
             <!-- TAB 5: DASHBOARD -->
             <div id="dashboard" class="tab-content">
                 <div class="tab-heading">📊 System Dashboard</div>
@@ -837,6 +878,7 @@ VERSION HISTORY:
         let smsLogsData = [];
         let contactLogsData = [];
         let accessLogData = [];
+        let securityLogData = [];
         let dashboardData = null;
 
         // =====================================================================
@@ -876,6 +918,9 @@ VERSION HISTORY:
                     break;
                 case 'access-log':
                     loadAccessLog();
+                    break;
+                case 'security-events':
+                    loadSecurityLogs();
                     break;
             }
         }
@@ -934,10 +979,11 @@ VERSION HISTORY:
             loadFn();
         }
 
-        function onEmailRange(val)   { applyPreset(val, 'email-date-from',   'email-date-to',   loadEmailLogs); }
-        function onSmsRange(val)     { applyPreset(val, 'sms-date-from',     'sms-date-to',     loadSMSLogs); }
-        function onContactRange(val) { applyPreset(val, 'contact-date-from', 'contact-date-to', loadContactLogs); }
-        function onAccessRange(val)  { applyPreset(val, 'access-date-from',  'access-date-to',  loadAccessLog); }
+        function onEmailRange(val)    { applyPreset(val, 'email-date-from',    'email-date-to',    loadEmailLogs); }
+        function onSmsRange(val)      { applyPreset(val, 'sms-date-from',      'sms-date-to',      loadSMSLogs); }
+        function onContactRange(val)  { applyPreset(val, 'contact-date-from',  'contact-date-to',  loadContactLogs); }
+        function onAccessRange(val)   { applyPreset(val, 'access-date-from',   'access-date-to',   loadAccessLog); }
+        function onSecurityRange(val) { applyPreset(val, 'security-date-from', 'security-date-to', loadSecurityLogs); }
 
         function initDatePicker(fromId, toId, rangeSelectId, days) {
             const to   = new Date();
@@ -1243,10 +1289,6 @@ VERSION HISTORY:
 }
 
         // =====================================================================
-        // LOAD SECURITY LOGS
-        // =====================================================================
-
-        // =====================================================================
         // DATE / TIME FORMATTING
         // =====================================================================
 
@@ -1548,6 +1590,13 @@ VERSION HISTORY:
             return str.length > length ? str.substring(0, length) + '...' : str;
         }
 
+        // v1.9.0: escape text from the log before it goes into the page
+        function escapeHtml(value) {
+            return String(value === undefined || value === null ? '' : value)
+                .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+        }
+
         // =====================================================================
         // INITIALIZATION
         // =====================================================================
@@ -1558,13 +1607,14 @@ VERSION HISTORY:
         });
 
         function startSystemLogs() {
-            console.log('📋 System Logs V1.3 - Unified Activity Monitoring');
+            console.log('📋 System Logs V1.9 - Unified Activity Monitoring');
 
             // Initialise all date pickers to last 30 days
-            initDatePicker('email-date-from',   'email-date-to',   'email-range-select',   30);
-            initDatePicker('sms-date-from',     'sms-date-to',     'sms-range-select',     30);
-            initDatePicker('contact-date-from', 'contact-date-to', 'contact-range-select', 30);
-            initDatePicker('access-date-from',  'access-date-to',  'access-range-select',  30);
+            initDatePicker('email-date-from',    'email-date-to',    'email-range-select',    30);
+            initDatePicker('sms-date-from',      'sms-date-to',      'sms-range-select',      30);
+            initDatePicker('contact-date-from',  'contact-date-to',  'contact-range-select',  30);
+            initDatePicker('access-date-from',   'access-date-to',   'access-range-select',   30);
+            initDatePicker('security-date-from', 'security-date-to', 'security-range-select', 30);
 
             // Load initial tab
             loadEmailLogs();
@@ -1687,6 +1737,123 @@ VERSION HISTORY:
                             <th>Name</th>
                             <th>Unit</th>
                             <th>Detail</th>
+                        </tr>
+                    </thead>
+                    <tbody>${rows}</tbody>
+                </table>
+                </div>`;
+        }
+
+        // =====================================================================
+        // LOAD SECURITY EVENTS (v1.9.0) -- SecurityLog sheet via SystemServices
+        // =====================================================================
+
+        let securityLoadSeq = 0;
+
+        function loadSecurityLogs() {
+            const days = getDays('security-date-from', 'security-date-to', 'security-range-select');
+            const container = document.getElementById('security-logs-container');
+
+            container.innerHTML = `
+                <div class="loading">
+                    <div class="spinner"></div>
+                    <div>Loading security events...</div>
+                </div>`;
+
+            const seq = ++securityLoadSeq;
+            callAPI('getSecurityLogs', { days: days }).then(function(response) {
+                if (seq !== securityLoadSeq) return;
+                if (!response.success) {
+                    container.innerHTML = `
+                        <div class="empty-state">
+                            <div class="empty-icon">&#9888;&#65039;</div>
+                            <div class="empty-title">Error Loading Security Events</div>
+                            <div class="empty-text">${escapeHtml(response.error || 'Unknown error')}</div>
+                        </div>`;
+                    return;
+                }
+                securityLogData = (response.data || []).slice().sort(function(a, b) {
+                    return new Date(b.timestamp) - new Date(a.timestamp);
+                });
+                populateSecurityStatusFilter(securityLogData);
+                filterSecurityTable();
+            }, function(err) {
+                if (seq !== securityLoadSeq) return;
+                container.innerHTML = `
+                    <div class="empty-state">
+                        <div class="empty-icon">&#9888;&#65039;</div>
+                        <div class="empty-title">Error Loading Security Events</div>
+                        <div class="empty-text">${escapeHtml(err && err.message)}</div>
+                    </div>`;
+            });
+        }
+
+        function populateSecurityStatusFilter(entries) {
+            const select = document.getElementById('security-status-filter');
+            const current = select.value;
+            const statuses = Array.from(new Set(entries.map(e => e.status).filter(Boolean))).sort();
+
+            select.innerHTML = '<option value="all">All Status</option>' +
+                statuses.map(s => `<option value="${escapeHtml(s)}">${escapeHtml(s)}</option>`).join('');
+
+            // Keep the previous choice if it is still available
+            select.value = statuses.includes(current) ? current : 'all';
+        }
+
+        function filterSecurityTable() {
+            const statusFilter = document.getElementById('security-status-filter').value;
+            const filtered = statusFilter === 'all'
+                ? securityLogData
+                : securityLogData.filter(e => e.status === statusFilter);
+            renderSecurityTable(filtered);
+        }
+
+        function securityBadge(status) {
+            const s = String(status || '').toUpperCase();
+            const cls = s === 'SUCCESS' ? 'status-success'
+                      : (s === 'WARNING' || s === 'PENDING') ? 'status-pending'
+                      : 'status-failed';
+            return '<span class="status-badge ' + cls + '">' + escapeHtml(status || '—') + '</span>';
+        }
+
+        function renderSecurityTable(entries) {
+            const container = document.getElementById('security-logs-container');
+            if (!entries.length) {
+                const filterActive = document.getElementById('security-status-filter').value !== 'all';
+                container.innerHTML = `
+                    <div class="empty-state">
+                        <div class="empty-icon">🛡️</div>
+                        <div class="empty-title">No Security Events</div>
+                        <div class="empty-text">${filterActive
+                            ? 'No security events match the selected status.'
+                            : 'No security events recorded in this date range.'}</div>
+                    </div>`;
+                return;
+            }
+            const rows = entries.map(function(e) {
+                return `
+                   <tr>
+                        <td>${formatDate(e.timestamp)}</td>
+                        <td>${formatTime(e.timestamp)}</td>
+                        <td>${escapeHtml(e.portal) || '—'}</td>
+                        <td>${escapeHtml(e.user) || '—'}</td>
+                        <td>${escapeHtml(e.action) || '—'}</td>
+                        <td>${securityBadge(e.status)}</td>
+                        <td>${escapeHtml(e.details) || '—'}</td>
+                   </tr>`;
+            }).join('');
+            container.innerHTML = `
+                <div class="table-container">
+                <table class="log-table">
+                    <thead>
+                        <tr>
+                            <th>Date</th>
+                            <th>Time</th>
+                            <th>Portal</th>
+                            <th>User</th>
+                            <th>Action</th>
+                            <th>Status</th>
+                            <th>Details</th>
                         </tr>
                     </thead>
                     <tbody>${rows}</tbody>
