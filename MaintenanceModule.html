@@ -1,4 +1,5 @@
 <!--
+  V1.5.1 (Dec 2026): Search fix. Searching "unit 2" (or "2", "12a") now matches the Unit field exactly instead of any text containing a 2 (Unit 23, Unit 24, "unit 24" in a Common Areas description). A bare number also finds that PID. "zone 2" matches Zone 2 only. Any other search is a plain substring search as before, except that a search starting or ending with a digit may not run on into another digit (so "PID 12" no longer finds PID 123). Only applyFilters() changed; no layout, CSS or backend change.
   V1.5.0 (Nov 2026, tidy-up): Role tag renamed to Maintenance-Team (the disused portal tags are gone from this module). Logo, title and subtitle now follow the Design System header standard. Renamed from "Maintenance Portal" to "Maintenance Module" (it is not a portal).
   (Older history follows in the header block below.)
 -->
@@ -11,7 +12,7 @@ DOCUMENT INFORMATION:
   File Name:        MaintenanceModule.html
   System:           Lake Illawong Management Central System
   Component Type:   Core Staff Management Interface
-  Frontend Version: V1.5.0
+  Frontend Version: V1.5.1
   Backend:          MaintenancePortal V1.6.7
   Status:           PRODUCTION
   Created:          September 2025
@@ -2641,7 +2642,20 @@ async function loadCompletedProblems() {
 
     // Step 3: Apply search filter
     if (searchTerm) {
-        const searchLower = searchTerm.toLowerCase();
+        // V1.5.1: unit/zone/number searches match whole values, not fragments
+        const searchLower = searchTerm.toLowerCase().trim();
+        const unitQuery = searchLower.match(/^(?:unit\s*)?(\d+[a-z]?)$/);   // "2", "unit 2", "12a"
+        const zoneQuery = searchLower.match(/^zone\s*(\d+)$/);              // "zone 2"
+        const bareNumber = /^\d+$/.test(searchLower);                       // "2" (could also be a PID)
+        const stripLabel = (text, label) =>
+            String(text || '').toLowerCase().replace(new RegExp('^\\s*' + label + '\\s*'), '').trim();
+        // A query that starts or ends with a digit may not run on into another digit
+        // ("unit 2" must not match "unit 24"; "2" must not match "24"). Other text
+        // (e.g. "gutter") is still a plain substring search, as before.
+        const escaped = searchLower.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        const textRegex = new RegExp(
+            (/^\d/.test(searchLower) ? '(?:^|[^a-z0-9])' : '') + escaped +
+            (/\d$/.test(searchLower) ? '(?![0-9])' : ''));
         filtered = filtered.filter(problem => {
             const friendlyPID = getFriendlyPID(problem.internalId);
             const unitNumber = String(problem.unitNumber || '');
@@ -2649,11 +2663,19 @@ async function loadCompletedProblems() {
             const reporter = String(problem.reportedBy || '');
             const zone = String(problem.zone || '');
 
-            return friendlyPID.toLowerCase().includes(searchLower) ||
-                   unitNumber.toLowerCase().includes(searchLower) ||
-                   description.toLowerCase().includes(searchLower) ||
-                   reporter.toLowerCase().includes(searchLower) ||
-                   zone.toLowerCase().includes(searchLower);
+            if (unitQuery) {
+                // "unit 2" -> Unit field only. A bare "2" also finds PID 2.
+                return stripLabel(unitNumber, 'unit') === unitQuery[1] ||
+                       (bareNumber && stripLabel(friendlyPID, 'pid') === unitQuery[1]);
+            }
+            if (zoneQuery) {
+                return stripLabel(zone, 'zone') === zoneQuery[1];
+            }
+            return textRegex.test(friendlyPID.toLowerCase()) ||
+                   textRegex.test(unitNumber.toLowerCase()) ||
+                   textRegex.test(description.toLowerCase()) ||
+                   textRegex.test(reporter.toLowerCase()) ||
+                   textRegex.test(zone.toLowerCase());
         });
         console.log('🔒 After search filter (' + searchTerm + '):', filtered.length);
     }
