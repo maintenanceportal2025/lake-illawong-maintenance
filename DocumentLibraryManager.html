@@ -1,4 +1,7 @@
 <!--
+  V2.22.0 (Dec 2026): Category list never silently falls back; Featured tick-box; edit date and time in the list (needs backend V2.18). See the header block below.
+-->
+<!--
   V2.21.0 (Dec 2026): Save message reports when the file was moved to a new folder (needs backend V2.16). See the header block below.
 -->
 <!--
@@ -14,7 +17,8 @@ LAKE ILLAWONG MAINTENANCE SYSTEM - DOCUMENT LIBRARY MANAGER
 PURPOSE: Admin interface to add, edit, delete and organise Document
          Library records. Includes Google Drive file upload via popup.
 PORTAL: Admin Portal
-VERSION: V2.21.0 - After you change the Category, Subcategory or year of an uploaded document, the save message says where the file was moved to, or why it was left where it was (uses fileMoved, movedTo and fileNote from backend V2.16). Display only; nothing else changed.
+VERSION: V2.22.0 - Three changes (needs backend V2.18). (1) If the category list fails to load (a slow or failed connection), the page no longer quietly uses the old flat list, which has no Subcategory picker and once let a document be saved with its subcategory blank. It now says so, and Add Document / Edit are blocked until the page is reloaded. (2) A "Feature this document" tick-box on the form (Frequently Opened card on the resident page); it is saved with the document and ticked when you open a featured one. (3) The date column is now "Added / Changed": under the Date Added it shows who last edited the document and when, with the time (modifiedBy / modifiedDate), and the time is now shown for a replaced file too.
+         V2.21.0 - After you change the Category, Subcategory or year of an uploaded document, the save message says where the file was moved to, or why it was left where it was (uses fileMoved, movedTo and fileNote from backend V2.16). Display only; nothing else changed.
          V2.20.0 - The date column is now "Added / Replaced". Under the Date Added it shows "Replaced 27 Nov 2026" and who replaced it, for documents whose file has been replaced (uses lastUpdated and replacedBy from backend V2.15; older documents show only the Date Added as before). Display only; nothing else changed.
          V2.19.0 - Replace a file (needs backend V2.15). Open a document with Edit: when it is an uploaded file the upload button now reads "Replace file". Choosing a new file (any file name) attaches it; on Save the backend moves the old file to the Drive bin (restorable 30 days), the stored file name and type update to the new file, and the document shows as New again for residents. A green note says this once a new file is attached. The Title can be changed in the same save (for example to show a version). Saving after changing an uploaded document to a link or paper copy now asks first, because the old file would be binned. Adding a document whose Title already exists (same words, ignoring capitals) now asks before adding, suggesting Edit > Replace file instead. The Saved message says when the old file was binned, or kept because another document uses it. Nothing else changed.
          V2.18.1 - Tidy-up: header follows the Design System standard, Back button reads "Back to Portal", name pill removed, role tag Document-Manager.
@@ -1175,6 +1179,16 @@ HIERARCHICAL POSITION: AdminPortal > DocumentLibraryManager
                             <div class="field-hint">Comma-separated keywords</div>
                         </div>
                     </div>
+
+                    <div class="form-row single">
+                        <div class="field-group">
+                            <label class="role-cb-item" id="fFeaturedLabel" style="display:flex;">
+                                <input type="checkbox" id="fFeatured" onchange="onCbChange(this)">
+                                Feature this document
+                            </label>
+                            <div class="field-hint">Featured documents appear on the "Frequently Opened" card on the resident page</div>
+                        </div>
+                    </div>
                 </div>
 
                 <!-- File Source -->
@@ -1403,6 +1417,7 @@ HIERARCHICAL POSITION: AdminPortal > DocumentLibraryManager
     let currentUser    = null;
     let uploadPopup    = null;
     let uploadedToCategory = '';   // V2.13.0: category the last upload was filed under (V2.15.0: full path text)
+    let treeFailed    = false;     // V2.22.0: the category list could not be loaded
     let categoryTree  = [];        // V2.15.0: from getCategoryTree (backend V2.13); empty = old flat list in use
     let lastDefaultRoles = [];     // V2.15.0: default roles last ticked automatically
     let uploadPollTimer = null;
@@ -1602,6 +1617,19 @@ HIERARCHICAL POSITION: AdminPortal > DocumentLibraryManager
         // V2.15.0: load the structure (DocCategories tab, backend V2.13). If it is
         // missing or empty (older backend), use the old flat list (Dropdowns sheet).
         callDocLib('getCategoryTree', {}, function(tree) {
+            // V2.22.0: a failed connection is NOT the same as "no structure". Do not fall back
+            // to the flat list (it has no Subcategory picker); block Add / Edit instead.
+            if (tree && !tree.success && (tree.transportFailure || tree.outcomeUnknown)) {
+                categoryTree  = [];
+                docCategories = [];
+                treeFailed    = true;
+                buildCategoryDropdowns();
+                showToast('error', '❌ The category list did not load, so adding and editing are switched off. Please reload the page.', 15000);
+                catsLoaded = true;
+                checkDone();
+                return;
+            }
+            treeFailed = false;
             if (tree && tree.success && tree.categories && tree.categories.length > 0) {
                 categoryTree  = tree.categories;
                 docCategories = categoryTree.map(c => c.name);
@@ -1733,7 +1761,7 @@ HIERARCHICAL POSITION: AdminPortal > DocumentLibraryManager
                 <th>Access</th>
                 <th>Source</th>
                 <th>Type</th>
-                <th>Added / Replaced</th>
+                <th>Added / Changed</th>
                 <th>Actions</th>
             </tr></thead><tbody>`;
 
@@ -1753,7 +1781,7 @@ HIERARCHICAL POSITION: AdminPortal > DocumentLibraryManager
                 <td><div class="role-pills">${pills||'—'}</div></td>
                 <td><span class="source-badge ${srcCls}">${esc(doc.sourceType||'—')}</span></td>
                 <td><span class="filetype-badge">${esc(doc.fileType||'—')}</span></td>
-                <td style="white-space:nowrap;font-size:0.8rem;">${fmtDate(doc.dateAdded)}${doc.lastUpdated ? `<span class="doc-title-desc">Replaced ${fmtDate(doc.lastUpdated)}${doc.replacedBy ? ' by ' + esc(doc.replacedBy) : ''}</span>` : ''}</td>
+                <td style="white-space:nowrap;font-size:0.8rem;">${fmtDate(doc.dateAdded)}${doc.lastUpdated ? `<span class="doc-title-desc">Replaced ${fmtDateTime(doc.lastUpdated)}${doc.replacedBy ? ' by ' + esc(doc.replacedBy) : ''}</span>` : ''}${showEdited(doc) ? `<span class="doc-title-desc">Edited ${fmtDateTime(doc.modifiedDate)}${doc.modifiedBy ? ' by ' + esc(doc.modifiedBy) : ''}</span>` : ''}</td>
                 <td class="actions">
                     ${doc.sourceType === 'Drive' && doc.sourceLocation ? `<button class="btn-edit" style="background:linear-gradient(135deg,#0f766e,#0d9488);" onclick="window.open('https://drive.google.com/file/d/${esc(doc.sourceLocation)}/view','_blank')">👁️ View</button>` : ''}
                     ${doc.sourceType === 'Link' && doc.sourceLocation ? `<button class="btn-edit" style="background:linear-gradient(135deg,#0f766e,#0d9488);" data-url="${esc(doc.sourceLocation)}" onclick="window.open(this.dataset.url,'_blank')">👁️ View</button>` : ''}
@@ -2202,6 +2230,7 @@ HIERARCHICAL POSITION: AdminPortal > DocumentLibraryManager
     }
 
     function openAddModal() {
+        if (treeFailed) { showToast('error', '❌ The category list did not load. Please reload the page before adding or editing documents.', 8000); return; }
         clearStaleUpload();
         editingId = null;
         originalDoc = null;
@@ -2219,6 +2248,7 @@ HIERARCHICAL POSITION: AdminPortal > DocumentLibraryManager
     }
 
     function openEditModal(documentId) {
+        if (treeFailed) { showToast('error', '❌ The category list did not load. Please reload the page before adding or editing documents.', 8000); return; }
         const doc = allDocuments.find(d => d.documentId === documentId);
         if (!doc) { showToast('error', 'Document not found'); return; }
 
@@ -2252,6 +2282,7 @@ HIERARCHICAL POSITION: AdminPortal > DocumentLibraryManager
         document.getElementById('modalStatus').textContent  = '';
 
         setRoleCheckboxes(doc.accessRoles || '');
+        { const fc = document.getElementById('fFeatured'); fc.checked = doc.featured === true; onCbChange(fc); }
         lastDefaultRoles = [];
         onSourceTypeChange();
         { const ub = document.getElementById('btnUploadDrive'); if (ub) { ub.textContent = uploadBtnLabel(); } }
@@ -2284,6 +2315,7 @@ HIERARCHICAL POSITION: AdminPortal > DocumentLibraryManager
         document.getElementById('uploadedFileNameText').textContent = '';
         document.getElementById('fFileName').value = '';
         setRoleCheckboxes('');
+        { const fc = document.getElementById('fFeatured'); fc.checked = false; onCbChange(fc); }
         clearFieldErrors();
         uploadedToCategory = '';
         document.getElementById('nextStepBox').style.display = 'none';
@@ -2300,6 +2332,7 @@ HIERARCHICAL POSITION: AdminPortal > DocumentLibraryManager
     // SAVE DOCUMENT
     // ================================================================
     function saveDocument() {
+        if (treeFailed) { showToast('error', '❌ The category list did not load. Please reload the page before adding or editing documents.', 8000); return; }
         clearFieldErrors();
         let valid = true;
 
@@ -2365,6 +2398,7 @@ HIERARCHICAL POSITION: AdminPortal > DocumentLibraryManager
             fileType:       document.getElementById('fFileType').value,
             accessRoles:    checkedRoles.concat(preservedRoles).join(','),
             tags:           document.getElementById('fTags').value.trim(),
+            featured:       document.getElementById('fFeatured').checked ? 'Y' : '',
             addedBy:        currentUser ? currentUser.name : 'Admin',
             actorName:      currentUser ? (currentUser.name  || '') : '',
             actorEmail:     currentUser ? (currentUser.email || '') : '',
@@ -2986,6 +3020,22 @@ HIERARCHICAL POSITION: AdminPortal > DocumentLibraryManager
         return String(s)
             .replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')
             .replace(/"/g,'&quot;').replace(/'/g,'&#39;');
+    }
+
+    function fmtDateTime(val) {
+        if (!val) return '—';
+        try {
+            const d = new Date(val);
+            if (isNaN(d)) return String(val);
+            return d.toLocaleString('en-AU', { day:'2-digit', month:'short', year:'numeric', hour:'numeric', minute:'2-digit' });
+        } catch(e) { return String(val); }
+    }
+    // V2.22.0: show the "Edited" line unless it is the same save that replaced the file
+    function showEdited(doc) {
+        if (!doc.modifiedDate) return false;
+        if (!doc.lastUpdated) return true;
+        const a = new Date(doc.modifiedDate).getTime(), b = new Date(doc.lastUpdated).getTime();
+        return isNaN(a) || isNaN(b) || Math.abs(a - b) > 60000;
     }
 
     function fmtDate(val) {
