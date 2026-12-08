@@ -1,4 +1,7 @@
 <!--
+  V1.17.0-TEST (Dec 2026, TEST COPY): the "already reported?" question can no longer be skipped. When the list is shown the resident must choose one of the listed problems or "None of these - it is a new problem" before Submit is enabled. Each listed item carries its own button wording from the backend ("This is the same problem", "I am waiting for this repair", "It has come back"). Works for every Location including Clubhouse and Common Areas (the backend lists up to 25 open problems there). The success box shows the fuller message from backend V1.9.0-TEST. Needs backend ResidentSubmissionForm V1.9.0-TEST.
+-->
+<!--
   V1.16.1-TEST (Dec 2026): when an existing problem is tapped in the "already reported?" list the description becomes optional ("Anything to add? (optional)") and the button reads "Add My Report To This Problem"; the resident no longer has to describe a problem that is already reported. V1.16.0-TEST (Dec 2026, TEST COPY - not for production): "same problem?" step. After a Location is chosen, the form lists that location's open problems and problems completed in the last 6 weeks with LIMITED details only (date reported, status, first few words) via the new getUnitProblems action. The resident may tap one to say "this is the same problem"; the choice is sent as sameAs. The backend then adds the report to that problem (open) or adds it to the completed problem and opens one linked recurrence problem. The success box shows the short message the backend returns. TEST ONLY: red TEST banner; talks to the TEST backend (TEST_WEB_APP_URL); the Access Log is not written; the list shows [TEST] rows only. Everything else is V1.15.1 unchanged.
 -->
 <!--
@@ -20,8 +23,8 @@ DOCUMENT INFORMATION:
   File Name:        ResidentSubmissionForm.html
   System:           Lake Illawong Management Central System
   Component Type:   Resident Module
-  Frontend Version: V1.16.1-TEST
-  Backend:          ResidentSubmissionForm V1.8.1-TEST
+  Frontend Version: V1.17.0-TEST
+  Backend:          ResidentSubmissionForm V1.9.0-TEST
   Status:           TEST COPY
   Created:          Oct 2025
   Last Modified:    Nov 2026
@@ -1254,7 +1257,7 @@ TECHNICAL:
 <!-- V1.16.0-TEST: same problem already reported? -->
 <div class="form-group" id="sameProblemGroup" style="display:none;">
     <label class="form-label">Is this problem already reported?</label>
-    <div class="field-hint">If your problem is one of these, tap it. If it is a different problem, leave these alone and describe it below.</div>
+    <div class="field-hint">Please choose one. If your problem is one of these, tap it. If it is a different problem, choose "None of these".</div>
     <div class="same-status" id="sameProblemStatus"></div>
     <div class="same-list" id="sameProblemList"></div>
     <input type="hidden" id="sameAs" name="sameAs" value="">
@@ -1557,8 +1560,12 @@ TECHNICAL:
 
         // V1.16.0-TEST - "same problem?" list -------------------------------
         let sameListRequest = 0;   // ignores a slow answer for a Location that is no longer selected
+        let sameListShown = false; // V1.17.0-TEST: true while a choice is required
+        let sameChoice = '';       // '' = not answered, 'none' = "None of these", 'item' = a listed problem
 
         function clearSameProblemList() {
+            sameListShown = false;
+            sameChoice = '';
             document.getElementById('sameAs').value = '';
             document.getElementById('sameProblemList').innerHTML = '';
             document.getElementById('sameProblemStatus').textContent = '';
@@ -1597,12 +1604,26 @@ TECHNICAL:
                     btn.type = 'button';
                     btn.className = 'same-item';
                     btn.setAttribute('data-id', p.id);
+                    const actionLabel = p.actionLabel || 'This is the same problem';
+                    btn.setAttribute('data-action', actionLabel);
                     btn.innerHTML = '<span><div class="same-item-text">' + escapeHtml(p.snippet) + '</div>' +
                                     '<div class="same-item-meta">' + meta + '</div></span>' +
-                                    '<span class="same-item-action">This is the same problem</span>';
+                                    '<span class="same-item-action">' + escapeHtml(actionLabel) + '</span>';
                     btn.addEventListener('click', function () { toggleSameProblem(btn); });
                     list.appendChild(btn);
                 });
+                // V1.17.0-TEST: the question must be answered
+                const none = document.createElement('button');
+                none.type = 'button';
+                none.className = 'same-item';
+                none.setAttribute('data-none', '1');
+                none.setAttribute('data-action', 'New problem');
+                none.innerHTML = '<span><div class="same-item-text">None of these - it is a new problem</div></span>' +
+                                 '<span class="same-item-action">New problem</span>';
+                none.addEventListener('click', function () { toggleSameProblem(none); });
+                list.appendChild(none);
+                sameListShown = true;
+                updateSubmitButton();
             } catch (err) {
                 // The list is only a help: if it cannot load, the form works as before
                 if (myRequest === sameListRequest) clearSameProblemList();
@@ -1629,14 +1650,21 @@ TECHNICAL:
             const wasSelected = btn.classList.contains('selected');
             document.querySelectorAll('#sameProblemList .same-item').forEach(function (b) {
                 b.classList.remove('selected');
-                b.querySelector('.same-item-action').textContent = 'This is the same problem';
+                b.querySelector('.same-item-action').textContent = b.getAttribute('data-action');
             });
             if (wasSelected) {
                 input.value = '';
+                sameChoice = '';
             } else {
                 btn.classList.add('selected');
-                btn.querySelector('.same-item-action').textContent = '✓ Same problem';
-                input.value = btn.getAttribute('data-id');
+                btn.querySelector('.same-item-action').textContent = '✓ Selected';
+                if (btn.getAttribute('data-none')) {
+                    input.value = '';
+                    sameChoice = 'none';
+                } else {
+                    input.value = btn.getAttribute('data-id');
+                    sameChoice = 'item';
+                }
             }
             applySameMode();
         }
@@ -1645,7 +1673,8 @@ TECHNICAL:
             const unitOk     = document.getElementById('unitNumber').value !== '';
             const reporterOk = document.getElementById('reportedBy').value !== '';
             const descOk     = document.getElementById('problemDescription').value.trim() !== '' || document.getElementById('sameAs').value !== '';   // V1.16.1-TEST: description optional when an existing problem is chosen
-            document.getElementById('submitBtn').disabled = !(unitOk && reporterOk && descOk);
+            const choiceOk   = !sameListShown || sameChoice !== '';   // V1.17.0-TEST: the "already reported?" question must be answered
+            document.getElementById('submitBtn').disabled = !(unitOk && reporterOk && descOk && choiceOk);
         }
 
         // V1.13.0 - Back to Resident Portal ---------------------------------
