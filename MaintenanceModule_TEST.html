@@ -1,4 +1,7 @@
 <!--
+  V1.7.0-TEST (Dec 2026): TEST COPY. Related problems: the detail view lists every problem in the same family (the original, any recurrence, any follow-up) with status, loaded from the backend (getRelatedProblems). A "Reported again" count shows on the detail view and on the problem card. New "Update for residents" box on the detail form (one short line shown to residents on the Report a Problem form when they report the problem again; never Internal Comments). New "Raise recurrence" button on a Completed problem for when someone phones or tells Ben (creates one linked recurrence problem, notes it on every follow-up). The closing question now tells you when remedial work is already open for the same problem. The timeline shows Sighting and Note entries cleanly. Needs backend MaintenancePortal V1.8.0-TEST. Everything else is V1.6.0-TEST.
+-->
+<!--
   V1.6.0-TEST (Dec 2026): TEST COPY of the roof-leak / follow-up proposal. When a problem is saved as Completed (it was not Completed before) a second question appears: "Any internal damage to repair afterwards?" (default No). Yes -> short description + optional "don't start before" date; the backend then creates a linked follow-up problem at Reported with no due date. The detail view shows "Follow-up for" / "Follow-up problem" links between the two problems. A red TEST banner is shown on every screen and the page refuses to run until TEST_WEB_APP_URL below is replaced with the URL of the TEST backend deployment. Everything else is identical to V1.5.1.
   V1.5.1 (Dec 2026): Search fix. Searching "unit 2" (or "2", "12a") now matches the Unit field exactly instead of any text containing a 2 (Unit 23, Unit 24, "unit 24" in a Common Areas description). A bare number also finds that PID. "zone 2" matches Zone 2 only. Any other search is a plain substring search as before, except that a search starting or ending with a digit may not run on into another digit (so "PID 12" no longer finds PID 123). Only applyFilters() changed; no layout, CSS or backend change.
   V1.5.0 (Nov 2026, tidy-up): Role tag renamed to Maintenance-Team (the disused portal tags are gone from this module). Logo, title and subtitle now follow the Design System header standard. Renamed from "Maintenance Portal" to "Maintenance Module" (it is not a portal).
@@ -13,7 +16,7 @@ DOCUMENT INFORMATION:
   File Name:        MaintenanceModule_TEST.html  (TEST COPY - do not deploy over MaintenanceModule.html)
   System:           Lake Illawong Management Central System
   Component Type:   Core Staff Management Interface
-  Frontend Version: V1.6.0-TEST (built from V1.5.1)
+  Frontend Version: V1.7.0-TEST (built from V1.6.0-TEST)
   Backend:          MaintenancePortal V1.7.0-TEST (separate test deployment; reads/writes the LIVE FaultLog, sends NO notifications)
   Status:           TEST
   Created:          September 2025
@@ -271,7 +274,6 @@ TECHNICAL:
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <meta name="theme-color" content="#6d28d9">
     <title>TEST - Maintenance Module</title>
     <style>
         * {
@@ -1459,12 +1461,8 @@ Padding: 10px;
 
 
 
-   <!-- PORTAL COLOUR STRIP (pilot): top-of-page band; Safari tints its toolbar from this. Operations Portal = violet -->
-<div id="portalStrip" style="position: sticky; top: 0; z-index: 2001; background: #6d28d9; color: white; text-align: center; padding: 6px 12px; font-size: 13px; font-weight: 700; letter-spacing: 1px;">
-    OPERATIONS PORTAL
-</div>
    <!-- TEST BANNER -->
-<div id="testBanner" style="position: sticky; top: 29px; z-index: 2000; background: #b91c1c; color: white; text-align: center; padding: 8px 12px; font-size: 14px; font-weight: 600;">
+<div id="testBanner" style="position: sticky; top: 0; z-index: 2000; background: #b91c1c; color: white; text-align: center; padding: 8px 12px; font-size: 14px; font-weight: 600;">
     TEST VERSION - uses the live FaultLog but sends NO emails or texts. Only work on rows marked [TEST].
 </div>
    <!-- MAIN PORTAL -->
@@ -1620,9 +1618,14 @@ Padding: 10px;
                         <span id="detailProblemId">-</span>
                     </div>
 
-                    <div class="detail-field" id="detailLinkField" style="display: none;">
-                        <label id="detailLinkLabel">Linked</label>
-                        <span id="detailLinkText">-</span>
+                    <div class="detail-field full-width" id="detailLinkField" style="display: none;">
+                        <label id="detailLinkLabel">Related problems</label>
+                        <div id="detailLinkText" style="font-size: 14px; line-height: 1.7;">-</div>
+                    </div>
+
+                    <div class="detail-field" id="detailSightField" style="display: none;">
+                        <label>Reported again</label>
+                        <span id="detailSightText">-</span>
                     </div>
 
                     <div class="detail-field">
@@ -1754,9 +1757,18 @@ Padding: 10px;
                             <textarea id="detailComments" class="form-input"
                                      placeholder="Add internal comments..."></textarea>
                         </div>
+                        <div class="detail-field full-width">
+                            <label>Update for residents</label>
+                            <textarea id="detailResidentUpdate" class="form-input" maxlength="300" rows="2"
+                                     placeholder="Optional. One short line residents see if they report this problem again, e.g. Waiting for the roofer. Not Internal Comments."></textarea>
+                        </div>
                     </div>
                     <button type="submit" id="saveDetailsBtn" class="save-btn">💾 Save Changes</button>
                 </form>
+                <div id="raiseRecurrenceBox" style="display: none; margin-top: 14px;">
+                    <button type="button" id="raiseRecurrenceBtn" onclick="raiseRecurrenceFromPage()" class="save-btn" style="background: #6c757d;">🔁 Raise recurrence</button>
+                    <div style="font-size: 12px; color: #6b7280; margin-top: 6px;">Use when someone tells you this problem has come back (phone call, in person). Creates one linked problem at Reported and notes it on any follow-up repair.</div>
+                </div>
             </div>
 
             <!-- Contact Details -->
@@ -1784,6 +1796,24 @@ Padding: 10px;
 
 
 
+    <!-- RAISE RECURRENCE MODAL (V1.7.0-TEST) -->
+    <div id="recurrenceModal" class="modal hidden" style="position: fixed; top: 0; left: 0; right: 0; bottom: 0; background: rgba(0, 0, 0, 0.5); backdrop-filter: blur(4px); display: flex; align-items: center; justify-content: center; z-index: 1000; padding: 20px;">
+        <div style="background: white; border-radius: 4px; width: 100%; max-width: 480px; max-height: 92vh; overflow-y: auto; box-shadow: 0 20px 60px rgba(0,0,0,0.3);">
+            <div style="background: linear-gradient(90deg, #1e40af 0%, #1e3a8a 100%); color: white; padding: 18px 22px;">
+                <h3 style="font-size: 18px; font-weight: 600; margin: 0;">Raise recurrence</h3>
+            </div>
+            <div style="padding: 22px; color: #1f2937; font-size: 14px; line-height: 1.5;">
+                <p style="margin-bottom: 12px;">This creates one new problem at <strong>Reported</strong>, linked to this one, and notes it on this problem's timeline and on any follow-up repair.</p>
+                <label for="recurrenceText" style="display: block; font-weight: 600; margin-bottom: 4px;">What has been reported? (optional)</label>
+                <textarea id="recurrenceText" rows="3" maxlength="500" style="width: 100%; box-sizing: border-box; padding: 8px; border: 1px solid #d1d5db; border-radius: 4px; font-family: inherit; font-size: 14px;"></textarea>
+            </div>
+            <div style="padding: 0 22px 22px; display: flex; gap: 10px; justify-content: flex-end; flex-wrap: wrap;">
+                <button type="button" id="recurrenceCancelBtn" class="btn" style="background: #e5e7eb; color: #374151;">Cancel</button>
+                <button type="button" id="recurrenceOkBtn" class="btn" style="background: #2563eb; color: white;">Raise recurrence</button>
+            </div>
+        </div>
+    </div>
+
     <!-- INTERNAL DAMAGE / FOLLOW-UP MODAL (V1.6.0-TEST) -->
     <div id="damageModal" class="modal hidden" style="position: fixed; top: 0; left: 0; right: 0; bottom: 0; background: rgba(0, 0, 0, 0.5); backdrop-filter: blur(4px); display: flex; align-items: center; justify-content: center; z-index: 1000; padding: 20px;">
         <div style="background: white; border-radius: 4px; width: 100%; max-width: 480px; max-height: 92vh; overflow-y: auto; box-shadow: 0 20px 60px rgba(0,0,0,0.3);">
@@ -1791,6 +1821,7 @@ Padding: 10px;
                 <h3 style="font-size: 18px; font-weight: 600; margin: 0;">Any internal damage to repair afterwards?</h3>
             </div>
             <div style="padding: 22px; color: #1f2937; font-size: 14px; line-height: 1.5;">
+                <p id="damageRemedialNote" style="display: none; margin-bottom: 12px; padding: 8px 10px; background: #fffbeb; border: 1px solid #f59e0b; border-radius: 4px;"></p>
                 <p style="margin-bottom: 12px;">For example a stained ceiling, wet plasterboard or a skirting board. If yes, a linked follow-up problem is created at <strong>Reported</strong> with no due date.</p>
                 <label style="display: block; margin-bottom: 6px;"><input type="radio" name="damageChoice" id="damageNo" checked> No</label>
                 <label style="display: block; margin-bottom: 10px;"><input type="radio" name="damageChoice" id="damageYes"> Yes</label>
@@ -3068,6 +3099,7 @@ if (sortToggleBtn) {
                         <div class="problem-id">${friendlyPID} ${problem.unitNumber || 'Unknown Unit'} • ${problem.zone || 'Zone Unknown'}</div>
                     </div>
                     <div class="problem-description">${problem.problemDescription || 'No description'}</div>
+                    ${countSightings(problem) ? `<div style="font-size: 12px; color: #b45309; margin: 4px 0;">🔁 Reported again ×${countSightings(problem)}</div>` : ''}
                     <div class="problem-footer">
                         <div class="problem-badges">
                             <span class="badge ${priorityClass}">${priority}</span>
@@ -3099,26 +3131,42 @@ if (sortToggleBtn) {
     // Problem Details (read-only)
     document.getElementById('detailProblemId').textContent = friendlyPID;
 
-    // V1.6.0-TEST: show links between an original problem and its follow-up(s)
+    // V1.7.0-TEST: related problems (whole family) and the "reported again" count
     (function () {
         const field = document.getElementById('detailLinkField');
-        const label = document.getElementById('detailLinkLabel');
         const textEl = document.getElementById('detailLinkText');
-        const everything = (activeProblems || []).concat(typeof completedProblems !== 'undefined' ? (completedProblems || []) : []);
-        const parts = [];
-        if (problem.linkedTo) {
-            label.textContent = 'Follow-up for';
-            parts.push(getFriendlyPID(problem.linkedTo));
+        const sightField = document.getElementById('detailSightField');
+        const sightText = document.getElementById('detailSightText');
+        field.style.display = 'none';
+        textEl.textContent = '';
+
+        const sightings = countSightings(problem);
+        if (sightings > 0) {
+            sightText.textContent = sightings + (sightings === 1 ? ' time' : ' times') + ' (resident reports)';
+            sightField.style.display = '';
         } else {
-            const kids = everything.filter(p => p.linkedTo === problem.internalId);
-            if (kids.length) {
-                label.textContent = 'Follow-up problem';
-                kids.forEach(k => parts.push(getFriendlyPID(k.internalId) + ' (' + (k.problemStatus || '') + ')'));
-            }
+            sightField.style.display = 'none';
         }
-        if (parts.length) { textEl.textContent = parts.join(', '); field.style.display = ''; }
-        else { field.style.display = 'none'; }
+
+        const id = problem.internalId;
+        makeRequest('getRelatedProblems', { internalId: id }, { silent: true }).then(function (res) {
+            if (!currentProblem || currentProblem.internalId !== id) return;   // moved on
+            const list = (res && res.related) ? res.related : [];
+            if (list.length < 2) return;
+            textEl.innerHTML = list.map(function (r) {
+                const when = r.completedOn ? ' (completed ' + escapeHtmlText(r.completedOn) + ')' : '';
+                return '<div>' + (r.isCurrent ? '<strong>' : '') +
+                       escapeHtmlText(r.type) + ' ' + escapeHtmlText(r.pid) + ' - ' + escapeHtmlText(r.status) + when +
+                       (r.isCurrent ? ' (this problem)</strong>' : '') +
+                       '<i style="font-style:normal; color:#6b7280; font-weight:400;"> - ' + escapeHtmlText(r.summary) + '</i></div>';
+            }).join('');
+            field.style.display = '';
+        }).catch(function () { /* the list is only a help */ });
     })();
+
+    // V1.7.0-TEST: Raise recurrence is offered on Completed problems only
+    document.getElementById('raiseRecurrenceBox').style.display = (problem.problemStatus === 'Completed') ? '' : 'none';
+    document.getElementById('detailResidentUpdate').value = problem.residentUpdate || '';
 
 
   //  document.getElementById('detailUnitNumber').textContent = problem.unitNumber || 'Unknown';
@@ -3348,6 +3396,89 @@ function showClosingNotesModal() {
     });
 }
 
+// V1.7.0-TEST helpers ------------------------------------------------
+function escapeHtmlText(t) {
+    return String(t == null ? '' : t).replace(/[&<>"']/g, function (c) {
+        return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+}
+
+function countSightings(problem) {
+    return ((problem && problem.activityLogParsed) || []).filter(function (a) { return a && a.action === 'Sighting'; }).length;
+}
+
+// Open follow-up (remedial) problems in the same family as this problem, from the lists already loaded
+function openRemedialFor(problem) {
+    const loaded = [].concat(activeProblems || [], programmedProblems || [], completedProblems || []);
+    const root = problem.linkedTo || problem.internalId;
+    const seen = {};
+    return loaded.filter(function (p) {
+        if (seen[p.internalId]) return false;
+        seen[p.internalId] = true;
+        if (p.internalId === problem.internalId) return false;
+        if (p.linkedTo !== root) return false;
+        const isFollowUp = p.linkType ? p.linkType === 'Follow-up' : String(p.problemDescription || '').indexOf('Follow-up repair after') === 0;
+        const open = ['Completed', 'Cancelled', 'Programmed-Completed'].indexOf(p.problemStatus) === -1;
+        return isFollowUp && open;
+    });
+}
+
+function showRecurrenceModal() {
+    return new Promise(function (resolve) {
+        const modal = document.getElementById('recurrenceModal');
+        const okBtn = document.getElementById('recurrenceOkBtn');
+        const cancelBtn = document.getElementById('recurrenceCancelBtn');
+        const text = document.getElementById('recurrenceText');
+        text.value = '';
+        function finish(result) {
+            modal.classList.add('hidden');
+            okBtn.removeEventListener('click', onOk);
+            cancelBtn.removeEventListener('click', onCancel);
+            document.removeEventListener('keydown', onKey);
+            resolve(result);
+        }
+        function onOk() { finish({ details: text.value.trim() }); }
+        function onCancel() { finish({ cancelled: true }); }
+        function onKey(e) { if (e.key === 'Escape') finish({ cancelled: true }); }
+        okBtn.addEventListener('click', onOk);
+        cancelBtn.addEventListener('click', onCancel);
+        document.addEventListener('keydown', onKey);
+        modal.classList.remove('hidden');
+        text.focus();
+    });
+}
+
+async function raiseRecurrenceFromPage() {
+    if (!currentProblem) return;
+    const answer = await showRecurrenceModal();
+    if (answer.cancelled) return;
+    const btn = document.getElementById('raiseRecurrenceBtn');
+    const label = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = '⏳ Raising...';
+    try {
+        const user = (VerificationModal.getUserData() && VerificationModal.getUserData().name) || 'SYSTEM';
+        const res = await makeRequest('raiseRecurrence', { internalId: currentProblem.internalId, details: answer.details, user: user });
+        if (res && res.success) {
+            const noted = (res.notedFollowUps && res.notedFollowUps.length) ? '\nNoted on follow-up: ' + res.notedFollowUps.join(', ') : '';
+            alert('Recurrence problem ' + res.recurrence.pid + ' created (status Reported).' + noted);
+            try { await loadActiveProblems(); } catch (e) { /* the list can be refreshed by hand */ }
+            showListView();
+        } else {
+            alert((res && res.message) ? res.message : 'The recurrence could not be raised.');
+        }
+    } catch (error) {
+        if (error && error.outcomeUnknown) {
+            alert('No confirmation was received from the server. The recurrence may have been created: please check the list before trying again.');
+        } else {
+            alert('The recurrence could not be raised: ' + (error && error.message ? error.message : error));
+        }
+    } finally {
+        btn.disabled = false;
+        btn.textContent = label;
+    }
+}
+
 // V1.6.0-TEST: resolves { cancelled: true } or { damage: '' | text, notBefore: '' | 'YYYY-MM-DD' }
 function showDamageModal() {
     return new Promise(resolve => {
@@ -3374,6 +3505,18 @@ function showDamageModal() {
         fill(catSel, 'Select Category', dynamicDropdownData.categories);
         fill(subSel, 'Select Sub-Category', dynamicDropdownData.subCategories);
         costSel.value = '';
+
+        // V1.7.0-TEST: say so when remedial work is already open for this problem
+        const remedialNote = document.getElementById('damageRemedialNote');
+        const openRemedial = currentProblem ? openRemedialFor(currentProblem) : [];
+        if (openRemedial.length) {
+            remedialNote.innerHTML = '<strong>Remedial work is already open for this problem:</strong> ' +
+                openRemedial.map(function (p) { return escapeHtmlText(getFriendlyPID(p.internalId)) + ' (' + escapeHtmlText(p.problemStatus) + ')'; }).join(', ') +
+                '. Only add another follow-up if there is further damage.';
+            remedialNote.style.display = 'block';
+        } else {
+            remedialNote.style.display = 'none';
+        }
 
         no.checked = true; yes.checked = false;
         text.value = ''; notBefore.value = '';
@@ -3440,6 +3583,7 @@ async function saveDetailsFromPage(e) {
             costResponsibility: document.getElementById('detailCostResponsibility').value,
             assignedTo: document.getElementById('detailAssignedTo').value,
             comments: document.getElementById('detailComments').value,
+            residentUpdate: document.getElementById('detailResidentUpdate').value,
 			user: loggedInUser
         };
 
@@ -4003,7 +4147,7 @@ async function reopenProblem() {
         // V1.3.0: transport is the shared ApiClient.js (30s per attempt).
         // Reads retry (3 retries = 4 attempts). Writes are NEVER re-sent
         // automatically: a failed write rejects with error.outcomeUnknown = true.
-        const WRITE_ACTIONS = ['updateProblem'];
+        const WRITE_ACTIONS = ['updateProblem', 'raiseRecurrence'];
         // User-triggered AI calls: costly, and the person can simply press again.
         const NO_AUTO_RETRY_ACTIONS = ['getClassificationSuggestion', 'getDecisionJustification', 'askFrameworkQuestion'];
         const ACTION_TIMEOUTS = { getDropdownOptions: 15000 };
@@ -4271,6 +4415,12 @@ function createTimelineItem(activity, isLatest = false) {
     } else if (activity.action === 'Completed') {
         icon = '✅';
         iconClass = 'completion';
+    } else if (activity.action === 'Sighting') {
+        icon = '📣';
+        iconClass = 'update';
+    } else if (activity.action === 'Note') {
+        icon = '📌';
+        iconClass = 'system';
     } else if (activity.action === 'Reopened') {
         icon = '🔄';
         iconClass = 'update';
@@ -4296,6 +4446,16 @@ function createTimelineItem(activity, isLatest = false) {
                         <span class="timeline-field">💬 Comment Added:</span>
                         <div class="timeline-comment-content">
                             "${change.newValue}"
+                        </div>
+                    </div>
+                `;
+            } else if (change.field === 'Reported again' || change.field === 'Note' || change.field === 'Related work') {
+                // V1.7.0-TEST: sightings and notes read as plain text, not as a change
+                changesHTML += `
+                    <div class="timeline-change comment-addition">
+                        <span class="timeline-field">${change.field}:</span>
+                        <div class="timeline-comment-content">
+                            ${change.newValue}
                         </div>
                     </div>
                 `;
