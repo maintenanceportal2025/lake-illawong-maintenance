@@ -1,4 +1,6 @@
 <!--
+  V1.17.2-TEST (Dec 2026): tapping a listed problem now shows a highlighted RE-REPORT panel straight away, saying what pressing the button will do (open problem: added as a repeat report, no new problem; completed problem: team told it may have come back and a new linked problem opened). The button reads 'Send Re-report' and the selected item reads 'Selected - now press Send Re-report'. Page only; backend unchanged (V1.9.1-TEST).
+  V1.17.1-TEST (Dec 2026): success box shows a red 'TEST ONLY' panel with the emails that would have been sent (needs backend V1.9.1-TEST).
   V1.17.0-TEST (Dec 2026, TEST COPY): the "already reported?" question can no longer be skipped. When the list is shown the resident must choose one of the listed problems or "None of these - it is a new problem" before Submit is enabled. Each listed item carries its own button wording from the backend ("This is the same problem", "I am waiting for this repair", "It has come back"). Works for every Location including Clubhouse and Common Areas (the backend lists up to 25 open problems there). The success box shows the fuller message from backend V1.9.0-TEST. Needs backend ResidentSubmissionForm V1.9.0-TEST.
 -->
 <!--
@@ -23,8 +25,8 @@ DOCUMENT INFORMATION:
   File Name:        ResidentSubmissionForm.html
   System:           Lake Illawong Management Central System
   Component Type:   Resident Module
-  Frontend Version: V1.17.0-TEST
-  Backend:          ResidentSubmissionForm V1.9.0-TEST
+  Frontend Version: V1.17.2-TEST
+  Backend:          ResidentSubmissionForm V1.9.1-TEST
   Status:           TEST COPY
   Created:          Oct 2025
   Last Modified:    Nov 2026
@@ -1569,6 +1571,7 @@ TECHNICAL:
             document.getElementById('sameAs').value = '';
             document.getElementById('sameProblemList').innerHTML = '';
             document.getElementById('sameProblemStatus').textContent = '';
+            const rp = document.getElementById('reReportPanel'); if (rp) rp.style.display = 'none';
             document.getElementById('sameProblemGroup').style.display = 'none';
             applySameMode();
         }
@@ -1606,6 +1609,11 @@ TECHNICAL:
                     btn.setAttribute('data-id', p.id);
                     const actionLabel = p.actionLabel || 'This is the same problem';
                     btn.setAttribute('data-action', actionLabel);
+                    btn.setAttribute('data-kind', p.isOpen ? 'open' : 'closed');
+                    btn.setAttribute('data-snippet', p.snippet || '');
+                    btn.setAttribute('data-date', p.dateReported || '');
+                    btn.setAttribute('data-status', p.status || '');
+                    btn.setAttribute('data-completed', p.completedOn || '');
                     btn.innerHTML = '<span><div class="same-item-text">' + escapeHtml(p.snippet) + '</div>' +
                                     '<div class="same-item-meta">' + meta + '</div></span>' +
                                     '<span class="same-item-action">' + escapeHtml(actionLabel) + '</span>';
@@ -1641,7 +1649,7 @@ TECHNICAL:
                 ? 'Optional: tell us anything new you have noticed...'
                 : 'Please provide a detailed description of the problem...';
             ta.required = !same;
-            document.getElementById('submitBtnText').textContent = same ? 'Add My Report To This Problem' : 'Submit Request';
+            document.getElementById('submitBtnText').textContent = same ? 'Send Re-report' : 'Submit Request';
             updateSubmitButton();
         }
 
@@ -1657,7 +1665,7 @@ TECHNICAL:
                 sameChoice = '';
             } else {
                 btn.classList.add('selected');
-                btn.querySelector('.same-item-action').textContent = '✓ Selected';
+                btn.querySelector('.same-item-action').textContent = btn.getAttribute('data-none') ? '✓ Selected' : '✓ Selected - now press Send Re-report';
                 if (btn.getAttribute('data-none')) {
                     input.value = '';
                     sameChoice = 'none';
@@ -1667,6 +1675,35 @@ TECHNICAL:
                 }
             }
             applySameMode();
+            showReReportPanel(btn.classList.contains('selected') && !btn.getAttribute('data-none') ? btn : null);
+        }
+
+        // V1.17.2-TEST - immediate, highlighted feedback when a listed problem is chosen
+        function showReReportPanel(btn) {
+            let panel = document.getElementById('reReportPanel');
+            if (!panel) {
+                panel = document.createElement('div');
+                panel.id = 'reReportPanel';
+                panel.style.cssText = 'margin-top:12px;padding:14px 16px;border-radius:8px;background:#fff8e1;color:#4a3b00;border-left:6px solid #f5b800;text-align:left;font-size:0.95rem;line-height:1.45;';
+                document.getElementById('sameProblemList').insertAdjacentElement('afterend', panel);
+            }
+            if (!btn) { panel.style.display = 'none'; return; }
+            const snippet = btn.getAttribute('data-snippet');
+            let html = '<div style="font-weight:700;letter-spacing:.04em;margin-bottom:6px;">THIS IS A RE-REPORT</div>';
+            if (btn.getAttribute('data-kind') === 'open') {
+                html += 'You are reporting a problem that is already open: <b>' + escapeHtml(snippet) + '</b> (reported ' +
+                        escapeHtml(btn.getAttribute('data-date')) + ', ' + escapeHtml(btn.getAttribute('data-status')) + '). ' +
+                        'Your report will be added to it as a repeat report. <b>No new problem will be created</b>, ' +
+                        'and the maintenance team will see that you have reported it again.';
+            } else {
+                html += 'This problem was completed on <b>' + escapeHtml(btn.getAttribute('data-completed')) + '</b>: <b>' + escapeHtml(snippet) + '</b>. ' +
+                        'Your report tells the maintenance team it may have come back. A <b>new linked problem will be opened</b> so it can be looked at again.';
+            }
+            html += '<div style="margin-top:8px;"><b>Press "Send Re-report" below to confirm.</b> You may add anything new you have noticed.</div>';
+            panel.innerHTML = html;
+            panel.style.display = '';
+            const sb = document.getElementById('submitBtn');
+            if (sb && sb.scrollIntoView) sb.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
         }
 
         function updateSubmitButton() {
@@ -1868,6 +1905,25 @@ TECHNICAL:
             outcomeEl.textContent = outcomeText;
             outcomeEl.style.display = outcomeText ? '' : 'none';
             document.getElementById('modalEmailNote').textContent = 'TEST VERSION: no email is sent.';
+            // V1.17.1-TEST: show the emails that WOULD have been sent
+            const oldBox = document.getElementById('testEmailsBox');
+            if (oldBox) oldBox.remove();
+            if (response && response.testEmails && response.testEmails.length) {
+                const box = document.createElement('div');
+                box.id = 'testEmailsBox';
+                box.style.cssText = 'margin-top:12px;padding:10px;border:2px solid #c0392b;border-radius:6px;background:#fff;color:#333;text-align:left;font-size:0.8rem;max-height:220px;overflow:auto;';
+                const h = document.createElement('div');
+                h.style.cssText = 'font-weight:700;color:#c0392b;margin-bottom:6px;';
+                h.textContent = 'TEST ONLY - emails that would have been sent';
+                box.appendChild(h);
+                response.testEmails.forEach(function (m) {
+                    const d = document.createElement('div');
+                    d.style.cssText = 'margin-bottom:8px;white-space:pre-wrap;';
+                    d.textContent = 'To: ' + m.to + '\nSubject: ' + m.subject + '\n\n' + m.body;
+                    box.appendChild(d);
+                });
+                document.getElementById('modalEmailNote').insertAdjacentElement('afterend', box);
+            }
 
             // Set values
             modalTrackingNumber.textContent = trackingNumber;
