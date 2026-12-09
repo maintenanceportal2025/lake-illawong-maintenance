@@ -1,4 +1,5 @@
 <!--
+  V1.18.0-TEST (Dec 2026): the 'already reported?' list is now OPTIONAL. It stays out of the way: a single line 'Already reported? See the N open problem(s) at this location' opens the list. Nothing is required, Submit is never blocked, 'None of these' is gone, and nothing is shown while the list loads or when there is nothing to list. Tap a listed problem to add to it (tap again to undo). Page only (backend V1.9.5-TEST unchanged).
   V1.17.5-TEST (Dec 2026): list layout - each item now stacks (description, date/status, then the action label underneath) so long descriptions use the full width. Page only.
   V1.17.4-TEST (Dec 2026): an open problem that is a returned leak (Link Type Recurrence) now says so: 'COMING BACK - BEING LOOKED AT AGAIN'; needs backend V1.9.2-TEST (linkType).
   V1.17.3-TEST (Dec 2026): wording split by case. Open problem: panel 'ALREADY REPORTED - ADDING TO IT', button 'Add My Report'. Completed problem: panel 'THIS PROBLEM MAY HAVE COME BACK', button 'Report It Has Come Back'. Page only.
@@ -28,7 +29,7 @@ DOCUMENT INFORMATION:
   File Name:        ResidentSubmissionForm.html
   System:           Lake Illawong Management Central System
   Component Type:   Resident Module
-  Frontend Version: V1.17.5-TEST
+  Frontend Version: V1.18.0-TEST
   Backend:          ResidentSubmissionForm V1.9.2-TEST
   Status:           TEST COPY
   Created:          Oct 2025
@@ -1262,10 +1263,12 @@ TECHNICAL:
 
 <!-- V1.16.0-TEST: same problem already reported? -->
 <div class="form-group" id="sameProblemGroup" style="display:none;">
-    <label class="form-label">Is this problem already reported?</label>
-    <div class="field-hint">Please choose one. If your problem is one of these, tap it. If it is a different problem, choose "None of these".</div>
-    <div class="same-status" id="sameProblemStatus"></div>
-    <div class="same-list" id="sameProblemList"></div>
+    <button type="button" id="sameToggleBtn" class="same-item" style="justify-content:flex-start;"></button>
+    <div id="sameListWrap" style="display:none;margin-top:10px;">
+        <div class="field-hint">If your problem is one of these, tap it. If not, ignore this list and describe your problem below.</div>
+        <div class="same-status" id="sameProblemStatus"></div>
+        <div class="same-list" id="sameProblemList"></div>
+    </div>
     <input type="hidden" id="sameAs" name="sameAs" value="">
 </div>
 
@@ -1577,6 +1580,7 @@ TECHNICAL:
             document.getElementById('sameProblemStatus').textContent = '';
             const rp = document.getElementById('reReportPanel'); if (rp) rp.style.display = 'none';
             document.getElementById('sameProblemGroup').style.display = 'none';
+            const lw = document.getElementById('sameListWrap'); if (lw) lw.style.display = 'none';
             applySameMode();
         }
 
@@ -1592,8 +1596,6 @@ TECHNICAL:
             if (!unit) return;
             const group = document.getElementById('sameProblemGroup');
             const statusEl = document.getElementById('sameProblemStatus');
-            group.style.display = '';
-            statusEl.textContent = 'Checking for problems already reported for this location...';
             try {
                 const response = await callScript({ action: 'getUnitProblems', unitNumber: unit });
                 if (myRequest !== sameListRequest) return;
@@ -1625,18 +1627,20 @@ TECHNICAL:
                     btn.addEventListener('click', function () { toggleSameProblem(btn); });
                     list.appendChild(btn);
                 });
-                // V1.17.0-TEST: the question must be answered
-                const none = document.createElement('button');
-                none.type = 'button';
-                none.className = 'same-item';
-                none.setAttribute('data-none', '1');
-                none.setAttribute('data-action', 'New problem');
-                none.innerHTML = '<span><div class="same-item-text">None of these - it is a new problem</div></span>' +
-                                 '<span class="same-item-action">New problem</span>';
-                none.addEventListener('click', function () { toggleSameProblem(none); });
-                list.appendChild(none);
-                sameListShown = true;
-                updateSubmitButton();
+                // V1.18.0-TEST: optional - one line that opens the list
+                const tb = document.getElementById('sameToggleBtn');
+                const n = problems.length;
+                const closedText = 'Already reported? See the ' + n + ' open problem' + (n === 1 ? '' : 's') + ' at this location';
+                tb.setAttribute('data-closed', closedText);
+                tb.textContent = closedText + ' ▾';
+                document.getElementById('sameListWrap').style.display = 'none';
+                tb.onclick = function () {
+                    const wrap = document.getElementById('sameListWrap');
+                    const open = wrap.style.display === 'none';
+                    wrap.style.display = open ? '' : 'none';
+                    tb.textContent = open ? 'Hide the list ▴' : closedText + ' ▾';
+                };
+                group.style.display = '';
             } catch (err) {
                 // The list is only a help: if it cannot load, the form works as before
                 if (myRequest === sameListRequest) clearSameProblemList();
