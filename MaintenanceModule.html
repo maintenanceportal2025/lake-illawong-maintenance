@@ -1,4 +1,5 @@
 <!--
+  V1.5.3 (Dec 2026): Override for the Sub-Category filter. A small link under the Sub-Category list ("Sub-Category not listed? Show all") lifts the filter for the problem being edited, so staff can choose a Sub-Category that is not in the standard list for the Category when the case genuinely needs it. The choice is saved as usual and flagged "not in the standard list" for review; the link switches back with "Show valid Sub-Categories only". The filter is back on whenever another problem is opened. Header references updated to MaintenancePortal V1.6.10. No backend change needed beyond V1.6.10.
   V1.5.2 (Dec 2026): Sub-Category follows Category. The Sub-Category list now offers only the Sub-Categories valid for the chosen Category (rules from the CategorySubCategoryPairs sheet tab, delivered by MaintenancePortal V1.6.9 getDropdownOptions). Changing the Category keeps the Sub-Category if it is still valid, otherwise clears it. A short definition of the chosen Sub-Category shows under the list; a saved combination that is not in the standard list (older problems) is kept and flagged for review. If the rules are not available (older backend, tab missing, or the lists failed to load) the full Sub-Category list is offered as before. Requires MaintenancePortal V1.6.9 for the filtering; works unchanged with V1.6.8. No other change.
   V1.5.1 (Dec 2026): Search fix. Searching "unit 2" (or "2", "12a") now matches the Unit field exactly instead of any text containing a 2 (Unit 23, Unit 24, "unit 24" in a Common Areas description). A bare number also finds that PID. "zone 2" matches Zone 2 only. Any other search is a plain substring search as before, except that a search starting or ending with a digit may not run on into another digit (so "PID 12" no longer finds PID 123). Only applyFilters() changed; no layout, CSS or backend change.
   V1.5.0 (Nov 2026, tidy-up): Role tag renamed to Maintenance-Team (the disused portal tags are gone from this module). Logo, title and subtitle now follow the Design System header standard. Renamed from "Maintenance Portal" to "Maintenance Module" (it is not a portal).
@@ -13,8 +14,8 @@ DOCUMENT INFORMATION:
   File Name:        MaintenanceModule.html
   System:           Lake Illawong Management Central System
   Component Type:   Core Staff Management Interface
-  Frontend Version: V1.5.2
-  Backend:          MaintenancePortal V1.6.9
+  Frontend Version: V1.5.3
+  Backend:          MaintenancePortal V1.6.10
   Status:           PRODUCTION
   Created:          September 2025
   Last Modified:    Nov 2026
@@ -241,7 +242,7 @@ AUTHENTICATION:
   FieldOperationsPortal.html, or OperationsPortal.html with ?portal=operations.
 
 SYSTEM CONNECTIONS:
-  Backend API:      MaintenancePortal V1.6.9
+  Backend API:      MaintenancePortal V1.6.10
   Shared client:    ApiClient.js V1.0.0 (JSONP transport, retry, timeout)
   Data Source:      FaultLog sheet (columns A-W)
   Notifications:    NotificationServer, sent by the backend (completion and cancellation)
@@ -1685,6 +1686,7 @@ Padding: 10px;
                                 <option value="">Select Sub-Category</option>
                             </select>
                             <div id="subCategoryHelp" style="display: none; font-size: 13px; color: #6b7280; line-height: 1.4;"></div>
+                            <a href="#" id="subCategoryShowAll" class="contact-link" style="display: none; font-size: 13px;" onclick="toggleShowAllSubCategories(event)">Sub-Category not listed? Show all</a>
                         </div>
                         <div class="detail-field">
                             <label>Cost Responsibility</label>
@@ -2418,8 +2420,11 @@ if (activityReportBtn) {
 
         // V1.5.2: the Sub-Categories offered for a Category. A Category with no rule
         // (or no rules loaded at all) gets the full live list, as before.
+        let showAllSubCategories = false;   // V1.5.3: staff override of the filter, per problem opened
+
         function getSubCategoriesForCategory(category) {
             const all = dynamicDropdownData.subCategories || [];
+            if (showAllSubCategories) return all;
             const pairs = dynamicDropdownData.categoryPairs || {};
             const allowed = category ? pairs[category] : null;
             if (!Array.isArray(allowed) || allowed.length === 0) return all;
@@ -2454,6 +2459,13 @@ if (activityReportBtn) {
             updateSuggestButtonVisibility();
         }
 
+        // V1.5.3: lift / restore the Sub-Category filter for the problem being edited.
+        function toggleShowAllSubCategories(e) {
+            if (e) e.preventDefault();
+            showAllSubCategories = !showAllSubCategories;
+            refreshSubCategoryOptions(document.getElementById('detailSubCategory').value);
+        }
+
         function onSubCategoryChanged() {
             updateSubCategoryHelp();
             updateSuggestButtonVisibility();
@@ -2477,6 +2489,13 @@ if (activityReportBtn) {
             }
             el.innerHTML = html;
             el.style.display = html ? 'block' : 'none';
+            // V1.5.3: the override link only matters when the Category has a rule
+            const link = document.getElementById('subCategoryShowAll');
+            if (link) {
+                const hasRule = Array.isArray(allowed) && allowed.length > 0;
+                link.style.display = hasRule ? 'inline-block' : 'none';
+                link.textContent = showAllSubCategories ? 'Show valid Sub-Categories only' : 'Sub-Category not listed? Show all';
+            }
         }
 
         // V1.3.2: no hardcoded fallback list (see updateCategoryDropdowns).
@@ -3152,6 +3171,7 @@ setSelectValue('detailPriority', problem.problemPriority || 'Medium');
 
     setSelectValue('detailPriority', problem.problemPriority || 'Medium');
     setSelectValue('detailCategory', problem.category || '');
+    showAllSubCategories = false;   // V1.5.3: the filter is on for every problem opened
     refreshSubCategoryOptions(problem.subCategory || '');   // V1.5.2: filtered by the Category just set
     document.getElementById('detailCostResponsibility').value = problem.costResponsibility || '';
     setSelectValue('detailAssignedTo', problem.assignedTo || 'Ben');
