@@ -1,4 +1,5 @@
 <!--
+  V1.5.2 (Dec 2026): Sub-Category follows Category. The Sub-Category list now offers only the Sub-Categories valid for the chosen Category (rules from the CategorySubCategoryPairs sheet tab, delivered by MaintenancePortal V1.6.9 getDropdownOptions). Changing the Category keeps the Sub-Category if it is still valid, otherwise clears it. A short definition of the chosen Sub-Category shows under the list; a saved combination that is not in the standard list (older problems) is kept and flagged for review. If the rules are not available (older backend, tab missing, or the lists failed to load) the full Sub-Category list is offered as before. Requires MaintenancePortal V1.6.9 for the filtering; works unchanged with V1.6.8. No other change.
   V1.5.1 (Dec 2026): Search fix. Searching "unit 2" (or "2", "12a") now matches the Unit field exactly instead of any text containing a 2 (Unit 23, Unit 24, "unit 24" in a Common Areas description). A bare number also finds that PID. "zone 2" matches Zone 2 only. Any other search is a plain substring search as before, except that a search starting or ending with a digit may not run on into another digit (so "PID 12" no longer finds PID 123). Only applyFilters() changed; no layout, CSS or backend change.
   V1.5.0 (Nov 2026, tidy-up): Role tag renamed to Maintenance-Team (the disused portal tags are gone from this module). Logo, title and subtitle now follow the Design System header standard. Renamed from "Maintenance Portal" to "Maintenance Module" (it is not a portal).
   (Older history follows in the header block below.)
@@ -12,8 +13,8 @@ DOCUMENT INFORMATION:
   File Name:        MaintenanceModule.html
   System:           Lake Illawong Management Central System
   Component Type:   Core Staff Management Interface
-  Frontend Version: V1.5.1
-  Backend:          MaintenancePortal V1.6.7
+  Frontend Version: V1.5.2
+  Backend:          MaintenancePortal V1.6.9
   Status:           PRODUCTION
   Created:          September 2025
   Last Modified:    Nov 2026
@@ -240,7 +241,7 @@ AUTHENTICATION:
   FieldOperationsPortal.html, or OperationsPortal.html with ?portal=operations.
 
 SYSTEM CONNECTIONS:
-  Backend API:      MaintenancePortal V1.6.7
+  Backend API:      MaintenancePortal V1.6.9
   Shared client:    ApiClient.js V1.0.0 (JSONP transport, retry, timeout)
   Data Source:      FaultLog sheet (columns A-W)
   Notifications:    NotificationServer, sent by the backend (completion and cancellation)
@@ -1674,15 +1675,16 @@ Padding: 10px;
                         </div>
                         <div class="detail-field">
                             <label>Category</label>
-                            <select id="detailCategory" class="form-input" onchange="updateSuggestButtonVisibility()">
+                            <select id="detailCategory" class="form-input" onchange="onCategoryChanged()">
                                 <option value="">Select Category</option>
                             </select>
                         </div>
                         <div class="detail-field">
                             <label>Sub-Category</label>
-                            <select id="detailSubCategory" class="form-input" onchange="updateSuggestButtonVisibility()">
+                            <select id="detailSubCategory" class="form-input" onchange="onSubCategoryChanged()">
                                 <option value="">Select Sub-Category</option>
                             </select>
+                            <div id="subCategoryHelp" style="display: none; font-size: 13px; color: #6b7280; line-height: 1.4;"></div>
                         </div>
                         <div class="detail-field">
                             <label>Cost Responsibility</label>
@@ -1914,7 +1916,9 @@ let sortNewestFirst = false; // Default: Oldest first (current behavior)
             subCategories: [],
             priorities: [],
             statuses: [],
-            assignedTo: []
+            assignedTo: [],
+            categoryPairs: {},            // V1.5.2: { category: [valid sub-categories] }
+            subCategoryDefinitions: {}    // V1.5.2: { sub-category: definition }
         };
 
         // PROVEN PRIORITY ORDER
@@ -2277,7 +2281,10 @@ if (activityReportBtn) {
                 subCategories: Array.isArray(d.subCategories) ? d.subCategories : [],
                 priorities: Array.isArray(d.priorities) ? d.priorities : [],
                 statuses: Array.isArray(d.statuses) ? d.statuses : [],
-                assignedTo: Array.isArray(d.assignedTo) ? d.assignedTo : []
+                assignedTo: Array.isArray(d.assignedTo) ? d.assignedTo : [],
+                // V1.5.2: absent (older backend) or empty = no restriction
+                categoryPairs: (d.categoryPairs && typeof d.categoryPairs === 'object') ? d.categoryPairs : {},
+                subCategoryDefinitions: (d.subCategoryDefinitions && typeof d.subCategoryDefinitions === 'object') ? d.subCategoryDefinitions : {}
             };
             console.log('✅ Dropdown data loaded:', dynamicDropdownData);
             updateAllDropdowns();
@@ -2325,6 +2332,7 @@ if (activityReportBtn) {
             updateSubCategoryDropdowns();
             updateAssignedToDropdowns();
             ids.forEach((id, i) => ensureOption(document.getElementById(id), prior[i]));
+            updateSubCategoryHelp();
         }
 
         function updateStatusDropdowns() {
@@ -2408,7 +2416,71 @@ if (activityReportBtn) {
             });
         }
 
+        // V1.5.2: the Sub-Categories offered for a Category. A Category with no rule
+        // (or no rules loaded at all) gets the full live list, as before.
+        function getSubCategoriesForCategory(category) {
+            const all = dynamicDropdownData.subCategories || [];
+            const pairs = dynamicDropdownData.categoryPairs || {};
+            const allowed = category ? pairs[category] : null;
+            if (!Array.isArray(allowed) || allowed.length === 0) return all;
+            return all.filter(s => allowed.indexOf(s) !== -1);
+        }
+
+        // V1.5.2: rebuild the Sub-Category list for the Category now selected.
+        // selectedValue (if any) is kept even when it is not in the filtered list,
+        // so a problem's saved value is never blanked.
+        function refreshSubCategoryOptions(selectedValue) {
+            const select = document.getElementById('detailSubCategory');
+            if (!select) return;
+            const category = document.getElementById('detailCategory').value;
+            select.innerHTML = '<option value="">Select Sub-Category</option>';
+            getSubCategoriesForCategory(category).forEach(subCategory => {
+                const option = document.createElement('option');
+                option.value = subCategory;
+                option.textContent = subCategory;
+                select.appendChild(option);
+            });
+            if (selectedValue) { ensureOption(select, selectedValue); } else { select.value = ''; }
+            updateSubCategoryHelp();
+        }
+
+        // V1.5.2: Category changed by hand (or by a suggestion). Keep the
+        // Sub-Category only if it is still valid for the new Category.
+        function onCategoryChanged() {
+            const sub = document.getElementById('detailSubCategory').value;
+            const category = document.getElementById('detailCategory').value;
+            const stillValid = getSubCategoriesForCategory(category).indexOf(sub) !== -1;
+            refreshSubCategoryOptions(stillValid ? sub : '');
+            updateSuggestButtonVisibility();
+        }
+
+        function onSubCategoryChanged() {
+            updateSubCategoryHelp();
+            updateSuggestButtonVisibility();
+        }
+
+        // V1.5.2: definition of the chosen Sub-Category, and a flag when the saved
+        // combination is not in the standard list (older problems).
+        function updateSubCategoryHelp() {
+            const el = document.getElementById('subCategoryHelp');
+            if (!el) return;
+            const sub = document.getElementById('detailSubCategory').value;
+            const category = document.getElementById('detailCategory').value;
+            const defs = dynamicDropdownData.subCategoryDefinitions || {};
+            const allowed = category ? (dynamicDropdownData.categoryPairs || {})[category] : null;
+            let html = '';
+            if (sub && Array.isArray(allowed) && allowed.length > 0 && allowed.indexOf(sub) === -1) {
+                html += '<div style="color: #92400e; margin-bottom: 2px;">This Sub-Category is not in the standard list for this Category - please review.</div>';
+            }
+            if (sub && defs[sub]) {
+                html += '<div>' + escapeSuggestionText(defs[sub]) + '</div>';
+            }
+            el.innerHTML = html;
+            el.style.display = html ? 'block' : 'none';
+        }
+
         // V1.3.2: no hardcoded fallback list (see updateCategoryDropdowns).
+        // V1.5.2: filtered by the Category currently selected.
         function updateSubCategoryDropdowns() {
             const subCategorySelects = [
                 document.getElementById('detailSubCategory')
@@ -2420,7 +2492,7 @@ if (activityReportBtn) {
                 const currentValue = select.value;
                 select.innerHTML = '<option value="">Select Sub-Category</option>';
 
-                const subCategories = dynamicDropdownData.subCategories;
+                const subCategories = getSubCategoriesForCategory(document.getElementById('detailCategory').value);
 
                 subCategories.forEach(subCategory => {
                     const option = document.createElement('option');
@@ -3080,7 +3152,7 @@ setSelectValue('detailPriority', problem.problemPriority || 'Medium');
 
     setSelectValue('detailPriority', problem.problemPriority || 'Medium');
     setSelectValue('detailCategory', problem.category || '');
-    setSelectValue('detailSubCategory', problem.subCategory || '');
+    refreshSubCategoryOptions(problem.subCategory || '');   // V1.5.2: filtered by the Category just set
     document.getElementById('detailCostResponsibility').value = problem.costResponsibility || '';
     setSelectValue('detailAssignedTo', problem.assignedTo || 'Ben');
 
@@ -3575,8 +3647,8 @@ async function reopenProblem() {
 
                 // Only pre-fill fields the model returned a valid (dropdown-matching) value for --
                 // an invalid suggestion comes back as null from the backend and is left alone here.
-                if (suggestion.category) setSelectValue('detailCategory', suggestion.category);
-                if (suggestion.subCategory) setSelectValue('detailSubCategory', suggestion.subCategory);
+                if (suggestion.category) { setSelectValue('detailCategory', suggestion.category); onCategoryChanged(); }   // V1.5.2
+                if (suggestion.subCategory) { setSelectValue('detailSubCategory', suggestion.subCategory); updateSubCategoryHelp(); }
                 if (suggestion.priority) setSelectValue('detailPriority', suggestion.priority);
                 if (suggestion.costResponsibility) document.getElementById('detailCostResponsibility').value = suggestion.costResponsibility;
 
