@@ -1,4 +1,12 @@
 <!--
+  V1.7.1-TEST (Dec 2026): Production classification changes (production V1.5.2 to V1.5.4) merged in. Nothing in the linking build is changed.
+  (1) Sub-Category follows Category: the list offers only the Sub-Categories valid for the chosen Category (rules from the CategorySubCategoryPairs tab, via getDropdownOptions). Changing the Category keeps the Sub-Category if still valid, otherwise clears it. A short definition shows under the list; a saved combination not in the standard list is kept and flagged for review. If the rules are not available the full list is offered as before.
+  (2) Override: "Sub-Category not listed? Show all" lifts the filter for the problem being edited; "Show valid Sub-Categories only" puts it back. The filter is back on whenever another problem is opened.
+  (3) The "Category Guide" button (old guide.html) is removed.
+  The Category and Sub-Category lists in the closing question (Any internal damage to repair afterwards?) are unchanged: they still offer the full lists.
+  Needs backend MaintenancePortal V1.8.3-TEST (works with V1.8.2-TEST, without the filtering).
+-->
+<!--
   V1.7.0-TEST (Dec 2026): TEST COPY. Related problems: the detail view lists every problem in the same family (the original, any recurrence, any follow-up) with status, loaded from the backend (getRelatedProblems). A "Reported again" count shows on the detail view and on the problem card. New "Update for residents" box on the detail form (one short line shown to residents on the Report a Problem form when they report the problem again; never Internal Comments). New "Raise recurrence" button on a Completed problem for when someone phones or tells Ben (creates one linked recurrence problem, notes it on every follow-up). The closing question now tells you when remedial work is already open for the same problem. The timeline shows Sighting and Note entries cleanly. Needs backend MaintenancePortal V1.8.0-TEST. Everything else is V1.6.0-TEST.
 -->
 <!--
@@ -16,8 +24,8 @@ DOCUMENT INFORMATION:
   File Name:        MaintenanceModule_TEST.html  (TEST COPY - do not deploy over MaintenanceModule.html)
   System:           Lake Illawong Management Central System
   Component Type:   Core Staff Management Interface
-  Frontend Version: V1.7.0-TEST (built from V1.6.0-TEST)
-  Backend:          MaintenancePortal V1.7.0-TEST (separate test deployment; reads/writes the LIVE FaultLog, sends NO notifications)
+  Frontend Version: V1.7.1-TEST (V1.7.0-TEST plus production V1.5.2 to V1.5.4 classification changes)
+  Backend:          MaintenancePortal V1.8.3-TEST (separate test deployment; reads/writes the LIVE FaultLog, sends NO notifications)
   Status:           TEST
   Created:          September 2025
   Last Modified:    Nov 2026
@@ -244,7 +252,7 @@ AUTHENTICATION:
   FieldOperationsPortal.html, or OperationsPortal.html with ?portal=operations.
 
 SYSTEM CONNECTIONS:
-  Backend API:      MaintenancePortal V1.6.7
+  Backend API:      MaintenancePortal V1.6.10
   Shared client:    ApiClient.js V1.0.0 (JSONP transport, retry, timeout)
   Data Source:      FaultLog sheet (columns A-W)
   Notifications:    NotificationServer, sent by the backend (completion and cancellation)
@@ -1598,12 +1606,6 @@ Padding: 10px;
 <div style="background: white; border-radius: 12px; box-shadow: 0 2px 8px rgba(0,0,0,0.05); margin-bottom: 20px; padding: 15px 20px; display: flex; gap: 10px;">
     <button id="viewProblemReport" class="report-btn">🔄 View Report</button>
     <button id="copyProblemReport" class="report-btn green">📋 Copy Report</button>
-    <a href="https://lake-illawong-maintenance.netlify.app/guide.html"
-       target="_blank"
-       class="report-btn"
-       style="background: #6c757d;">
-       📚 Category Guide
-    </a>
 </div>
 
 
@@ -1692,15 +1694,17 @@ Padding: 10px;
                         </div>
                         <div class="detail-field">
                             <label>Category</label>
-                            <select id="detailCategory" class="form-input" onchange="updateSuggestButtonVisibility()">
+                            <select id="detailCategory" class="form-input" onchange="onCategoryChanged()">
                                 <option value="">Select Category</option>
                             </select>
                         </div>
                         <div class="detail-field">
                             <label>Sub-Category</label>
-                            <select id="detailSubCategory" class="form-input" onchange="updateSuggestButtonVisibility()">
+                            <select id="detailSubCategory" class="form-input" onchange="onSubCategoryChanged()">
                                 <option value="">Select Sub-Category</option>
                             </select>
+                            <div id="subCategoryHelp" style="display: none; font-size: 13px; color: #6b7280; line-height: 1.4;"></div>
+                            <a href="#" id="subCategoryShowAll" class="contact-link" style="display: none; font-size: 13px;" onclick="toggleShowAllSubCategories(event)">Sub-Category not listed? Show all</a>
                         </div>
                         <div class="detail-field">
                             <label>Cost Responsibility</label>
@@ -2002,7 +2006,9 @@ let sortNewestFirst = false; // Default: Oldest first (current behavior)
             subCategories: [],
             priorities: [],
             statuses: [],
-            assignedTo: []
+            assignedTo: [],
+            categoryPairs: {},            // V1.5.2: { category: [valid sub-categories] }
+            subCategoryDefinitions: {}    // V1.5.2: { sub-category: definition }
         };
 
         // PROVEN PRIORITY ORDER
@@ -2365,7 +2371,10 @@ if (activityReportBtn) {
                 subCategories: Array.isArray(d.subCategories) ? d.subCategories : [],
                 priorities: Array.isArray(d.priorities) ? d.priorities : [],
                 statuses: Array.isArray(d.statuses) ? d.statuses : [],
-                assignedTo: Array.isArray(d.assignedTo) ? d.assignedTo : []
+                assignedTo: Array.isArray(d.assignedTo) ? d.assignedTo : [],
+                // V1.5.2: absent (older backend) or empty = no restriction
+                categoryPairs: (d.categoryPairs && typeof d.categoryPairs === 'object') ? d.categoryPairs : {},
+                subCategoryDefinitions: (d.subCategoryDefinitions && typeof d.subCategoryDefinitions === 'object') ? d.subCategoryDefinitions : {}
             };
             console.log('✅ Dropdown data loaded:', dynamicDropdownData);
             updateAllDropdowns();
@@ -2413,6 +2422,7 @@ if (activityReportBtn) {
             updateSubCategoryDropdowns();
             updateAssignedToDropdowns();
             ids.forEach((id, i) => ensureOption(document.getElementById(id), prior[i]));
+            updateSubCategoryHelp();
         }
 
         function updateStatusDropdowns() {
@@ -2496,7 +2506,88 @@ if (activityReportBtn) {
             });
         }
 
+        // V1.5.2: the Sub-Categories offered for a Category. A Category with no rule
+        // (or no rules loaded at all) gets the full live list, as before.
+        let showAllSubCategories = false;   // V1.5.3: staff override of the filter, per problem opened
+
+        function getSubCategoriesForCategory(category) {
+            const all = dynamicDropdownData.subCategories || [];
+            if (showAllSubCategories) return all;
+            const pairs = dynamicDropdownData.categoryPairs || {};
+            const allowed = category ? pairs[category] : null;
+            if (!Array.isArray(allowed) || allowed.length === 0) return all;
+            return all.filter(s => allowed.indexOf(s) !== -1);
+        }
+
+        // V1.5.2: rebuild the Sub-Category list for the Category now selected.
+        // selectedValue (if any) is kept even when it is not in the filtered list,
+        // so a problem's saved value is never blanked.
+        function refreshSubCategoryOptions(selectedValue) {
+            const select = document.getElementById('detailSubCategory');
+            if (!select) return;
+            const category = document.getElementById('detailCategory').value;
+            select.innerHTML = '<option value="">Select Sub-Category</option>';
+            getSubCategoriesForCategory(category).forEach(subCategory => {
+                const option = document.createElement('option');
+                option.value = subCategory;
+                option.textContent = subCategory;
+                select.appendChild(option);
+            });
+            if (selectedValue) { ensureOption(select, selectedValue); } else { select.value = ''; }
+            updateSubCategoryHelp();
+        }
+
+        // V1.5.2: Category changed by hand (or by a suggestion). Keep the
+        // Sub-Category only if it is still valid for the new Category.
+        function onCategoryChanged() {
+            const sub = document.getElementById('detailSubCategory').value;
+            const category = document.getElementById('detailCategory').value;
+            const stillValid = getSubCategoriesForCategory(category).indexOf(sub) !== -1;
+            refreshSubCategoryOptions(stillValid ? sub : '');
+            updateSuggestButtonVisibility();
+        }
+
+        // V1.5.3: lift / restore the Sub-Category filter for the problem being edited.
+        function toggleShowAllSubCategories(e) {
+            if (e) e.preventDefault();
+            showAllSubCategories = !showAllSubCategories;
+            refreshSubCategoryOptions(document.getElementById('detailSubCategory').value);
+        }
+
+        function onSubCategoryChanged() {
+            updateSubCategoryHelp();
+            updateSuggestButtonVisibility();
+        }
+
+        // V1.5.2: definition of the chosen Sub-Category, and a flag when the saved
+        // combination is not in the standard list (older problems).
+        function updateSubCategoryHelp() {
+            const el = document.getElementById('subCategoryHelp');
+            if (!el) return;
+            const sub = document.getElementById('detailSubCategory').value;
+            const category = document.getElementById('detailCategory').value;
+            const defs = dynamicDropdownData.subCategoryDefinitions || {};
+            const allowed = category ? (dynamicDropdownData.categoryPairs || {})[category] : null;
+            let html = '';
+            if (sub && Array.isArray(allowed) && allowed.length > 0 && allowed.indexOf(sub) === -1) {
+                html += '<div style="color: #92400e; margin-bottom: 2px;">This Sub-Category is not in the standard list for this Category - please review.</div>';
+            }
+            if (sub && defs[sub]) {
+                html += '<div>' + escapeSuggestionText(defs[sub]) + '</div>';
+            }
+            el.innerHTML = html;
+            el.style.display = html ? 'block' : 'none';
+            // V1.5.3: the override link only matters when the Category has a rule
+            const link = document.getElementById('subCategoryShowAll');
+            if (link) {
+                const hasRule = Array.isArray(allowed) && allowed.length > 0;
+                link.style.display = hasRule ? 'inline-block' : 'none';
+                link.textContent = showAllSubCategories ? 'Show valid Sub-Categories only' : 'Sub-Category not listed? Show all';
+            }
+        }
+
         // V1.3.2: no hardcoded fallback list (see updateCategoryDropdowns).
+        // V1.5.2: filtered by the Category currently selected.
         function updateSubCategoryDropdowns() {
             const subCategorySelects = [
                 document.getElementById('detailSubCategory')
@@ -2508,7 +2599,7 @@ if (activityReportBtn) {
                 const currentValue = select.value;
                 select.innerHTML = '<option value="">Select Sub-Category</option>';
 
-                const subCategories = dynamicDropdownData.subCategories;
+                const subCategories = getSubCategoriesForCategory(document.getElementById('detailCategory').value);
 
                 subCategories.forEach(subCategory => {
                     const option = document.createElement('option');
@@ -3206,7 +3297,8 @@ setSelectValue('detailPriority', problem.problemPriority || 'Medium');
 
     setSelectValue('detailPriority', problem.problemPriority || 'Medium');
     setSelectValue('detailCategory', problem.category || '');
-    setSelectValue('detailSubCategory', problem.subCategory || '');
+    showAllSubCategories = false;   // V1.5.3: the filter is on for every problem opened
+    refreshSubCategoryOptions(problem.subCategory || '');   // V1.5.2: filtered by the Category just set
     document.getElementById('detailCostResponsibility').value = problem.costResponsibility || '';
     setSelectValue('detailAssignedTo', problem.assignedTo || 'Ben');
 
@@ -3886,8 +3978,8 @@ async function reopenProblem() {
 
                 // Only pre-fill fields the model returned a valid (dropdown-matching) value for --
                 // an invalid suggestion comes back as null from the backend and is left alone here.
-                if (suggestion.category) setSelectValue('detailCategory', suggestion.category);
-                if (suggestion.subCategory) setSelectValue('detailSubCategory', suggestion.subCategory);
+                if (suggestion.category) { setSelectValue('detailCategory', suggestion.category); onCategoryChanged(); }   // V1.5.2
+                if (suggestion.subCategory) { setSelectValue('detailSubCategory', suggestion.subCategory); updateSubCategoryHelp(); }
                 if (suggestion.priority) setSelectValue('detailPriority', suggestion.priority);
                 if (suggestion.costResponsibility) document.getElementById('detailCostResponsibility').value = suggestion.costResponsibility;
 
