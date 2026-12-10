@@ -1,4 +1,7 @@
 <!--
+  V1.7.2-TEST (Dec 2026): In the closing question ("Any internal damage to repair afterwards?") the Sub-Category list now follows the Category chosen there (same pairs as the detail form), so a follow-up can no longer be created with a combination that is not in the standard list from this screen. Choosing no Category, or a Category with no rule, still offers the full list. Nothing else changed from V1.7.1-TEST.
+-->
+<!--
   V1.7.1-TEST (Dec 2026): Production classification changes (production V1.5.2 to V1.5.4) merged in. Nothing in the linking build is changed.
   (1) Sub-Category follows Category: the list offers only the Sub-Categories valid for the chosen Category (rules from the CategorySubCategoryPairs tab, via getDropdownOptions). Changing the Category keeps the Sub-Category if still valid, otherwise clears it. A short definition shows under the list; a saved combination not in the standard list is kept and flagged for review. If the rules are not available the full list is offered as before.
   (2) Override: "Sub-Category not listed? Show all" lifts the filter for the problem being edited; "Show valid Sub-Categories only" puts it back. The filter is back on whenever another problem is opened.
@@ -24,7 +27,7 @@ DOCUMENT INFORMATION:
   File Name:        MaintenanceModule_TEST.html  (TEST COPY - do not deploy over MaintenanceModule.html)
   System:           Lake Illawong Management Central System
   Component Type:   Core Staff Management Interface
-  Frontend Version: V1.7.1-TEST (V1.7.0-TEST plus production V1.5.2 to V1.5.4 classification changes)
+  Frontend Version: V1.7.2-TEST (V1.7.1-TEST plus Sub-Category filter in the closing question)
   Backend:          MaintenancePortal V1.8.3-TEST (separate test deployment; reads/writes the LIVE FaultLog, sends NO notifications)
   Status:           TEST
   Created:          September 2025
@@ -3595,7 +3598,22 @@ function showDamageModal() {
             (values || []).forEach(v => { const o = document.createElement('option'); o.value = v; o.textContent = v; sel.appendChild(o); });
         }
         fill(catSel, 'Select Category', dynamicDropdownData.categories);
-        fill(subSel, 'Select Sub-Category', dynamicDropdownData.subCategories);
+        // V1.7.2-TEST: the Sub-Category list follows the Category chosen here, using the same
+        // pairs as the detail form. No Category chosen, or no rule for it: the full list.
+        // (The "Show all" override on the detail form does not carry into this question.)
+        function subsFor(cat) {
+            const all = dynamicDropdownData.subCategories || [];
+            const allowed = cat ? (dynamicDropdownData.categoryPairs || {})[cat] : null;
+            if (!Array.isArray(allowed) || allowed.length === 0) return all;
+            return all.filter(s => allowed.indexOf(s) !== -1);
+        }
+        function onDamageCategoryChange() {
+            const keep = subSel.value;
+            fill(subSel, 'Select Sub-Category', subsFor(catSel.value));
+            if (keep && subsFor(catSel.value).indexOf(keep) !== -1) subSel.value = keep;
+        }
+        fill(subSel, 'Select Sub-Category', subsFor(''));
+        catSel.addEventListener('change', onDamageCategoryChange);
         costSel.value = '';
 
         // V1.7.0-TEST: say so when remedial work is already open for this problem
@@ -3621,6 +3639,7 @@ function showDamageModal() {
             no.removeEventListener('change', sync);
             okBtn.removeEventListener('click', onOk);
             cancelBtn.removeEventListener('click', onCancel);
+            catSel.removeEventListener('change', onDamageCategoryChange);
             document.removeEventListener('keydown', onKey);
             resolve(result);
         }
