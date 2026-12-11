@@ -1,4 +1,5 @@
 <!--
+  V1.19.0-TEST (Dec 2026): problems are GROUPED by family: one card per original problem, with any repair work still to do shown under it and one or two plain buttons ('I am still waiting for the repair' / 'It has come back' / 'This is the same problem'). Needs backend V1.9.8-TEST (groups). Falls back to the flat list if the backend has no groups.
   V1.18.0-TEST (Dec 2026): the 'already reported?' list is now OPTIONAL. It stays out of the way: a single line 'Already reported? See the N open problem(s) at this location' opens the list. Nothing is required, Submit is never blocked, 'None of these' is gone, and nothing is shown while the list loads or when there is nothing to list. Tap a listed problem to add to it (tap again to undo). Page only (backend V1.9.5-TEST unchanged).
   V1.17.5-TEST (Dec 2026): list layout - each item now stacks (description, date/status, then the action label underneath) so long descriptions use the full width. Page only.
   V1.17.4-TEST (Dec 2026): an open problem that is a returned leak (Link Type Recurrence) now says so: 'COMING BACK - BEING LOOKED AT AGAIN'; needs backend V1.9.2-TEST (linkType).
@@ -29,8 +30,8 @@ DOCUMENT INFORMATION:
   File Name:        ResidentSubmissionForm.html
   System:           Lake Illawong Management Central System
   Component Type:   Resident Module
-  Frontend Version: V1.18.0-TEST
-  Backend:          ResidentSubmissionForm V1.9.2-TEST
+  Frontend Version: V1.19.0-TEST
+  Backend:          ResidentSubmissionForm V1.9.8-TEST
   Status:           TEST COPY
   Created:          Oct 2025
   Last Modified:    Nov 2026
@@ -368,6 +369,12 @@ TECHNICAL:
         }
         .same-item:hover { border-color: var(--glass-border-hover); background: var(--glass-bg-hover); }
         .same-item.selected { border-color: rgba(16, 185, 129, 0.6); background: rgba(16, 185, 129, 0.12); }
+        .same-group { border: 1px solid var(--glass-border); border-radius: 12px; padding: 14px; display: flex; flex-direction: column; gap: 8px; background: rgba(255,255,255,0.04); }
+        .same-group-title { font-size: 16px; font-weight: 600; }
+        .same-group-line { font-size: 14px; color: var(--glass-text-muted); }
+        .same-group .same-item { padding: 12px 14px; }
+        .same-group .same-item-action { border-top: none; padding-top: 0; color: inherit; }
+        .same-group .same-item.selected .same-item-action { color: #10b981; }
         .same-item-text { font-size: 16px; font-weight: 500; }
         .same-item-meta { font-size: 14px; color: var(--glass-text-muted); margin-top: 4px; }
         .same-item-action { font-size: 14px; color: var(--glass-text-muted); font-weight: 600; padding-top: 8px; border-top: 1px solid var(--glass-border); }
@@ -1601,11 +1608,37 @@ TECHNICAL:
                 if (myRequest !== sameListRequest) return;
                 const data = response.data || response;
                 const problems = (data && data.success && data.problems) ? data.problems : [];
-                if (problems.length === 0) { clearSameProblemList(); return; }
+                const groups = (data && data.success && data.groups) ? data.groups : null;
+                if (problems.length === 0 && !(groups && groups.length)) { clearSameProblemList(); return; }
                 statusEl.textContent = '';
                 const list = document.getElementById('sameProblemList');
                 list.innerHTML = '';
-                problems.forEach(function (p) {
+                // V1.19.0-TEST: one card per family of related problems
+                (groups || []).forEach(function (g) {
+                    const card = document.createElement('div');
+                    card.className = 'same-group';
+                    let head = '<div class="same-group-title">' + escapeHtml(g.title) + '</div>';
+                    (g.lines || []).forEach(function (ln) { head += '<div class="same-group-line">' + escapeHtml(ln) + '</div>'; });
+                    card.innerHTML = head;
+                    (g.choices || []).forEach(function (p) {
+                        const btn = document.createElement('button');
+                        btn.type = 'button';
+                        btn.className = 'same-item';
+                        btn.setAttribute('data-id', p.id);
+                        btn.setAttribute('data-action', p.label);
+                        btn.setAttribute('data-kind', p.isOpen ? 'open' : 'closed');
+                        btn.setAttribute('data-link', p.linkType || '');
+                        btn.setAttribute('data-snippet', p.snippet || '');
+                        btn.setAttribute('data-date', p.dateReported || '');
+                        btn.setAttribute('data-status', p.status || '');
+                        btn.setAttribute('data-completed', p.completedOn || '');
+                        btn.innerHTML = '<span class="same-item-action">' + escapeHtml(p.label) + '</span>';
+                        btn.addEventListener('click', function () { toggleSameProblem(btn); });
+                        card.appendChild(btn);
+                    });
+                    list.appendChild(card);
+                });
+                (groups ? [] : problems).forEach(function (p) {
                     const meta = p.isOpen
                         ? 'Reported ' + escapeHtml(p.dateReported) + ' · ' + escapeHtml(p.status)
                         : 'Reported ' + escapeHtml(p.dateReported) + ' · Completed ' + escapeHtml(p.completedOn);
@@ -1629,8 +1662,8 @@ TECHNICAL:
                 });
                 // V1.18.0-TEST: optional - one line that opens the list
                 const tb = document.getElementById('sameToggleBtn');
-                const n = problems.length;
-                const closedText = 'Already reported? See the ' + n + ' open problem' + (n === 1 ? '' : 's') + ' at this location';
+                const n = groups ? groups.length : problems.length;
+                const closedText = 'Already reported? See the ' + n + ' problem' + (n === 1 ? '' : 's') + ' already reported at this location';
                 tb.setAttribute('data-closed', closedText);
                 tb.textContent = closedText + ' ▾';
                 document.getElementById('sameListWrap').style.display = 'none';
@@ -1707,7 +1740,11 @@ TECHNICAL:
             const isRecur = isOpen && btn.getAttribute('data-link') === 'Recurrence';
             let html = '<div style="font-weight:700;letter-spacing:.04em;margin-bottom:6px;">' +
                        (isRecur ? 'COMING BACK - BEING LOOKED AT AGAIN' : (isOpen ? 'ALREADY REPORTED - ADDING TO IT' : 'THIS PROBLEM MAY HAVE COME BACK')) + '</div>';
-            if (isRecur) {
+            const isRepair = isOpen && btn.getAttribute('data-link') === 'Follow-up';
+            if (isRepair) {
+                html = '<div style="font-weight:700;letter-spacing:.04em;margin-bottom:6px;">WAITING FOR REPAIR WORK</div>' +
+                       'The repair work is still to be done: <b>' + escapeHtml(snippet) + '</b>. Your report will be added to it so the maintenance team knows you are still waiting. <b>No new problem will be created.</b>';
+            } else if (isRecur) {
                 html += 'This problem was fixed before but has come back. It has been opened again as a new problem, linked to the original: <b>' + escapeHtml(snippet) + '</b> (reported ' +
                         escapeHtml(btn.getAttribute('data-date')) + ', ' + escapeHtml(btn.getAttribute('data-status')) + '). ' +
                         'Your report will be added to it. <b>No new problem will be created</b>, and the maintenance team will see that you have reported it again.';
