@@ -1,4 +1,5 @@
 <!--
+  V1.7.6-TEST (Dec 2026): the "possible same problem" flag now also covers problems still OPEN at the same Location (the common duplicate case), not only completed ones. Cards say "Possible same problem: PID x (In Progress)" or "(completed dd/mm)". The detail box lists up to 3 open and 3 completed candidates, each with its own button: for a COMPLETED one "Reopen PID x and cancel this report" (as before); for an OPEN one "Cancel this report as the same problem as PID x" (nothing is reopened, this report's text is added to PID x's timeline, the reporter's notice says the team is already dealing with it). Needs backend MaintenancePortal V1.8.9-TEST. Nothing else changed from V1.7.5-TEST.
   V1.7.5-TEST (Dec 2026): wording only. A repeat report of a completed problem is no longer called a "duplicate": it is cancelled as "the same problem" in the confirm dialog, the message after, and the amber box. Needs backend V1.8.8-TEST. Nothing else changed from V1.7.4-TEST.
   V1.7.4-TEST (Dec 2026): SAME PROBLEM COMING BACK = REOPEN. (1) A new open problem at a Location where a problem was Completed up to 42 days earlier is flagged "Possible earlier problem" on its card and on its detail view. (2) On the detail view, "Reopen <earlier problem> and cancel this report" reopens the earlier problem (priority and repair work kept, this report's text added to its timeline) and cancels this report as a duplicate; the reporter's cancellation notice names the reopened problem. (3) Repair work is now referenced from the original: a "Repair work" line on the detail view (original shows its repair reports, a repair report shows which problem it is for) and a repair tag on the problem cards. Needs backend MaintenancePortal V1.8.7-TEST. Everything else is V1.7.3-TEST.
   V1.7.3-TEST (Dec 2026): "Unit Number" is now "Location" on screen (detail form label, search box hint, problem cards, the list, problem and activity reports), to match the Resident Submission Form and because problems are also logged against the Clubhouse and Common Areas. Labels only: the FaultLog column is still "Unit Number", the search still understands "unit 2", and "Unit Primary Contact" (the unit's household contact) is unchanged. Nothing else changed from V1.7.2-TEST.
@@ -32,8 +33,8 @@ DOCUMENT INFORMATION:
   File Name:        MaintenanceModule_TEST.html  (TEST COPY - do not deploy over MaintenanceModule.html)
   System:           Lake Illawong Management Central System
   Component Type:   Core Staff Management Interface
-  Frontend Version: V1.7.5-TEST (V1.7.4-TEST plus wording: same problem, not duplicate)
-  Backend:          MaintenancePortal V1.8.8-TEST (separate test deployment; reads/writes the LIVE FaultLog, sends NO notifications)
+  Frontend Version: V1.7.6-TEST (V1.7.5-TEST plus the flag for still-open problems)
+  Backend:          MaintenancePortal V1.8.9-TEST (separate test deployment; reads/writes the LIVE FaultLog, sends NO notifications)
   Status:           TEST
   Created:          September 2025
   Last Modified:    Nov 2026
@@ -1630,9 +1631,9 @@ Padding: 10px;
 
                     <div class="detail-field full-width" id="detailEarlierBox" style="display: none;">
                         <div style="padding: 10px 12px; background: #fffbeb; border: 1px solid #f59e0b; border-radius: 4px; font-size: 14px; line-height: 1.5;">
-                            <div style="font-weight: 600; margin-bottom: 4px;">🔎 Possible earlier problem at this Location</div>
+                            <div style="font-weight: 600; margin-bottom: 4px;">🔎 Possible same problem at this Location</div>
                             <div id="detailEarlierList"></div>
-                            <div style="font-size: 12px; color: #6b7280; margin-top: 6px;">If this is the same problem coming back, one tap reopens the earlier problem (its priority and repair work are kept, this report's text is added to its timeline) and cancels this report because it is the same problem. The reporter is told which problem was reopened. If it is a different problem, ignore this.</div>
+                            <div style="font-size: 12px; color: #6b7280; margin-top: 6px;">If this is the same problem, one tap cancels this report as the same problem. For a completed problem the earlier problem is reopened first (its priority and repair work are kept). Either way this report's text is added to the earlier problem's timeline and the reporter is told which problem it is. If it is a different problem, ignore this.</div>
                         </div>
                     </div>
 
@@ -3541,7 +3542,9 @@ function cardLinkTags(problem) {
     }
     const earlier = earlierMap[problem.internalId];
     if (earlier && earlier.length) {
-        html += '<div style="' + style + '">🔎 Possible earlier problem: ' + escapeHtmlText(earlier[0].pid) + ' (completed ' + escapeHtmlText(earlier[0].completedOn) + ')</div>';
+        html += '<div style="' + style + '">🔎 Possible same problem: ' + escapeHtmlText(earlier[0].pid) +
+                ' (' + (earlier[0].state === 'completed' ? 'completed ' + escapeHtmlText(earlier[0].completedOn) : escapeHtmlText(earlier[0].status)) + ')' +
+                (earlier.length > 1 ? ' +' + (earlier.length - 1) + ' more' : '') + '</div>';
     }
     return html;
 }
@@ -3566,14 +3569,16 @@ function showEarlierBox(problem) {
         const row = document.createElement('div');
         row.style.cssText = 'margin: 8px 0;';
         const text = document.createElement('div');
-        text.innerHTML = '<strong>' + escapeHtmlText(e.pid) + '</strong> - completed ' + escapeHtmlText(e.completedOn) +
-            ' (' + escapeHtmlText(String(e.daysAgo)) + (e.daysAgo === 1 ? ' day' : ' days') + ' before this report)' +
+        const isDone = e.state === 'completed';
+        text.innerHTML = '<strong>' + escapeHtmlText(e.pid) + '</strong> - ' +
+            (isDone ? 'completed ' + escapeHtmlText(e.completedOn) + ' (' + escapeHtmlText(String(e.daysAgo)) + (e.daysAgo === 1 ? ' day' : ' days') + ' before this report)'
+                    : escapeHtmlText(e.status) + (e.isRepair ? ', repair work' : '') + ', reported ' + escapeHtmlText(e.reportedOn)) +
             '<i style="font-style: normal; color: #6b7280;"> - ' + escapeHtmlText(e.summary) + '</i>';
         const btn = document.createElement('button');
         btn.type = 'button';
         btn.className = 'btn';
         btn.style.cssText = 'background: #f59e0b; color: white; width: 100%; padding: 10px; font-weight: 600; margin-top: 4px;';
-        btn.textContent = '🔄 Reopen ' + e.pid + ' and cancel this report';
+        btn.textContent = isDone ? '🔄 Reopen ' + e.pid + ' and cancel this report' : 'Cancel this report as the same problem as ' + e.pid;
         btn.addEventListener('click', function () { reopenAndCancelFromPage(e, btn); });
         row.appendChild(text);
         row.appendChild(btn);
@@ -3608,11 +3613,16 @@ function showRepairLine(list) {
 async function reopenAndCancelFromPage(earlier, btn) {
     if (!currentProblem) return;
     const thisPid = getFriendlyPID(currentProblem.internalId);
-    const ok = confirm(
-        'Reopen ' + earlier.pid + ' and cancel ' + thisPid + '?\n\n' +
-        '- ' + earlier.pid + ' goes back to Reported (its priority and repair work are kept) and this report\'s text is added to its timeline.\n' +
-        '- ' + thisPid + ' is cancelled because it is the same problem, and its reporter is sent a notice naming ' + earlier.pid + '.\n\n' +
-        'Are you sure you want to proceed?'
+    const isDone = earlier.state === 'completed';
+    const ok = confirm(isDone
+        ? 'Reopen ' + earlier.pid + ' and cancel ' + thisPid + '?\n\n' +
+          '- ' + earlier.pid + ' goes back to Reported (its priority and repair work are kept) and this report\'s text is added to its timeline.\n' +
+          '- ' + thisPid + ' is cancelled because it is the same problem, and its reporter is sent a notice naming ' + earlier.pid + '.\n\n' +
+          'Are you sure you want to proceed?'
+        : 'Cancel ' + thisPid + ' as the same problem as ' + earlier.pid + '?\n\n' +
+          '- ' + earlier.pid + ' stays ' + earlier.status + ' and this report\'s text is added to its timeline.\n' +
+          '- ' + thisPid + ' is cancelled, and its reporter is sent a notice naming ' + earlier.pid + ' and saying the team is already dealing with it.\n\n' +
+          'Are you sure you want to proceed?'
     );
     if (!ok) return;
     if (btn.disabled) return;
@@ -3621,22 +3631,22 @@ async function reopenAndCancelFromPage(earlier, btn) {
     btn.textContent = '⏳ Working...';
     try {
         const user = (VerificationModal.getUserData() && VerificationModal.getUserData().name) || 'SYSTEM';
-        const res = await makeRequest('reopenAndCancelDuplicate', { originalId: earlier.internalId, duplicateId: currentProblem.internalId, user: user });
+        const res = await makeRequest(isDone ? 'reopenAndCancelDuplicate' : 'cancelAsSameProblem', { originalId: earlier.internalId, duplicateId: currentProblem.internalId, user: user });
         if (res && res.success) {
-            alert('✅ ' + res.original.pid + ' reopened and ' + res.duplicate.pid + ' cancelled (same problem).' +
+            alert('✅ ' + (res.reopened ? res.original.pid + ' reopened and ' : 'Report ') + res.duplicate.pid + ' cancelled (same problem as ' + res.original.pid + ').' +
                   (res.notified ? '\nThe reporter has been sent a notice naming ' + res.original.pid + '.' : '\n⚠️ The reporter notice could not be sent' + (res.notifyError ? ': ' + res.notifyError : '.')));
             programmedProblems = [];
             completedProblems = [];
             try { await loadActiveProblems(); } catch (e) { alert('The change was made, but the list could not refresh. Press Refresh.'); }
             showListView();
         } else {
-            alert((res && res.message) ? res.message : 'The problem could not be reopened.');
+            alert((res && res.message) ? res.message : 'The report could not be cancelled.');
         }
     } catch (error) {
         if (error && error.outcomeUnknown) {
             alert('No confirmation was received from the server, so the change may or may not have gone through.\n\nPress Refresh and check both problems before trying again.');
         } else {
-            alert('The problem could not be reopened: ' + (error && error.message ? error.message : error));
+            alert('The report could not be cancelled: ' + (error && error.message ? error.message : error));
         }
     } finally {
         btn.disabled = false;
@@ -4404,7 +4414,7 @@ async function reopenProblem() {
         // V1.3.0: transport is the shared ApiClient.js (30s per attempt).
         // Reads retry (3 retries = 4 attempts). Writes are NEVER re-sent
         // automatically: a failed write rejects with error.outcomeUnknown = true.
-        const WRITE_ACTIONS = ['updateProblem', 'raiseRecurrence', 'reopenAndCancelDuplicate'];
+        const WRITE_ACTIONS = ['updateProblem', 'raiseRecurrence', 'reopenAndCancelDuplicate', 'cancelAsSameProblem'];
         // User-triggered AI calls: costly, and the person can simply press again.
         const NO_AUTO_RETRY_ACTIONS = ['getClassificationSuggestion', 'getDecisionJustification', 'askFrameworkQuestion'];
         const ACTION_TIMEOUTS = { getDropdownOptions: 15000 };
