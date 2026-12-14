@@ -1,4 +1,5 @@
 <!--
+  V1.7.4-TEST (Dec 2026): SAME PROBLEM COMING BACK = REOPEN. (1) A new open problem at a Location where a problem was Completed up to 42 days earlier is flagged "Possible earlier problem" on its card and on its detail view. (2) On the detail view, "Reopen <earlier problem> and cancel this report" reopens the earlier problem (priority and repair work kept, this report's text added to its timeline) and cancels this report as a duplicate; the reporter's cancellation notice names the reopened problem. (3) Repair work is now referenced from the original: a "Repair work" line on the detail view (original shows its repair reports, a repair report shows which problem it is for) and a repair tag on the problem cards. Needs backend MaintenancePortal V1.8.7-TEST. Everything else is V1.7.3-TEST.
   V1.7.3-TEST (Dec 2026): "Unit Number" is now "Location" on screen (detail form label, search box hint, problem cards, the list, problem and activity reports), to match the Resident Submission Form and because problems are also logged against the Clubhouse and Common Areas. Labels only: the FaultLog column is still "Unit Number", the search still understands "unit 2", and "Unit Primary Contact" (the unit's household contact) is unchanged. Nothing else changed from V1.7.2-TEST.
 -->
 <!--
@@ -30,8 +31,8 @@ DOCUMENT INFORMATION:
   File Name:        MaintenanceModule_TEST.html  (TEST COPY - do not deploy over MaintenanceModule.html)
   System:           Lake Illawong Management Central System
   Component Type:   Core Staff Management Interface
-  Frontend Version: V1.7.3-TEST (V1.7.2-TEST plus Location labels)
-  Backend:          MaintenancePortal V1.8.3-TEST (separate test deployment; reads/writes the LIVE FaultLog, sends NO notifications)
+  Frontend Version: V1.7.4-TEST (V1.7.3-TEST plus possible-earlier-problem flag, reopen-and-cancel and repair references)
+  Backend:          MaintenancePortal V1.8.7-TEST (separate test deployment; reads/writes the LIVE FaultLog, sends NO notifications)
   Status:           TEST
   Created:          September 2025
   Last Modified:    Nov 2026
@@ -1626,6 +1627,19 @@ Padding: 10px;
                         <span id="detailProblemId">-</span>
                     </div>
 
+                    <div class="detail-field full-width" id="detailEarlierBox" style="display: none;">
+                        <div style="padding: 10px 12px; background: #fffbeb; border: 1px solid #f59e0b; border-radius: 4px; font-size: 14px; line-height: 1.5;">
+                            <div style="font-weight: 600; margin-bottom: 4px;">🔎 Possible earlier problem at this Location</div>
+                            <div id="detailEarlierList"></div>
+                            <div style="font-size: 12px; color: #6b7280; margin-top: 6px;">If this is the same problem coming back, one tap reopens the earlier problem (its priority and repair work are kept, this report's text is added to its timeline) and cancels this report as a duplicate. The reporter is told which problem was reopened. If it is a different problem, ignore this.</div>
+                        </div>
+                    </div>
+
+                    <div class="detail-field full-width" id="detailRepairField" style="display: none;">
+                        <label>Repair work</label>
+                        <div id="detailRepairText" style="font-size: 14px; line-height: 1.7;">-</div>
+                    </div>
+
                     <div class="detail-field full-width" id="detailLinkField" style="display: none;">
                         <label id="detailLinkLabel">Related problems</label>
                         <div id="detailLinkText" style="font-size: 14px; line-height: 1.7;">-</div>
@@ -1997,6 +2011,7 @@ Padding: 10px;
 
         // V1.1.0 - Server-side filtering caches
         let activeProblems = [];
+        let earlierMap = {};   // V1.7.4-TEST: { newProblemId: [ earlier completed problems at the same Location ] }
         let programmedProblems = [];
         let completedProblems = [];
 
@@ -2661,6 +2676,7 @@ if (activityReportBtn) {
                     applyFilters();
                     updatePriorityCounts();
                     updateConnectionStatus(`${activeProblems.length} active problems loaded`, 'success');
+                    refreshEarlierMap();
                 } else {
                     throw new Error(response.message || 'Failed to load active problems');
                 }
@@ -3197,6 +3213,7 @@ if (sortToggleBtn) {
                     </div>
                     <div class="problem-description">${problem.problemDescription || 'No description'}</div>
                     ${countSightings(problem) ? `<div style="font-size: 12px; color: #b45309; margin: 4px 0;">🔁 Reported again ×${countSightings(problem)}</div>` : ''}
+                    ${cardLinkTags(problem)}
                     <div class="problem-footer">
                         <div class="problem-badges">
                             <span class="badge ${priorityClass}">${priority}</span>
@@ -3236,6 +3253,9 @@ if (sortToggleBtn) {
         const sightText = document.getElementById('detailSightText');
         field.style.display = 'none';
         textEl.textContent = '';
+        document.getElementById('detailRepairField').style.display = 'none';
+        document.getElementById('detailRepairText').textContent = '';
+        showEarlierBox(problem);
 
         const sightings = countSightings(problem);
         if (sightings > 0) {
@@ -3250,6 +3270,7 @@ if (sortToggleBtn) {
             if (!currentProblem || currentProblem.internalId !== id) return;   // moved on
             const list = (res && res.related) ? res.related : [];
             if (list.length < 2) return;
+            showRepairLine(list);
             textEl.innerHTML = list.map(function (r) {
                 const when = r.completedOn ? ' (completed ' + escapeHtmlText(r.completedOn) + ')' : '';
                 return '<div>' + (r.isCurrent ? '<strong>' : '') +
@@ -3499,6 +3520,127 @@ function escapeHtmlText(t) {
     return String(t == null ? '' : t).replace(/[&<>"']/g, function (c) {
         return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
     });
+}
+
+// V1.7.4-TEST helpers ------------------------------------------------
+
+// Small tags on a problem card: repair work still open on this problem, what a repair is for, and a possible earlier problem
+function cardLinkTags(problem) {
+    const style = 'font-size: 12px; color: #b45309; margin: 4px 0;';
+    let html = '';
+    const isRepair = problem.linkType ? problem.linkType === 'Follow-up'
+        : (problem.linkedTo && String(problem.problemDescription || '').indexOf('Follow-up repair after') !== -1);
+    if (isRepair && problem.linkedTo) {
+        html += '<div style="' + style + '">🔧 Repair work for ' + escapeHtmlText(getFriendlyPID(problem.linkedTo)) + '</div>';
+    } else {
+        const repairs = openRemedialFor(problem);
+        if (repairs.length) {
+            html += '<div style="' + style + '">🔧 Repair work open: ' + repairs.map(function (r) { return escapeHtmlText(getFriendlyPID(r.internalId)); }).join(', ') + '</div>';
+        }
+    }
+    const earlier = earlierMap[problem.internalId];
+    if (earlier && earlier.length) {
+        html += '<div style="' + style + '">🔎 Possible earlier problem: ' + escapeHtmlText(earlier[0].pid) + ' (completed ' + escapeHtmlText(earlier[0].completedOn) + ')</div>';
+    }
+    return html;
+}
+
+// One silent check for the whole list; the cards are drawn again when it arrives
+function refreshEarlierMap() {
+    makeRequest('getEarlierProblemMap', {}, { silent: true }).then(function (res) {
+        earlierMap = (res && res.success && res.map) ? res.map : {};
+        try { renderProblemsList(); } catch (e) { /* the flag is only a help */ }
+    }).catch(function () { /* the flag is only a help */ });
+}
+
+// The amber box on the detail view, with one button per earlier problem
+function showEarlierBox(problem) {
+    const box = document.getElementById('detailEarlierBox');
+    const listEl = document.getElementById('detailEarlierList');
+    box.style.display = 'none';
+    listEl.innerHTML = '';
+    const earlier = earlierMap[problem.internalId];
+    if (!earlier || !earlier.length) return;
+    earlier.forEach(function (e) {
+        const row = document.createElement('div');
+        row.style.cssText = 'margin: 8px 0;';
+        const text = document.createElement('div');
+        text.innerHTML = '<strong>' + escapeHtmlText(e.pid) + '</strong> - completed ' + escapeHtmlText(e.completedOn) +
+            ' (' + escapeHtmlText(String(e.daysAgo)) + (e.daysAgo === 1 ? ' day' : ' days') + ' before this report)' +
+            '<i style="font-style: normal; color: #6b7280;"> - ' + escapeHtmlText(e.summary) + '</i>';
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'btn';
+        btn.style.cssText = 'background: #f59e0b; color: white; width: 100%; padding: 10px; font-weight: 600; margin-top: 4px;';
+        btn.textContent = '🔄 Reopen ' + e.pid + ' and cancel this report';
+        btn.addEventListener('click', function () { reopenAndCancelFromPage(e, btn); });
+        row.appendChild(text);
+        row.appendChild(btn);
+        listEl.appendChild(row);
+    });
+    box.style.display = '';
+}
+
+// The "Repair work" line on the detail view, from the family list
+function showRepairLine(list) {
+    const field = document.getElementById('detailRepairField');
+    const textEl = document.getElementById('detailRepairText');
+    const current = list.filter(function (r) { return r.isCurrent; })[0];
+    if (!current) return;
+    const bits = [];
+    if (current.type === 'Follow-up') {
+        list.filter(function (r) { return !r.isCurrent && r.type !== 'Follow-up'; }).forEach(function (r) {
+            bits.push('Repair work for ' + escapeHtmlText(r.pid) + ' - ' + escapeHtmlText(r.status) + (r.completedOn ? ' (completed ' + escapeHtmlText(r.completedOn) + ')' : ''));
+        });
+    } else {
+        list.filter(function (r) { return !r.isCurrent && r.type === 'Follow-up' && r.status !== 'Cancelled'; }).forEach(function (r) {
+            bits.push('🔧 <strong>' + escapeHtmlText(r.pid) + '</strong> - ' + escapeHtmlText(r.status) +
+                (r.completedOn ? ' (completed ' + escapeHtmlText(r.completedOn) + ')' : '') +
+                '<i style="font-style: normal; color: #6b7280; font-weight: 400;"> - ' + escapeHtmlText(r.summary) + '</i>');
+        });
+    }
+    if (!bits.length) return;
+    textEl.innerHTML = bits.map(function (b) { return '<div>' + b + '</div>'; }).join('');
+    field.style.display = '';
+}
+
+async function reopenAndCancelFromPage(earlier, btn) {
+    if (!currentProblem) return;
+    const thisPid = getFriendlyPID(currentProblem.internalId);
+    const ok = confirm(
+        'Reopen ' + earlier.pid + ' and cancel ' + thisPid + '?\n\n' +
+        '- ' + earlier.pid + ' goes back to Reported (its priority and repair work are kept) and this report\'s text is added to its timeline.\n' +
+        '- ' + thisPid + ' is cancelled as a duplicate and its reporter is sent a notice naming ' + earlier.pid + '.\n\n' +
+        'Are you sure you want to proceed?'
+    );
+    if (!ok) return;
+    if (btn.disabled) return;
+    btn.disabled = true;
+    const label = btn.textContent;
+    btn.textContent = '⏳ Working...';
+    try {
+        const user = (VerificationModal.getUserData() && VerificationModal.getUserData().name) || 'SYSTEM';
+        const res = await makeRequest('reopenAndCancelDuplicate', { originalId: earlier.internalId, duplicateId: currentProblem.internalId, user: user });
+        if (res && res.success) {
+            alert('✅ ' + res.original.pid + ' reopened and ' + res.duplicate.pid + ' cancelled as a duplicate.' +
+                  (res.notified ? '\nThe reporter has been sent a notice naming ' + res.original.pid + '.' : '\n⚠️ The reporter notice could not be sent' + (res.notifyError ? ': ' + res.notifyError : '.')));
+            programmedProblems = [];
+            completedProblems = [];
+            try { await loadActiveProblems(); } catch (e) { alert('The change was made, but the list could not refresh. Press Refresh.'); }
+            showListView();
+        } else {
+            alert((res && res.message) ? res.message : 'The problem could not be reopened.');
+        }
+    } catch (error) {
+        if (error && error.outcomeUnknown) {
+            alert('No confirmation was received from the server, so the change may or may not have gone through.\n\nPress Refresh and check both problems before trying again.');
+        } else {
+            alert('The problem could not be reopened: ' + (error && error.message ? error.message : error));
+        }
+    } finally {
+        btn.disabled = false;
+        btn.textContent = label;
+    }
 }
 
 function countSightings(problem) {
@@ -4261,7 +4403,7 @@ async function reopenProblem() {
         // V1.3.0: transport is the shared ApiClient.js (30s per attempt).
         // Reads retry (3 retries = 4 attempts). Writes are NEVER re-sent
         // automatically: a failed write rejects with error.outcomeUnknown = true.
-        const WRITE_ACTIONS = ['updateProblem', 'raiseRecurrence'];
+        const WRITE_ACTIONS = ['updateProblem', 'raiseRecurrence', 'reopenAndCancelDuplicate'];
         // User-triggered AI calls: costly, and the person can simply press again.
         const NO_AUTO_RETRY_ACTIONS = ['getClassificationSuggestion', 'getDecisionJustification', 'askFrameworkQuestion'];
         const ACTION_TIMEOUTS = { getDropdownOptions: 15000 };
