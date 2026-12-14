@@ -1,4 +1,5 @@
 <!--
+  V1.7.7-TEST (Dec 2026): the "possible same problem" flag is more objective and can be dismissed. Candidates must share meaningful words with the new report (or have the same Sub-Category), so a garage lock no longer lists a sewer problem; each candidate says why it matched ("Matches: garage, door"). The flag only shows while the new problem is still Reported (it disappears once it is In Progress, On Hold, Completed or Cancelled). New button "This is a new problem - hide this" hides the flag for good. Needs backend MaintenancePortal V1.8.10-TEST. Nothing else changed from V1.7.6-TEST.
   V1.7.6-TEST (Dec 2026): the "possible same problem" flag now also covers problems still OPEN at the same Location (the common duplicate case), not only completed ones. Cards say "Possible same problem: PID x (In Progress)" or "(completed dd/mm)". The detail box lists up to 3 open and 3 completed candidates, each with its own button: for a COMPLETED one "Reopen PID x and cancel this report" (as before); for an OPEN one "Cancel this report as the same problem as PID x" (nothing is reopened, this report's text is added to PID x's timeline, the reporter's notice says the team is already dealing with it). Needs backend MaintenancePortal V1.8.9-TEST. Nothing else changed from V1.7.5-TEST.
   V1.7.5-TEST (Dec 2026): wording only. A repeat report of a completed problem is no longer called a "duplicate": it is cancelled as "the same problem" in the confirm dialog, the message after, and the amber box. Needs backend V1.8.8-TEST. Nothing else changed from V1.7.4-TEST.
   V1.7.4-TEST (Dec 2026): SAME PROBLEM COMING BACK = REOPEN. (1) A new open problem at a Location where a problem was Completed up to 42 days earlier is flagged "Possible earlier problem" on its card and on its detail view. (2) On the detail view, "Reopen <earlier problem> and cancel this report" reopens the earlier problem (priority and repair work kept, this report's text added to its timeline) and cancels this report as a duplicate; the reporter's cancellation notice names the reopened problem. (3) Repair work is now referenced from the original: a "Repair work" line on the detail view (original shows its repair reports, a repair report shows which problem it is for) and a repair tag on the problem cards. Needs backend MaintenancePortal V1.8.7-TEST. Everything else is V1.7.3-TEST.
@@ -33,8 +34,8 @@ DOCUMENT INFORMATION:
   File Name:        MaintenanceModule_TEST.html  (TEST COPY - do not deploy over MaintenanceModule.html)
   System:           Lake Illawong Management Central System
   Component Type:   Core Staff Management Interface
-  Frontend Version: V1.7.6-TEST (V1.7.5-TEST plus the flag for still-open problems)
-  Backend:          MaintenancePortal V1.8.9-TEST (separate test deployment; reads/writes the LIVE FaultLog, sends NO notifications)
+  Frontend Version: V1.7.7-TEST (V1.7.6-TEST plus objective matching and "This is a new problem")
+  Backend:          MaintenancePortal V1.8.10-TEST (separate test deployment; reads/writes the LIVE FaultLog, sends NO notifications)
   Status:           TEST
   Created:          September 2025
   Last Modified:    Nov 2026
@@ -1631,7 +1632,7 @@ Padding: 10px;
 
                     <div class="detail-field full-width" id="detailEarlierBox" style="display: none;">
                         <div style="padding: 10px 12px; background: #fffbeb; border: 1px solid #f59e0b; border-radius: 4px; font-size: 14px; line-height: 1.5;">
-                            <div style="font-weight: 600; margin-bottom: 4px;">🔎 Possible same problem at this Location</div>
+                            <div style="font-weight: 600; margin-bottom: 4px;">🔎 Possible same problem</div>
                             <div id="detailEarlierList"></div>
                             <div style="font-size: 12px; color: #6b7280; margin-top: 6px;">If this is the same problem, one tap cancels this report as the same problem. For a completed problem the earlier problem is reopened first (its priority and repair work are kept). Either way this report's text is added to the earlier problem's timeline and the reporter is told which problem it is. If it is a different problem, ignore this.</div>
                         </div>
@@ -3573,7 +3574,8 @@ function showEarlierBox(problem) {
         text.innerHTML = '<strong>' + escapeHtmlText(e.pid) + '</strong> - ' +
             (isDone ? 'completed ' + escapeHtmlText(e.completedOn) + ' (' + escapeHtmlText(String(e.daysAgo)) + (e.daysAgo === 1 ? ' day' : ' days') + ' before this report)'
                     : escapeHtmlText(e.status) + (e.isRepair ? ', repair work' : '') + ', reported ' + escapeHtmlText(e.reportedOn)) +
-            '<i style="font-style: normal; color: #6b7280;"> - ' + escapeHtmlText(e.summary) + '</i>';
+            '<i style="font-style: normal; color: #6b7280;"> - ' + escapeHtmlText(e.summary) + '</i>' +
+            '<div style="font-size: 12px; color: #6b7280;">Matches: ' + escapeHtmlText(((e.matchWords || []).join(', ')) + (e.sameSub ? ((e.matchWords && e.matchWords.length ? ' and ' : '') + 'same Sub-Category') : '')) + '</div>';
         const btn = document.createElement('button');
         btn.type = 'button';
         btn.className = 'btn';
@@ -3584,7 +3586,41 @@ function showEarlierBox(problem) {
         row.appendChild(btn);
         listEl.appendChild(row);
     });
+    const newBtn = document.createElement('button');
+    newBtn.type = 'button';
+    newBtn.className = 'btn';
+    newBtn.style.cssText = 'background: #6c757d; color: white; width: 100%; padding: 10px; font-weight: 600; margin-top: 8px;';
+    newBtn.textContent = '✔ This is a new problem - hide this';
+    newBtn.addEventListener('click', function () { markNewProblemFromPage(problem, newBtn); });
+    listEl.appendChild(newBtn);
     box.style.display = '';
+}
+
+async function markNewProblemFromPage(problem, btn) {
+    if (btn.disabled) return;
+    btn.disabled = true;
+    const label = btn.textContent;
+    btn.textContent = '⏳ Saving...';
+    try {
+        const user = (VerificationModal.getUserData() && VerificationModal.getUserData().name) || 'SYSTEM';
+        const res = await makeRequest('markNewProblem', { internalId: problem.internalId, user: user });
+        if (res && res.success) {
+            delete earlierMap[problem.internalId];
+            document.getElementById('detailEarlierBox').style.display = 'none';
+            try { renderProblemsList(); } catch (e) { /* the list is redrawn on the next refresh */ }
+        } else {
+            alert((res && res.message) ? res.message : 'Could not save.');
+        }
+    } catch (error) {
+        if (error && error.outcomeUnknown) {
+            alert('No confirmation was received from the server, so the change may or may not have been saved. Press Refresh and check.');
+        } else {
+            alert('Could not save: ' + (error && error.message ? error.message : error));
+        }
+    } finally {
+        btn.disabled = false;
+        btn.textContent = label;
+    }
 }
 
 // The "Repair work" line on the detail view, from the family list
@@ -4414,7 +4450,7 @@ async function reopenProblem() {
         // V1.3.0: transport is the shared ApiClient.js (30s per attempt).
         // Reads retry (3 retries = 4 attempts). Writes are NEVER re-sent
         // automatically: a failed write rejects with error.outcomeUnknown = true.
-        const WRITE_ACTIONS = ['updateProblem', 'raiseRecurrence', 'reopenAndCancelDuplicate', 'cancelAsSameProblem'];
+        const WRITE_ACTIONS = ['updateProblem', 'raiseRecurrence', 'reopenAndCancelDuplicate', 'cancelAsSameProblem', 'markNewProblem'];
         // User-triggered AI calls: costly, and the person can simply press again.
         const NO_AUTO_RETRY_ACTIONS = ['getClassificationSuggestion', 'getDecisionJustification', 'askFrameworkQuestion'];
         const ACTION_TIMEOUTS = { getDropdownOptions: 15000 };
