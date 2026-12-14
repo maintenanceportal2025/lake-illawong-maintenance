@@ -1,4 +1,5 @@
 <!--
+  V1.7.8-TEST (Dec 2026): the possible-same-problem flag is now fetched TOGETHER with the active problems list and is ready before the list or the detail view is drawn. Before, it arrived a moment after, so after Save and Refresh the flag could still show until a second Refresh. Needs backend V1.8.12-TEST for the save-hides-flag rule (works with any V1.8.x flag backend). Nothing else changed from V1.7.7-TEST.
   V1.7.7-TEST (Dec 2026): the "possible same problem" flag is more objective and can be dismissed. Candidates must share meaningful words with the new report (or have the same Sub-Category), so a garage lock no longer lists a sewer problem; each candidate says why it matched ("Matches: garage, door"). The flag only shows while the new problem is still Reported (it disappears once it is In Progress, On Hold, Completed or Cancelled). New button "This is a new problem - hide this" hides the flag for good. Needs backend MaintenancePortal V1.8.10-TEST. Nothing else changed from V1.7.6-TEST.
   V1.7.6-TEST (Dec 2026): the "possible same problem" flag now also covers problems still OPEN at the same Location (the common duplicate case), not only completed ones. Cards say "Possible same problem: PID x (In Progress)" or "(completed dd/mm)". The detail box lists up to 3 open and 3 completed candidates, each with its own button: for a COMPLETED one "Reopen PID x and cancel this report" (as before); for an OPEN one "Cancel this report as the same problem as PID x" (nothing is reopened, this report's text is added to PID x's timeline, the reporter's notice says the team is already dealing with it). Needs backend MaintenancePortal V1.8.9-TEST. Nothing else changed from V1.7.5-TEST.
   V1.7.5-TEST (Dec 2026): wording only. A repeat report of a completed problem is no longer called a "duplicate": it is cancelled as "the same problem" in the confirm dialog, the message after, and the amber box. Needs backend V1.8.8-TEST. Nothing else changed from V1.7.4-TEST.
@@ -34,8 +35,8 @@ DOCUMENT INFORMATION:
   File Name:        MaintenanceModule_TEST.html  (TEST COPY - do not deploy over MaintenanceModule.html)
   System:           Lake Illawong Management Central System
   Component Type:   Core Staff Management Interface
-  Frontend Version: V1.7.7-TEST (V1.7.6-TEST plus objective matching and "This is a new problem")
-  Backend:          MaintenancePortal V1.8.10-TEST (separate test deployment; reads/writes the LIVE FaultLog, sends NO notifications)
+  Frontend Version: V1.7.8-TEST (V1.7.7-TEST plus the flag loads with the list)
+  Backend:          MaintenancePortal V1.8.12-TEST (separate test deployment; reads/writes the LIVE FaultLog, sends NO notifications)
   Status:           TEST
   Created:          September 2025
   Last Modified:    Nov 2026
@@ -2670,16 +2671,20 @@ if (activityReportBtn) {
             try {
                 updateConnectionStatus('Loading active problems...', 'loading');
 
+                // V1.7.8: the flag request runs alongside the list and never fails the load
+                const earlierRequest = fetchEarlierMap();
                 const response = await makeRequest('getActiveProblems');
 
                 if (response.success) {
                     activeProblems = response.data || [];
                     console.log('📊 Active problems loaded:', activeProblems.length);
 
+                    const freshEarlier = await earlierRequest;
+                    if (freshEarlier) earlierMap = freshEarlier;   // keep the previous flags if the check failed
+
                     applyFilters();
                     updatePriorityCounts();
                     updateConnectionStatus(`${activeProblems.length} active problems loaded`, 'success');
-                    refreshEarlierMap();
                 } else {
                     throw new Error(response.message || 'Failed to load active problems');
                 }
@@ -3550,12 +3555,11 @@ function cardLinkTags(problem) {
     return html;
 }
 
-// One silent check for the whole list; the cards are drawn again when it arrives
-function refreshEarlierMap() {
-    makeRequest('getEarlierProblemMap', {}, { silent: true }).then(function (res) {
-        earlierMap = (res && res.success && res.map) ? res.map : {};
-        try { renderProblemsList(); } catch (e) { /* the flag is only a help */ }
-    }).catch(function () { /* the flag is only a help */ });
+// One silent check for the whole list, started with the list itself. Resolves to the map, or null if the check failed.
+function fetchEarlierMap() {
+    return makeRequest('getEarlierProblemMap', {}, { silent: true }).then(function (res) {
+        return (res && res.success && res.map) ? res.map : null;
+    }).catch(function () { return null; });
 }
 
 // The amber box on the detail view, with one button per earlier problem
