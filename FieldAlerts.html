@@ -1,4 +1,5 @@
 <!--
+  V3.18.0 (Dec 2026): New optional box "SMS for residents with no email". When Email and SMS are both ticked, a resident who has no email of their own now gets the short text you type, instead of "check your email". Leave it blank and nothing changes. Needs NotificationServer V3.21.0.
   V3.17.1 (Dec 2026): Opened directly by URL (no ?portal=), Back / sign-in now go to the Operations Portal instead of the retired FieldOperationsPortal.html. Default session key is now the Operations one. No other change.
   V3.17.0 (Nov 2026, tidy-up): Role tag renamed to Maintenance-Team (the disused portal tags are gone from this module). Logo, title and subtitle now follow the Design System header standard. 
   (Older history follows in the header block below.)
@@ -11,16 +12,16 @@ DOCUMENT INFORMATION:
   File Name:        FieldAlerts.html
   System:           Lake Illawong Management Central System
   Component Type:   Staff Module
-  Frontend Version: V3.17.1
-  Backend:          NotificationServer (Print copy needs NotificationServer V3.18.0; Paper Copy List needs NotificationServer V3.17.0; Test Run and test copy need V3.16.0; the quota line needs V3.15.0)
+  Frontend Version: V3.18.0
+  Backend:          NotificationServer (No-email SMS text needs V3.21.0; Print copy needs NotificationServer V3.18.0; Paper Copy List needs NotificationServer V3.17.0; Test Run and test copy need V3.16.0; the quota line needs V3.15.0)
   Status:           PRODUCTION
   Created:          Not recorded in earlier header
-  Last Modified:    Nov 2026
+  Last Modified:    Dec 2026
 
 PURPOSE: Complete notification system with Email + SMS via NotificationServer
 PORTAL: Operations Portal (restricted to Maintenance-Team)
-VERSION: V3.16.0 - Access control and one combined display
-LAST UPDATED: Nov 2026
+VERSION: V3.18.0 - SMS text for residents with no email
+LAST UPDATED: Dec 2026
 DESIGN SYSTEM: Lake Illawong Unified Design System v2.4 (V3.5.0 additions
   built to v2.4; existing elements unchanged from the V2.0 glass-morphism
   conversion)
@@ -2041,7 +2042,7 @@ background: linear-gradient(135deg, #1e40af 0%, #1e3a8a 100%);
 
     <div class="options-grid">
         <div class="option-item">
-            <input type="checkbox" id="emailEnabled" class="option-checkbox" checked onchange="autoTickSms(); toggleSubjectField(); updateSendButton(); updateCharCount();">
+            <input type="checkbox" id="emailEnabled" class="option-checkbox" checked onchange="autoTickSms(); toggleSubjectField(); updateSendButton(); updateCharCount(); toggleNoEmailSmsField();">
             <label for="emailEnabled" class="option-label">
                 📧 Send Email
             </label>
@@ -2056,7 +2057,7 @@ background: linear-gradient(135deg, #1e40af 0%, #1e3a8a 100%);
 </div>
 
         <div class="option-item">
-            <input type="checkbox" id="smsEnabled" class="option-checkbox" checked onchange="updateCharCount();">
+            <input type="checkbox" id="smsEnabled" class="option-checkbox" checked onchange="updateCharCount(); toggleNoEmailSmsField();">
             <label for="smsEnabled" class="option-label">
                 📱 Send SMS
             </label>
@@ -2101,6 +2102,20 @@ background: linear-gradient(135deg, #1e40af 0%, #1e3a8a 100%);
             class="salutation-input"
             placeholder="e.g. Hi All,"
             maxlength="100"
+            autocomplete="off">
+    </div>
+
+    <!-- SMS for residents with no email (only when Email and SMS are both ticked) -- V3.18.0 -->
+    <div id="noEmailSmsField" class="salutation-field hidden">
+        <label for="noEmailSmsText" class="salutation-label">
+            SMS for residents with no email (optional). They get this text instead of "check your email".
+        </label>
+        <input
+            type="text"
+            id="noEmailSmsText"
+            class="salutation-input"
+            placeholder="e.g. Village meeting Thursday 10am, Clubhouse."
+            maxlength="145"
             autocomplete="off">
     </div>
 
@@ -2221,7 +2236,7 @@ background: linear-gradient(135deg, #1e40af 0%, #1e3a8a 100%);
                 <li><strong>Email only</strong>: the full message, with attachments if you add them.</li>
                 <li><strong>SMS only</strong>: a short text message. Type whatever you like, but keep it under about 160 characters or it is sent as more than one text (the counter and a warning will tell you). Best for urgent alerts.</li>
                 <li><strong>Email and SMS are both ticked automatically</strong>, because many residents are not watching their email and the text is the prompt to look. Choosing E-Copy Recipients ticks both too. Untick SMS for an email-only send, or untick Email for an SMS-only send.</li>
-                <li><strong>Email and SMS both ticked</strong>: the email carries your full message, and the SMS is always the same fixed text: <em>"Lake Illawong: Please check your email for a new message."</em> You do not type an SMS. Use this when the message is too long for a text, such as minutes or a notice with an attachment.</li>
+                <li><strong>Email and SMS both ticked</strong>: the email carries your full message, and the SMS is always the same fixed text: <em>"Lake Illawong: Please check your email for a new message."</em> You do not type an SMS. Use this when the message is too long for a text, such as minutes or a notice with an attachment. A box then appears for <strong>SMS for residents with no email</strong>: type a short text there and residents who have no email of their own get it instead of "check your email". Leave it blank and they get the fixed text like everyone else.</li>
             </ul>
             <div class="help-note">SMS only reaches residents who have the SMS-Alerts tag and a mobile number on file. Email only reaches residents who have an email address. If someone has no email, a warning box lists them so you can phone them.</div>
 
@@ -2358,6 +2373,7 @@ background: linear-gradient(135deg, #1e40af 0%, #1e3a8a 100%);
         }
 
         toggleSubjectField();
+        toggleNoEmailSmsField(); // V3.18.0: Email and SMS both start ticked, so the box starts visible
 
         function goBackToPortal() {
             window.location.href = PORTAL_PAGE;
@@ -2945,6 +2961,29 @@ function getSeparateSmsText() {
     return updateSmsTextField() ? CHECK_EMAIL_SMS_TEXT : '';
 }
 
+// V3.18.0: the "SMS for residents with no email" box shows only when Email
+// and SMS are both ticked (the only time the fixed "check your email" SMS is
+// used). Leaving it blank changes nothing.
+function toggleNoEmailSmsField() {
+    const field = document.getElementById('noEmailSmsField');
+    if (!field) return;
+    field.classList.toggle('hidden', !updateSmsTextField());
+}
+
+// The text typed for residents with no email, or '' when not applicable
+function getNoEmailSmsText() {
+    if (!updateSmsTextField()) return '';
+    const input = document.getElementById('noEmailSmsText');
+    return input ? input.value.trim() : '';
+}
+
+// Clear the box so one alert's text cannot carry into the next
+function resetNoEmailSmsText() {
+    const input = document.getElementById('noEmailSmsText');
+    if (input) input.value = '';
+    toggleNoEmailSmsField();
+}
+
 // V3.11.0: Send SMS goes with Send Email. Called when Send Email is changed:
 // ticking Email ticks SMS (unticking Email leaves SMS alone, so an SMS-only
 // send is still possible).
@@ -2958,6 +2997,7 @@ function autoTickSms() {
 function tickEmailAndSms() {
     document.getElementById('emailEnabled').checked = true;
     document.getElementById('smsEnabled').checked = true;
+    toggleNoEmailSmsField();
     toggleSubjectField();
     updateCharCount();
 }
@@ -3089,6 +3129,9 @@ function resetSalutation() {
             // Clear the custom salutation too -- V3.5.0
             resetSalutation();
 
+            // Clear the no-email SMS text too -- V3.18.0
+            resetNoEmailSmsText();
+
             // Clear message text
             const messageInput = document.getElementById('messageText');
             messageInput.value = '';
@@ -3123,6 +3166,7 @@ function resetSalutation() {
             document.getElementById('smsEnabled').checked = true;
 
             try { toggleSubjectField(); } catch (e) { console.error(e); }
+            try { toggleNoEmailSmsField(); } catch (e) { console.error(e); }
             try { setTemplateFilter('all'); } catch (e) { console.error(e); }
             try { updateCharCount(); } catch (e) { console.error(e); }
             try { updateSendButton(); } catch (e) { console.error(e); }
@@ -3648,6 +3692,12 @@ function buildFieldAlertParams(recipientFilter, messageText, emailEnabled, smsEn
     const separateSms = getSeparateSmsText();
     if (separateSms) {
         params.smsMessage = separateSms;
+        // V3.18.0: optional text for residents with no email of their own.
+        // Requires NotificationServer V3.21.0+ (older servers ignore it).
+        const noEmailSms = getNoEmailSmsText();
+        if (noEmailSms) {
+            params.noEmailSmsMessage = noEmailSms;
+        }
     }
 
     // V3.15.0: print copy to the ticked print helper(s). Requires
@@ -3871,6 +3921,11 @@ async function executeFieldAlertSend() {
     const separateSmsForConfirm = getSeparateSmsText();
     if (smsEnabled && separateSmsForConfirm) {
         confirmMsg += `\n\nSMS text: "${separateSmsForConfirm}"`;
+        // V3.18.0: residents with no email get their own SMS text
+        const noEmailSmsForConfirm = getNoEmailSmsText();
+        if (noEmailSmsForConfirm) {
+            confirmMsg += `\nSMS text for residents with no email: "${noEmailSmsForConfirm}"`;
+        }
     }
 
     // Add attachment info to confirmation
