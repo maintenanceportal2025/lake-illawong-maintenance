@@ -1,4 +1,7 @@
 <!--
+  V2.7.0 (Dec 2026, sign-in and one response per household): Community Surveys now needs the shared sign-in (any signed-in person; no role needed). (1) The page content stays hidden and no survey data is requested until the person is signed in (Access Standard; ALLOWED_ROLES is an empty list = any signed-in person). (2) Opening the page is logged by VerificationModal (V2.8.0 or later) WITHOUT a name: the Access Log row reads "Anonymous", no unit. AccessLog.js is no longer used on this page. (3) The unit-number picker for identified surveys is gone: the signed-in household's unit is used instead, so one household cannot answer for another. (4) Each response now also sends the signed-in unit as 'participant'; SurveyModule V1.5.0 or later uses it ONLY to remember that the household has taken part (anonymous surveys that do not allow multiple responses) and never stores it with the answers. (5) Anonymous surveys that allow only one response say so in one line. Questions, scoring, test mode, wording and layout otherwise unchanged. Needs VerificationModal V2.8.0 and SurveyModule V1.5.0.
+-->
+<!--
   V2.6.0 (Nov 2026, access log): Opening this module is now recorded in the Access Log (type Module-Access, detail "Community Surveys"): one <script src="AccessLog.js" data-module="Community Surveys"> line added. AccessLog.js is a new shared file; add it to the same folder as this page. Nothing else changed. System Logs V1.8.0 labels the rows.
 -->
 <!--
@@ -11,9 +14,9 @@ LAKE ILLAWONG MANAGEMENT SYSTEM - COMMUNITY SURVEYS
 =====================================================================
 PURPOSE: Resident interface for viewing and completing community surveys
 PORTAL: Residents Portal (Public Access)
-VERSION: 2.6.0
-LAST UPDATED: November 2026
-BACKEND API: SurveyModule V1.2.1 (JSONP only)
+VERSION: 2.7.0
+LAST UPDATED: December 2026
+BACKEND API: SurveyModule (JSONP only); needs V1.5.0 or later for the household check
 DESIGN SYSTEM: Lake Illawong Unified v2.4
 
 CHANGES IN V2.4.0:
@@ -856,7 +859,7 @@ CHANGES IN V2.0:
     </style>
 </head>
 <body>
-    <div class="container">
+    <div class="container hidden" id="pageContainer">
         <!-- HEADER -->
         <div class="header">
             <div class="header-content">
@@ -951,70 +954,9 @@ CHANGES IN V2.0:
         </div>
     </div>
 
-<!-- UNIT NUMBER MODAL (for non-anonymous surveys) -->
-        <div id="unitModal" class="modal-overlay hidden">
-            <div class="modal-content">
-                <div class="modal-title">Before You Begin</div>
-                <div class="modal-description">
-                    This survey collects identified responses. Please select your unit number to continue.
-                </div>
-                <select id="unitSelect" class="modal-select">
-                    <option value="">-- Select Your Unit --</option>
-                    <option value="Unit 1">Unit 1</option>
-                    <option value="Unit 2">Unit 2</option>
-                    <option value="Unit 3">Unit 3</option>
-                    <option value="Unit 4">Unit 4</option>
-                    <option value="Unit 5">Unit 5</option>
-                    <option value="Unit 6">Unit 6</option>
-                    <option value="Unit 7">Unit 7</option>
-                    <option value="Unit 8">Unit 8</option>
-                    <option value="Unit 9">Unit 9</option>
-                    <option value="Unit 10">Unit 10</option>
-                    <option value="Unit 11">Unit 11</option>
-                    <option value="Unit 12">Unit 12</option>
-                    <option value="Unit 13">Unit 13</option>
-                    <option value="Unit 14">Unit 14</option>
-                    <option value="Unit 15">Unit 15</option>
-                    <option value="Unit 16">Unit 16</option>
-                    <option value="Unit 17">Unit 17</option>
-                    <option value="Unit 18">Unit 18</option>
-                    <option value="Unit 19">Unit 19</option>
-                    <option value="Unit 20">Unit 20</option>
-                    <option value="Unit 21">Unit 21</option>
-                    <option value="Unit 22">Unit 22</option>
-                    <option value="Unit 23">Unit 23</option>
-                    <option value="Unit 24">Unit 24</option>
-                    <option value="Unit 25">Unit 25</option>
-                    <option value="Unit 26">Unit 26</option>
-                    <option value="Unit 27">Unit 27</option>
-                    <option value="Unit 28">Unit 28</option>
-                    <option value="Unit 29">Unit 29</option>
-                    <option value="Unit 30">Unit 30</option>
-                    <option value="Unit 31">Unit 31</option>
-                    <option value="Unit 32">Unit 32</option>
-                    <option value="Unit 33">Unit 33</option>
-                    <option value="Unit 34">Unit 34</option>
-                    <option value="Unit 35">Unit 35</option>
-                    <option value="Unit 36">Unit 36</option>
-                    <option value="Unit 37">Unit 37</option>
-                    <option value="Unit 38">Unit 38</option>
-                    <option value="Unit 39">Unit 39</option>
-                    <option value="Unit 40">Unit 40</option>
-                    <option value="Unit 41">Unit 41</option>
-                    <option value="Unit 42">Unit 42</option>
-                    <option value="Unit 43">Unit 43</option>
-                    <option value="Unit 44">Unit 44</option>
-                </select>
-                <div class="modal-buttons">
-                    <button class="modal-btn-secondary" onclick="cancelUnitSelection()">Cancel</button>
-                    <button class="modal-btn-primary" onclick="confirmUnitSelection()">Continue to Survey</button>
-                </div>
-            </div>
-        </div>
-    </div>
 
     <script src="ApiClient.js"></script>
-    <script src="AccessLog.js" data-module="Community Surveys"></script>
+    <script src="VerificationModal.js"></script>
     <script>
         // CONFIGURATION
         const SURVEY_API_URL = 'https://script.google.com/macros/s/AKfycby4CGaQHZbNwQZTv1t4zFnZ8L8opU0jqpAOWBzstfTqA7oTAN-oPykOhWjdZAxJrLazFA/exec';
@@ -1024,27 +966,83 @@ CHANGES IN V2.0:
         let currentSurvey = null;
         let currentQuestionIndex = 0;
         let responses = {};
-        let currentRespondent = null; // Stores unit number for non-anonymous surveys
+        let currentRespondent = null; // Signed-in unit (V2.7.0), used as the respondent on identified surveys
+        let currentUser = null;       // V2.7.0: the signed-in person (name, unit, roleTags)
         let isTestMode = false; // Test mode flag
 
-        /// INITIALIZATION
-        document.addEventListener('DOMContentLoaded', function() {
+        /// SIGN-IN (V2.7.0). Any signed-in person may use this page: an empty
+        // ALLOWED_ROLES means "any signed-in person" (Access Standard).
+        const ALLOWED_ROLES = [];
+
+        function showDenied(name) {
+            document.body.style.display = '';
+            document.body.innerHTML =
+                '<div style="display:flex;align-items:center;justify-content:center;min-height:100vh;' +
+                'background:linear-gradient(135deg,#1e40af 0%,#1e3a8a 100%);padding:20px;">' +
+                '<div style="background:rgba(255,255,255,0.08);backdrop-filter:blur(15px);' +
+                'border:1px solid rgba(255,255,255,0.15);border-radius:2px;padding:40px;max-width:450px;' +
+                'width:100%;text-align:center;color:white;font-family:-apple-system,BlinkMacSystemFont,\'Segoe UI\',Roboto,sans-serif;">' +
+                '<div style="font-size:3rem;margin-bottom:16px;">&#128683;</div>' +
+                '<h2 style="font-size:1.4rem;font-weight:600;margin-bottom:12px;">Access Not Authorised</h2>' +
+                '<p style="color:rgba(255,255,255,0.8);margin-bottom:8px;">Verified as: <strong style="color:white;">' +
+                String(name || '').replace(/&/g, '&amp;').replace(/</g, '&lt;') + '</strong></p>' +
+                '<p style="color:rgba(255,255,255,0.7);font-size:0.9rem;margin-bottom:28px;">' +
+                'Your account does not have access to Community Surveys. Please contact management if you believe this is an error.</p>' +
+                '<button onclick="window.location.href=\'ResidentPortal.html\'" ' +
+                'style="background:rgba(255,255,255,0.08);backdrop-filter:blur(15px);border:1px solid rgba(255,255,255,0.15);' +
+                'color:white;padding:10px 22px;border-radius:2px;font-weight:600;cursor:pointer;font-size:0.9rem;min-height:44px;">' +
+                'Back to Portal</button></div></div>';
+        }
+
+        let pageStarted = false;
+
+        // Runs once the person is signed in (already, or just now)
+        function handleVerified(userData) {
+            if (pageStarted) return;
+            if (!VerificationModal.checkAccess(ALLOWED_ROLES).ok) {
+                showDenied(userData && userData.name);
+                return;
+            }
+            pageStarted = true;
+            currentUser = userData;
+            currentRespondent = (userData && (userData.unit || userData.name)) || null;
+            document.getElementById('pageContainer').classList.remove('hidden');
+
             // Check for survey ID in URL
             const urlParams = new URLSearchParams(window.location.search);
             const surveyId = urlParams.get('survey');
-            isTestMode = urlParams.get('testMode') === 'true'; // Check if in test mode
-            
             if (surveyId) {
                 loadSurveyDetails(surveyId);
             } else {
                 loadSurveys();
             }
+        }
+
+        /// INITIALIZATION
+        document.addEventListener('DOMContentLoaded', function() {
+            const urlParams = new URLSearchParams(window.location.search);
+            isTestMode = urlParams.get('testMode') === 'true'; // Check if in test mode
 
             // Form submission
             document.getElementById('surveyForm').addEventListener('submit', function(e) {
                 e.preventDefault();
                 submitSurvey();
             });
+
+            // Shared sign-in. logWithoutName: opening this page is logged as
+            // "Anonymous" (no name, no unit) so the log cannot contradict the
+            // anonymity promise on anonymous surveys.
+            const alreadyVerified = VerificationModal.init({
+                moduleName: 'Community Surveys',
+                moduleIcon: '📊',
+                sessionKey: 'lakeIllawongVerified',
+                logWithoutName: true,
+                cancelUrl: 'ResidentPortal.html',
+                onSuccess: handleVerified
+            });
+            if (!alreadyVerified) {
+                VerificationModal.show();
+            }
         });
 
         // API HELPER (V2.4.0: thin wrapper over the shared ApiClient)
@@ -1211,47 +1209,14 @@ CHANGES IN V2.0:
                     responses = {};
                     currentQuestionIndex = 0;
                     
-                    // Check if this is a non-anonymous survey that needs unit collection
-                    if (!currentSurvey.isAnonymous) {
-                        // Show unit selection modal
-                        showUnitModal();
-                    } else {
-                        // Anonymous survey - proceed directly
-                        currentRespondent = null;
-                        showView('survey');
-                        renderSurvey();
-                    }
+                    // V2.7.0: the respondent is the signed-in unit (set at sign-in);
+                    // there is no unit picker any more.
+                    showView('survey');
+                    renderSurvey();
                 } else {
                     container.innerHTML = '<div class="error-message">Error: ' + (data.message || data.error || 'Unknown error') + '</div>';
                 }
             }, surveyRetryHint(container));
-        }
-
-// UNIT MODAL FUNCTIONS
-        function showUnitModal() {
-            document.getElementById('unitModal').classList.remove('hidden');
-            document.getElementById('unitSelect').value = '';
-        }
-
-        function cancelUnitSelection() {
-            document.getElementById('unitModal').classList.add('hidden');
-            currentRespondent = null;
-            showView('list');
-        }
-
-        function confirmUnitSelection() {
-            const unitSelect = document.getElementById('unitSelect');
-            const selectedUnit = unitSelect.value;
-            
-            if (!selectedUnit) {
-                alert('Please select your unit number');
-                return;
-            }
-            
-            currentRespondent = selectedUnit;
-            document.getElementById('unitModal').classList.add('hidden');
-            showView('survey');
-            renderSurvey();
         }
 
         // RENDER SURVEY
@@ -1265,7 +1230,7 @@ CHANGES IN V2.0:
                     <p style="color: rgba(255,255,255,0.65); font-size: 1rem; line-height: 1.6;">${escapeHtml(survey.description || '')}</p>
 
 
-                    ${survey.isAnonymous ? '<div style="margin-top: 15px; padding: 10px 16px; background: #e0f2fe; color: #0369a1; border-radius: 8px; display: inline-block; font-size: 0.85rem;">🔒 This survey is anonymous. Your responses will not be linked to your identity.</div>' : ''}
+                    ${survey.isAnonymous ? '<div style="margin-top: 15px; padding: 10px 16px; background: #e0f2fe; color: #0369a1; border-radius: 8px; display: inline-block; font-size: 0.85rem;">🔒 This survey is anonymous. Your responses will not be linked to your identity.' + (survey.allowMultipleResponses ? '' : ' We only record that your household has taken part, so each household answers once.') + '</div>' : ''}
                 </div>
             `;
 
@@ -1693,9 +1658,13 @@ CHANGES IN V2.0:
             // Get respondent (unit number for identified surveys)
             const respondent = currentSurvey.isAnonymous ? 'Anonymous' : currentRespondent;
 
+            // V2.7.0: 'participant' is the signed-in unit. SurveyModule uses it only
+            // to remember that the household has taken part (anonymous surveys that
+            // allow one response) and never stores it with the answers.
             const submitData = {
                 surveyId: currentSurvey.surveyId,
                 respondent: respondent,
+                participant: (currentUser && currentUser.unit) || '',
                 answers: answers
             };
 
