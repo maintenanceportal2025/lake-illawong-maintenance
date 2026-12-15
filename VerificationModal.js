@@ -1,9 +1,9 @@
 /**
  * =====================================================================
- * VERIFICATION MODAL COMPONENT V2.7.3
+ * VERIFICATION MODAL COMPONENT V2.8.0
  * =====================================================================
  * PURPOSE: Reusable OTP verification for all Lake Illawong modules
- * VERSION: 2.7.3
+ * VERSION: 2.8.0
  * CREATED: February 16, 2026
  * LAST UPDATED: December 2026
  * FILE: VerificationModal.js (generic name, no version in the filename)
@@ -14,6 +14,14 @@
  * as ApiClient.js and EventEntryModal.js. The frozen predecessor
  * VerificationModal_V1_0.js keeps the old "1.0" numbering and must not be
  * changed; ALL changes go in this file only.):
+ * - V2.8.0 (Dec 2026, access log without a name, for anonymous surveys): new
+ *   optional init() setting logWithoutName (default false). When a page sets
+ *   it to true, the once-a-day module-open row is still written, but with the
+ *   name "Anonymous" and no unit, so the Access Log can show that Community
+ *   Surveys was opened without recording WHO opened it. The person must still
+ *   be signed in; the once-a-day record is kept per device under
+ *   "Anonymous|<module>". Every page that does not set it behaves exactly as
+ *   in V2.7.3 (name and unit logged). Nothing else changed from V2.7.3.
  * - V2.7.3 (Dec 2026, Cancel link and expired-code wording): (1) Both sign-in
  *   screens (send the code, enter the code) now have a "Cancel" link in the
  *   existing link style (.vm-resend-btn, no new CSS). Before, a person who
@@ -343,6 +351,7 @@ const VerificationModal = (function() {
         expiryDays: null,       // only used when storageType is 'local'; null/omitted = no expiry
         smsOnly: false,
         cancelUrl: null,        // V2.7.3: optional; where the Cancel link goes (default: back, else SystemHub.html)
+        logWithoutName: false,  // V2.8.0: optional; true = module-open row is logged as "Anonymous" with no unit
         onSuccess: null
     };
 
@@ -520,7 +529,10 @@ const VerificationModal = (function() {
             const moduleName = _logDetail(config.moduleName || document.title || 'Module');
             const d = new Date();
             const today = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
-            const key = userData.name + '|' + moduleName;
+            // V2.8.0: logWithoutName logs the open as "Anonymous" (no name, no unit)
+            const anon = config.logWithoutName === true;
+            const who = anon ? 'Anonymous' : userData.name;
+            const key = who + '|' + moduleName;
             // V2.6.0: the once-a-day record is only written AFTER the server has
             // confirmed the row, so a lost send is tried again on the next open.
             if (logInFlight[key]) return;   // a send for this module is already on its way
@@ -532,8 +544,8 @@ const VerificationModal = (function() {
             logInFlight[key] = true;
             _callOnce('logAccess', {
                 type: 'Module-Access',
-                name: userData.name,
-                unit: userData.unit || '',
+                name: who,
+                unit: anon ? '' : (userData.unit || ''),
                 detail: moduleName
             }, 15000).then(function (r) {
                 logInFlight[key] = false;
