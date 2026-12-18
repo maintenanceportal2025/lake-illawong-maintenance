@@ -12,8 +12,8 @@ DOCUMENT INFORMATION:
   File Name:        Noticeboard.html
   System:           Lake Illawong Management Central System
   Component Type:   Resident Module
-  Frontend Version: V1.0.3
-  Backend:          Noticeboard V1.0.0 (separate Apps Script web app; deploy it first)
+  Frontend Version: V1.1.0
+  Backend:          Noticeboard V1.1.0 (separate Apps Script web app; deploy it first)
   Status:           TEST (trial planned for 3 months from mid-January 2027)
   Created:          Dec 2026
   Design System:    Lake Illawong Unified Design System v2.4
@@ -40,6 +40,11 @@ TECHNICAL:
   Hosting:      Netlify / GitHub Pages (needs ApiClient.js and VerificationModal.js beside it)
 
 VERSION HISTORY:
+  V1.1.0 (Dec 2026): COMMENTS. Each post has a Comments button that opens a thread (oldest first) and a box to add a
+    comment (500 characters). Residents can report a comment, authors can delete their own, moderators can hide and
+    restore comments from the post or from the Moderator screen, which now also lists reported and hidden comments.
+    A comment carries one ID made when you first press Add comment, so a lost reply can never post it twice.
+    Needs the Noticeboard backend V1.1.0 (deploy it first).
   V1.0.3 (Dec 2026): photo tiles show the WHOLE photo (fitted inside the tile) instead of cropping it to fill. Display only.
   V1.0.2 (Dec 2026): photos on a post show as fixed-size tiles (up to 220px) instead of stretching across the whole width on a computer. Tap a photo to see it full size. Display only; uploads are unchanged.
   V1.0.1 (Dec 2026): backend web app address set in BACKEND_URL. No other change.
@@ -159,6 +164,19 @@ body {
 
 .reports { margin-top: 10px; font-size: 0.88rem; background: rgba(0,0,0,0.18); padding: 10px 12px; border-radius: var(--radius); }
 .reports div { margin-bottom: 6px; overflow-wrap: anywhere; }
+
+/* Comments */
+.comments { margin-top: 12px; border-top: 1px solid rgba(255,255,255,0.15); padding-top: 10px; }
+.comments-toggle { padding: 6px 14px; font-size: 0.9rem; }
+.comment-list { margin-top: 10px; }
+.comment { background: rgba(0,0,0,0.18); border-radius: var(--radius); padding: 10px 12px; margin-bottom: 8px; }
+.comment-meta { font-size: 0.82rem; color: rgba(255,255,255,0.8); margin-bottom: 4px; }
+.comment-body { white-space: pre-wrap; word-wrap: break-word; overflow-wrap: anywhere; line-height: 1.45; }
+.comment-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
+.comment-actions .btn-glass { padding: 4px 12px; font-size: 0.8rem; min-height: 44px; }
+.comment-form textarea { min-height: 80px; }
+.comment-form .btn-glass { margin-top: 8px; }
+.no-comments { font-size: 0.9rem; color: rgba(255,255,255,0.75); margin-bottom: 8px; }
 
 /* Glass modals */
 .modal-overlay { display: none; position: fixed; inset: 0; background: rgba(15,23,42,0.75); z-index: 1000; align-items: flex-start; justify-content: center; padding: 20px; overflow-y: auto; }
@@ -339,7 +357,8 @@ let moderationOpen = false;
 let started = false;
 let sending = false;           // a write is in flight
 let draft = { postId: null, photos: [] };   // photos: { blob, base64, url, bytes, uploadedFor }
-const photoUrlCache = {};
+const openThreads = {};        // postId -> true while its comments are open
+const commentDrafts = {};      // postId -> { text, id } (id kept after a lost reply so it can never post twice)
 
 const $ = id => document.getElementById(id);
 function esc(s) {
@@ -395,6 +414,14 @@ function fmtDate(s, withDay) {
     const dow = DAYS[new Date(Date.UTC(y, mo - 1, d)).getUTCDay()];
     const thisYear = (board.serverDate || '').slice(0, 4);
     return (withDay ? dow + ' ' : '') + d + ' ' + MONTHS[mo - 1] + (thisYear && String(y) !== thisYear ? ' ' + y : '');
+}
+function fmtTime(s) {
+    const m = /(\d{2}):(\d{2})/.exec(String(s || '').slice(10));
+    if (!m) return '';
+    let h = +m[1];
+    const ap = h >= 12 ? 'pm' : 'am';
+    h = h % 12 || 12;
+    return h + ':' + m[2] + ap;
 }
 function localToday() {
     const d = new Date();
@@ -500,6 +527,60 @@ function photoHtml(p, idx) {
         '<img src="' + esc(ph.thumbUrl) + '" alt="Photo ' + (idx + 1) + ' for ' + esc(p.title) + '" loading="lazy"></button>';
 }
 
+function commentHtml(c) {
+    let acts = '';
+    if (c.isMine) acts += '<button class="btn-glass" data-cact="delete-c" data-cid="' + esc(c.commentId) + '">Delete</button>';
+    else acts += '<button class="btn-glass" data-cact="report-c" data-cid="' + esc(c.commentId) + '">Report</button>';
+    if (isModerator && !c.isMine) acts += '<button class="btn-glass btn-danger" data-cact="hide-c" data-cid="' + esc(c.commentId) + '">Hide</button>';
+    return '<div class="comment" data-comment="' + esc(c.commentId) + '">' +
+        '<div class="comment-meta"><strong>' + esc(c.authorName) + '</strong>' + (c.authorUnit ? ', ' + esc(c.authorUnit) : '') +
+        ' &middot; ' + esc(fmtDate(c.created)) + ' ' + esc(fmtTime(c.created)) + (c.isMine ? ' <span class="mine-tag">You</span>' : '') + '</div>' +
+        '<div class="comment-body">' + esc(c.body) + '</div>' +
+        '<div class="comment-actions">' + acts + '</div></div>';
+}
+
+function commentsBlock(p) {
+    const list = p.comments || [];
+    const open = !!openThreads[p.postId];
+    const id = esc(p.postId);
+    const max = (board.limits && board.limits.commentMax) || 500;
+    const d = commentDrafts[p.postId] || { text: '' };
+    let h = '<div class="comments"><button type="button" class="btn-glass comments-toggle" data-toggle="' + id + '" aria-expanded="' + open + '">' +
+        '&#128172; ' + (list.length ? 'Comments (' + list.length + ')' : 'Comment') + (open ? ' &#9650;' : ' &#9660;') + '</button>';
+    if (open) {
+        h += '<div class="comment-list">';
+        h += list.length ? list.map(commentHtml).join('') : '<div class="no-comments">No comments yet. Be the first.</div>';
+        h += '</div><div class="comment-form">' +
+            '<label class="sr-only" for="cm-text-' + id + '">Your comment</label>' +
+            '<textarea class="form-input" id="cm-text-' + id + '" data-cmtext="' + id + '" maxlength="' + max + '" placeholder="Write a comment...">' + esc(d.text) + '</textarea>' +
+            '<div class="status-line" id="cm-status-' + id + '" aria-live="polite"></div>' +
+            '<button type="button" class="btn-glass btn-primary" data-addcomment="' + id + '">Add comment</button></div>';
+    }
+    return h + '</div>';
+}
+
+function modCommentHtml(c) {
+    const hidden = c.status === 'Hidden';
+    let reports = '';
+    if (c.reports && c.reports.length) {
+        reports = '<div class="reports"><strong>Reports (' + c.reports.length + ')</strong>' +
+            c.reports.map(r => '<div>' + esc(r.reporterName) + (r.reporterUnit ? ' (' + esc(r.reporterUnit) + ')' : '') + ' &ndash; ' + esc(r.reason || 'no reason given') + '</div>').join('') + '</div>';
+    }
+    if (hidden && (c.changedBy || c.note)) {
+        reports += '<div class="reports">Hidden by ' + esc(c.changedBy || 'someone') + (c.changedAt ? ' on ' + esc(fmtDate(c.changedAt)) : '') + (c.note ? ': ' + esc(c.note) : '') + '</div>';
+    }
+    return '<article class="glass-panel post-card" data-comment="' + esc(c.commentId) + '">' +
+        '<span class="post-cat">Comment</span><span class="status-tag ' + (hidden ? 'status-hidden' : 'status-live') + '">' + esc(c.status) + '</span>' +
+        '<div class="post-meta" style="margin-top:8px">On the post: <strong>' + esc(c.postTitle) + '</strong></div>' +
+        '<div class="post-body">' + esc(c.body) + '</div>' +
+        '<div class="post-meta">' + esc(c.authorName) + (c.authorUnit ? ', ' + esc(c.authorUnit) : '') + ' &middot; ' + esc(fmtDate(c.created)) + '</div>' +
+        reports +
+        '<div class="post-actions">' + (hidden
+            ? '<button class="btn-glass" data-cact="restore-c" data-cid="' + esc(c.commentId) + '">Put back on the board</button>'
+            : '<button class="btn-glass btn-danger" data-cact="hide-c" data-cid="' + esc(c.commentId) + '">Hide this comment</button>') + '</div>' +
+        '</article>';
+}
+
 function postHtml(p, mode) {
     // mode: 'board' or 'moderation'
     const when = p.eventDate ? 'Event: ' + fmtDate(p.eventDate, true) : 'Up until ' + fmtDate(p.expiresOn, false);
@@ -537,10 +618,23 @@ function postHtml(p, mode) {
         '<div class="post-meta">' + esc(p.authorName) + (p.authorUnit ? ', ' + esc(p.authorUnit) : '') + ' &middot; posted ' + esc(fmtDate(p.created)) + '</div>' +
         reports +
         (actions ? '<div class="post-actions">' + actions + '</div>' : '') +
+        (mode === 'board' ? commentsBlock(p) : '') +
         '</article>';
 }
 
 function wirePosts(container) {
+    container.querySelectorAll('[data-toggle]').forEach(b => b.addEventListener('click', () => {
+        const id = b.getAttribute('data-toggle');
+        openThreads[id] = !openThreads[id];
+        renderBoard();
+        if (openThreads[id]) { const t = document.getElementById('cm-text-' + id); if (t && window.innerWidth > 480) t.focus(); }
+    }));
+    container.querySelectorAll('[data-cmtext]').forEach(t => t.addEventListener('input', () => {
+        const id = t.getAttribute('data-cmtext');
+        commentDrafts[id] = Object.assign(commentDrafts[id] || {}, { text: t.value });
+    }));
+    container.querySelectorAll('[data-addcomment]').forEach(b => b.addEventListener('click', () => addCommentFor(b.getAttribute('data-addcomment'))));
+    container.querySelectorAll('[data-cact]').forEach(b => b.addEventListener('click', () => onCommentAction(b.getAttribute('data-cact'), b.getAttribute('data-cid'))));
     container.querySelectorAll('[data-act]').forEach(b => b.addEventListener('click', () => onPostAction(b.getAttribute('data-act'), b.getAttribute('data-id'))));
     container.querySelectorAll('.photo-btn').forEach(b => {
         b.addEventListener('click', () => openLightbox(b.getAttribute('data-photo')));
@@ -648,6 +742,64 @@ async function onPostAction(act, postId) {
 }
 
 // =====================================================================
+// COMMENTS
+// =====================================================================
+function newCommentId() { return 'cm-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10); }
+
+async function addCommentFor(postId) {
+    if (sending) return;
+    const ta = document.getElementById('cm-text-' + postId);
+    const st = document.getElementById('cm-status-' + postId);
+    const text = (ta ? ta.value : '').trim();
+    if (!text) { if (st) { st.textContent = 'Please write something first.'; st.className = 'status-line bad'; } return; }
+    // lock first, before anything slow
+    sending = true;
+    document.querySelectorAll('[data-addcomment]').forEach(b => { b.disabled = true; });
+    if (st) { st.textContent = 'Sending...'; st.className = 'status-line'; }
+    const d = commentDrafts[postId] = Object.assign(commentDrafts[postId] || {}, { text: text });
+    if (!d.id) d.id = newCommentId();
+    try {
+        await writeCall('addComment', { commentId: d.id, postId: postId, body: text });
+        delete commentDrafts[postId];
+        sending = false;
+        toast('Comment added.');
+        await loadBoard();
+    } catch (e) {
+        sending = false;
+        document.querySelectorAll('[data-addcomment]').forEach(b => { b.disabled = false; });
+        if (st) { st.textContent = e.message + (e.unsure ? ' Pressing Add comment again will not post it twice.' : ''); st.className = 'status-line bad'; }
+    }
+}
+
+async function onCommentAction(act, commentId) {
+    if (sending) return;
+    const all = [];
+    board.posts.forEach(p => (p.comments || []).forEach(c => all.push(c)));
+    (window.__modComments || []).forEach(c => all.push(c));
+    const c = all.filter(x => x.commentId === commentId)[0];
+    const snippet = c ? '"' + (c.body.length > 60 ? c.body.slice(0, 60) + '...' : c.body) + '"' : 'this comment';
+    const send = (action, extra, doneMsg) => async value => {
+        const res = await writeCall(action, Object.assign({ commentId: commentId }, extra ? extra(value) : {}));
+        toast(action === 'reportComment' && res.alreadyReported ? 'You have already reported this comment. Thank you.' : doneMsg);
+    };
+    let ok = false;
+    if (act === 'report-c') {
+        ok = await askBox({ title: 'Report this comment', text: 'This sends a note to the committee moderators. A person looks at every report.', inputLabel: 'What is the problem? (optional)', okLabel: 'Send report',
+            run: send('reportComment', v => ({ reason: v }), 'Thank you. The committee has been told.') });
+    } else if (act === 'delete-c') {
+        ok = await askBox({ title: 'Delete your comment', text: snippet + ' will be removed. This cannot be undone.', okLabel: 'Delete',
+            run: send('withdrawComment', null, 'Your comment has been deleted.') });
+    } else if (act === 'hide-c') {
+        ok = await askBox({ title: 'Hide this comment', text: snippet + ' disappears for everyone. You can put it back later from the Moderator screen.', inputLabel: 'Note for the record (optional)', okLabel: 'Hide comment',
+            run: send('hideComment', v => ({ note: v }), 'The comment is hidden.') });
+    } else if (act === 'restore-c') {
+        ok = await askBox({ title: 'Put this comment back', text: snippet + ' will show again.', okLabel: 'Put back',
+            run: send('restoreComment', null, 'The comment is back on the board.') });
+    }
+    if (ok) await loadBoard();
+}
+
+// =====================================================================
 // MODERATOR SCREEN
 // =====================================================================
 function toggleModeration() {
@@ -659,15 +811,17 @@ function toggleModeration() {
 
 async function loadModeration() {
     const el = $('moderationArea');
-    el.innerHTML = '<div class="glass-panel"><div class="loading">Loading reported and hidden posts...</div></div>';
+    el.innerHTML = '<div class="glass-panel"><div class="loading">Loading reported and hidden posts and comments...</div></div>';
     try {
         const res = await readCall('getModeration');
         window.__modPosts = res.posts || [];
-        let html = '<div class="glass-panel"><h2 style="font-size:1.2rem;margin-bottom:8px">Moderator: reported and hidden posts</h2>' +
-            '<div class="note-box">Only posts that have been reported, and posts that are hidden, show here.</div>';
-        if (!res.posts.length) html += '<div class="empty">Nothing has been reported. All quiet.</div>';
+        window.__modComments = res.comments || [];
+        let html = '<div class="glass-panel"><h2 style="font-size:1.2rem;margin-bottom:8px">Moderator: reported and hidden posts and comments</h2>' +
+            '<div class="note-box">Only posts and comments that have been reported, and ones that are hidden, show here.</div>';
+        if (!res.posts.length && !window.__modComments.length) html += '<div class="empty">Nothing has been reported. All quiet.</div>';
         html += '</div>';
         res.posts.forEach(p => { html += postHtml(p, 'moderation'); });
+        window.__modComments.forEach(c => { html += modCommentHtml(c); });
         el.innerHTML = html;
         wirePosts(el);
     } catch (e) {
