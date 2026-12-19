@@ -12,8 +12,8 @@ DOCUMENT INFORMATION:
   File Name:        Noticeboard.html
   System:           Lake Illawong Management Central System
   Component Type:   Resident Module
-  Frontend Version: V1.2.0
-  Backend:          Noticeboard V1.2.0 (separate Apps Script web app; deploy it first)
+  Frontend Version: V1.3.0
+  Backend:          Noticeboard V1.3.0 (separate Apps Script web app; deploy it first)
   Status:           TEST (trial planned for 3 months from mid-January 2027)
   Created:          Dec 2026
   Design System:    Lake Illawong Unified Design System v2.4
@@ -40,6 +40,10 @@ TECHNICAL:
   Hosting:      Netlify / GitHub Pages (needs ApiClient.js and VerificationModal.js beside it)
 
 VERSION HISTORY:
+  V1.3.0 (Dec 2026): (1) TEXT ALERTS: a "Text alerts" button where each person chooses Off / Daily summary /
+    Every post for texts about new posts (opt-in; needs an Australian mobile in UnitList). (2) CANCEL EVENT for
+    the author's own events (the event stays up, marked Cancelled, for 3 days). (3) Moderator stats show how many
+    people have chosen text alerts. Needs the Noticeboard backend V1.3.0 (deploy it first).
   V1.2.0 (Dec 2026): (1) COMMITTEE NOTICES: moderators can post to a new category; those posts are pinned at the top.
     (2) MARK AS RESOLVED: the author marks a post Sold / Found / Sorted; it comes down 3 days later.
     (3) EDIT YOUR OWN POST (title, details, event date). (4) NEW SINCE YOUR LAST VISIT: new posts and new comments
@@ -184,6 +188,11 @@ body {
 .stats-table th, .stats-table td { padding: 8px 10px; text-align: right; border-bottom: 1px solid #e2e8f0; }
 .stats-table th:first-child, .stats-table td:first-child { text-align: left; }
 .stats-table th { background: #f1f5f9; font-weight: 700; }
+.alert-choice { display: flex; gap: 10px; align-items: flex-start; padding: 12px; margin-bottom: 8px; border: 2px solid rgba(255,255,255,0.25); border-radius: var(--radius); cursor: pointer; min-height: 44px; }
+.alert-choice input { margin-top: 4px; width: 22px; height: 22px; flex: none; }
+.alert-choice.sel { border-color: #fde68a; background: rgba(253,230,138,0.12); }
+.alert-choice small { display: block; color: rgba(255,255,255,0.8); }
+.cancelled-tag { display: inline-block; font-size: 0.78rem; font-weight: 700; padding: 3px 9px; border-radius: var(--radius); background: rgba(239,68,68,0.45); margin-left: 6px; }
 .stats-wrap { overflow-x: auto; }
 
 /* Comments */
@@ -261,6 +270,7 @@ textarea.form-input { min-height: 120px; resize: vertical; }
     <div class="top-actions">
         <button class="btn-glass btn-primary" id="btnNew" onclick="openNewPost()">&#10133; New post</button>
         <button class="btn-glass" id="btnRefresh" onclick="loadBoard()">&#8635; Refresh</button>
+        <button class="btn-glass" id="btnAlerts" onclick="openAlerts()">&#128276; Text alerts</button>
         <button class="btn-glass" id="btnMod" onclick="toggleModeration()" style="display:none">&#128737;&#65039; Moderator</button>
     </div>
 
@@ -333,6 +343,20 @@ textarea.form-input { min-height: 120px; resize: vertical; }
         <div class="modal-buttons">
             <button class="btn-glass" id="askCancel">Cancel</button>
             <button class="btn-glass btn-primary" id="askOk">OK</button>
+        </div>
+    </div>
+</div>
+
+<!-- Text alert choice -->
+<div class="modal-overlay" id="alertModal" role="dialog" aria-modal="true" aria-labelledby="alertTitle">
+    <div class="modal-content">
+        <h2 id="alertTitle">Text me about new posts</h2>
+        <p id="alertIntro">Choose how you would like to hear about new Noticeboard posts. You can change this any time.</p>
+        <div id="alertChoices"></div>
+        <div class="status-line" id="alertStatus" aria-live="polite"></div>
+        <div class="modal-buttons">
+            <button class="btn-glass" id="alertCancel" onclick="closeAlerts()">Close</button>
+            <button class="btn-glass btn-primary" id="alertSave" onclick="saveAlerts()">Save</button>
         </div>
     </div>
 </div>
@@ -559,6 +583,55 @@ function photoHtml(p, idx) {
         '<img src="' + esc(ph.thumbUrl) + '" alt="Photo ' + (idx + 1) + ' for ' + esc(p.title) + '" loading="lazy"></button>';
 }
 
+// ---------- text alerts ----------
+let alertState = { mode: 'Off', hasMobile: false, hint: '' };
+const ALERT_OPTIONS = [
+    { mode: 'Off', label: 'No texts', sub: 'I will check the board myself.' },
+    { mode: 'Daily', label: 'Daily summary', sub: 'One text around 5pm, only on days with new posts.' },
+    { mode: 'Every', label: 'Every new post', sub: 'A text for each new post. None overnight (9pm to 7am).' }
+];
+function drawAlertChoices(sel) {
+    $('alertChoices').innerHTML = ALERT_OPTIONS.map(o =>
+        '<label class="alert-choice' + (o.mode === sel ? ' sel' : '') + '"><input type="radio" name="alertMode" value="' + o.mode + '"' + (o.mode === sel ? ' checked' : '') + (o.mode !== 'Off' && !alertState.hasMobile ? ' disabled' : '') + '>' +
+        '<span><strong>' + esc(o.label) + '</strong><small>' + esc(o.sub) + '</small></span></label>').join('');
+    document.querySelectorAll('input[name=alertMode]').forEach(r => r.addEventListener('change', () => drawAlertChoices(r.value)));
+}
+async function openAlerts() {
+    if (sending) return;
+    $('alertStatus').textContent = 'Loading...'; $('alertStatus').className = 'status-line';
+    $('alertChoices').innerHTML = ''; $('alertSave').disabled = true;
+    $('alertModal').classList.add('active');
+    try {
+        const res = await readCall('getAlertPrefs');
+        alertState = { mode: res.mode || 'Off', hasMobile: !!res.hasMobile, hint: res.mobileHint || '' };
+        $('alertIntro').textContent = alertState.hasMobile
+            ? 'Texts go to your mobile on the village list (' + alertState.hint + '). You can change this any time.'
+            : 'We do not have an Australian mobile number for you on the village list, so we cannot text you. Please ask the committee to add it.';
+        drawAlertChoices(alertState.mode);
+        $('alertStatus').textContent = '';
+        $('alertSave').disabled = !alertState.hasMobile;
+    } catch (e) {
+        $('alertStatus').textContent = e.message; $('alertStatus').className = 'status-line bad';
+    }
+}
+function closeAlerts() { if (!sending) $('alertModal').classList.remove('active'); }
+async function saveAlerts() {
+    if (sending) return;
+    const picked = document.querySelector('input[name=alertMode]:checked');
+    if (!picked) return;
+    sending = true; $('alertSave').disabled = true; $('alertCancel').disabled = true;
+    $('alertStatus').className = 'status-line'; $('alertStatus').textContent = 'Saving...';
+    try {
+        await writeCall('setAlertPref', { mode: picked.value });
+        sending = false; $('alertCancel').disabled = false;
+        $('alertModal').classList.remove('active');
+        toast(picked.value === 'Off' ? 'Text alerts are off.' : picked.value === 'Daily' ? 'You will get a daily summary text.' : 'You will get a text for every new post.');
+    } catch (e) {
+        sending = false; $('alertCancel').disabled = false; $('alertSave').disabled = false;
+        $('alertStatus').textContent = e.message; $('alertStatus').className = 'status-line bad';
+    }
+}
+
 function resolveLabel(cat) {
     return cat === 'For sale or free' ? 'Mark as sold / given away' : cat === 'Lost and found' ? 'Mark as found / returned' : 'Mark as sorted';
 }
@@ -626,6 +699,7 @@ function postHtml(p, mode) {
     let actions = '';
     if (mode === 'board') {
         if (p.isMine) {
+            if (p.canCancel) actions += '<button class="btn-glass" data-act="cancel" data-id="' + esc(p.postId) + '">Cancel event</button>';
             if (p.canResolve) actions += '<button class="btn-glass" data-act="resolve" data-id="' + esc(p.postId) + '">' + esc(resolveLabel(p.category)) + '</button>';
             if (p.canEdit) actions += '<button class="btn-glass" data-act="edit" data-id="' + esc(p.postId) + '">Edit</button>';
             if (p.canRenew) actions += '<button class="btn-glass" data-act="renew" data-id="' + esc(p.postId) + '">Renew once</button>';
@@ -652,7 +726,7 @@ function postHtml(p, mode) {
         '<span class="post-cat">' + esc(p.category) + '</span>' +
         (p.pinned ? '<span class="pinned-tag">&#128204; Pinned</span>' : '') +
         (mode === 'board' && isNewPost(p) ? '<span class="new-tag">New</span>' : '') +
-        (p.resolved ? '<span class="resolved-tag">&#10003; ' + esc(resolvedWord(p.category)) + '</span>' : '') +
+        (p.cancelled ? '<span class="cancelled-tag">&#10007; Cancelled</span>' : (p.resolved ? '<span class="resolved-tag">&#10003; ' + esc(resolvedWord(p.category)) + '</span>' : '')) +
         (mode === 'moderation' ? '<span class="status-tag ' + (p.status === 'Hidden' ? 'status-hidden' : 'status-live') + '">' + esc(p.status) + '</span>' : '') +
         (p.isMine && mode === 'board' ? '<span class="mine-tag">Your post</span>' : '') +
         '<h3>' + esc(p.title) + '</h3>' +
@@ -783,6 +857,9 @@ async function onPostAction(act, postId) {
     } else if (act === 'resolve') {
         ok = await askBox({ title: resolveLabel(post ? post.category : ''), text: '"' + title + '" will show as resolved and come down in 3 days.', okLabel: 'Yes, mark it',
             run: send('resolvePost', null, 'Marked as resolved. It will come down in 3 days.') });
+    } else if (act === 'cancel') {
+        ok = await askBox({ title: 'Cancel this event', text: '"' + title + '" will show as cancelled for 3 days so people know, then come down.', okLabel: 'Yes, cancel the event',
+            run: send('cancelEvent', null, 'The event is marked as cancelled.') });
     } else if (act === 'edit') {
         if (post) openEditPost(post);
         return;
@@ -878,6 +955,7 @@ function statsHtml(st) {
         tile(t.postsAllTime, 'Posts, all time') +
         tile(t.commentsAllTime, 'Comments, all time') +
         tile(t.resolvedPosts, 'Marked resolved') +
+        tile((t.smsDaily || 0) + (t.smsEvery || 0), 'Text alerts on (' + (t.smsDaily || 0) + ' daily, ' + (t.smsEvery || 0) + ' every post)') +
         '</div><div class="stats-wrap"><table class="stats-table"><thead><tr><th>Month</th><th>Posts</th><th>Comments</th><th>Active units</th></tr></thead><tbody>';
     st.months.slice().reverse().forEach(m => {
         h += '<tr><td>' + esc(m.month) + '</td><td>' + m.posts + '</td><td>' + m.comments + '</td><td>' + m.activeUnits + '</td></tr>';
