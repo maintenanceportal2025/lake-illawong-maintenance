@@ -41,7 +41,7 @@ TECHNICAL:
 
 VERSION HISTORY:
   V1.3.0 (Dec 2026): (1) TEXT ALERTS: a "Text alerts" button where each person chooses Off / Daily summary /
-    Every post for texts about new posts (opt-in; needs an Australian mobile in UnitList). (2) CANCEL EVENT for
+    Every post, or both together, for texts about new posts (opt-in; needs an Australian mobile in UnitList). (2) CANCEL EVENT for
     the author's own events (the event stays up, marked Cancelled, for 3 days). (3) Moderator stats show how many
     people have chosen text alerts. Needs the Noticeboard backend V1.3.0 (deploy it first).
   V1.2.0 (Dec 2026): (1) COMMITTEE NOTICES: moderators can post to a new category; those posts are pinned at the top.
@@ -586,15 +586,24 @@ function photoHtml(p, idx) {
 // ---------- text alerts ----------
 let alertState = { mode: 'Off', hasMobile: false, hint: '' };
 const ALERT_OPTIONS = [
-    { mode: 'Off', label: 'No texts', sub: 'I will check the board myself.' },
-    { mode: 'Daily', label: 'Daily summary', sub: 'One text around 5pm, only on days with new posts.' },
-    { mode: 'Every', label: 'Every new post', sub: 'A text for each new post. None overnight (9pm to 7am).' }
+    { key: 'Every', label: 'Every new post', sub: 'A text for each new post. None overnight (9pm to 7am).' },
+    { key: 'Daily', label: 'Daily summary', sub: 'One text around 5pm, only on days with new posts.' }
 ];
-function drawAlertChoices(sel) {
+function modeHas(mode, key) { return mode === 'Both' || mode === key; }
+function drawAlertChoices(mode) {
     $('alertChoices').innerHTML = ALERT_OPTIONS.map(o =>
-        '<label class="alert-choice' + (o.mode === sel ? ' sel' : '') + '"><input type="radio" name="alertMode" value="' + o.mode + '"' + (o.mode === sel ? ' checked' : '') + (o.mode !== 'Off' && !alertState.hasMobile ? ' disabled' : '') + '>' +
-        '<span><strong>' + esc(o.label) + '</strong><small>' + esc(o.sub) + '</small></span></label>').join('');
-    document.querySelectorAll('input[name=alertMode]').forEach(r => r.addEventListener('change', () => drawAlertChoices(r.value)));
+        '<label class="alert-choice' + (modeHas(mode, o.key) ? ' sel' : '') + '"><input type="checkbox" name="alertOpt" value="' + o.key + '"' + (modeHas(mode, o.key) ? ' checked' : '') + (!alertState.hasMobile ? ' disabled' : '') + '>' +
+        '<span><strong>' + esc(o.label) + '</strong><small>' + esc(o.sub) + '</small></span></label>').join('') +
+        '<p style="font-size:0.9rem;margin-top:6px">Tick one, both, or neither (no texts).</p>';
+    document.querySelectorAll('input[name=alertOpt]').forEach(c => c.addEventListener('change', () => {
+        c.closest('.alert-choice').classList.toggle('sel', c.checked);
+    }));
+}
+function pickedMode() {
+    const every = document.querySelector('input[name=alertOpt][value=Every]');
+    const daily = document.querySelector('input[name=alertOpt][value=Daily]');
+    const e = !!(every && every.checked), d = !!(daily && daily.checked);
+    return e && d ? 'Both' : e ? 'Every' : d ? 'Daily' : 'Off';
 }
 async function openAlerts() {
     if (sending) return;
@@ -617,15 +626,14 @@ async function openAlerts() {
 function closeAlerts() { if (!sending) $('alertModal').classList.remove('active'); }
 async function saveAlerts() {
     if (sending) return;
-    const picked = document.querySelector('input[name=alertMode]:checked');
-    if (!picked) return;
+    const picked = { value: pickedMode() };
     sending = true; $('alertSave').disabled = true; $('alertCancel').disabled = true;
     $('alertStatus').className = 'status-line'; $('alertStatus').textContent = 'Saving...';
     try {
         await writeCall('setAlertPref', { mode: picked.value });
         sending = false; $('alertCancel').disabled = false;
         $('alertModal').classList.remove('active');
-        toast(picked.value === 'Off' ? 'Text alerts are off.' : picked.value === 'Daily' ? 'You will get a daily summary text.' : 'You will get a text for every new post.');
+        toast(picked.value === 'Off' ? 'Text alerts are off.' : picked.value === 'Daily' ? 'You will get a daily summary text.' : picked.value === 'Every' ? 'You will get a text for every new post.' : 'You will get a text for every new post, plus a daily summary.');
     } catch (e) {
         sending = false; $('alertCancel').disabled = false; $('alertSave').disabled = false;
         $('alertStatus').textContent = e.message; $('alertStatus').className = 'status-line bad';
