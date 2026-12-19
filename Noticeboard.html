@@ -12,8 +12,8 @@ DOCUMENT INFORMATION:
   File Name:        Noticeboard.html
   System:           Lake Illawong Management Central System
   Component Type:   Resident Module
-  Frontend Version: V1.1.0
-  Backend:          Noticeboard V1.1.0 (separate Apps Script web app; deploy it first)
+  Frontend Version: V1.2.0
+  Backend:          Noticeboard V1.2.0 (separate Apps Script web app; deploy it first)
   Status:           TEST (trial planned for 3 months from mid-January 2027)
   Created:          Dec 2026
   Design System:    Lake Illawong Unified Design System v2.4
@@ -40,6 +40,11 @@ TECHNICAL:
   Hosting:      Netlify / GitHub Pages (needs ApiClient.js and VerificationModal.js beside it)
 
 VERSION HISTORY:
+  V1.2.0 (Dec 2026): (1) COMMITTEE NOTICES: moderators can post to a new category; those posts are pinned at the top.
+    (2) MARK AS RESOLVED: the author marks a post Sold / Found / Sorted; it comes down 3 days later.
+    (3) EDIT YOUR OWN POST (title, details, event date). (4) NEW SINCE YOUR LAST VISIT: new posts and new comments
+    are flagged, with a line at the top. (5) USAGE STATS on the Moderator screen: posts, comments and active units by month.
+    Needs the Noticeboard backend V1.2.0 (deploy it first).
   V1.1.0 (Dec 2026): COMMENTS. Each post has a Comments button that opens a thread (oldest first) and a box to add a
     comment (500 characters). Residents can report a comment, authors can delete their own, moderators can hide and
     restore comments from the post or from the Moderator screen, which now also lists reported and hidden comments.
@@ -165,6 +170,22 @@ body {
 .reports { margin-top: 10px; font-size: 0.88rem; background: rgba(0,0,0,0.18); padding: 10px 12px; border-radius: var(--radius); }
 .reports div { margin-bottom: 6px; overflow-wrap: anywhere; }
 
+/* V1.2.0 */
+.post-card.pinned { border-color: rgba(253,230,138,0.7); box-shadow: 0 0 0 1px rgba(253,230,138,0.35), 0 4px 20px rgba(0,0,0,0.1); }
+.pinned-tag { display: inline-block; font-size: 0.78rem; font-weight: 700; padding: 3px 9px; border-radius: var(--radius); background: rgba(253,230,138,0.25); color: #fde68a; margin-left: 6px; }
+.new-tag { display: inline-block; font-size: 0.78rem; font-weight: 700; padding: 3px 9px; border-radius: var(--radius); background: var(--warning); color: #1e293b; margin-left: 6px; }
+.resolved-tag { display: inline-block; font-size: 0.78rem; font-weight: 700; padding: 3px 9px; border-radius: var(--radius); background: rgba(16,185,129,0.35); margin-left: 6px; }
+.post-card.is-resolved .post-title-text { opacity: 0.85; }
+.stats-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 8px; margin-bottom: 12px; }
+.stat-tile { background: rgba(0,0,0,0.18); border-radius: var(--radius); padding: 10px; text-align: center; }
+.stat-tile .n { font-size: 1.6rem; font-weight: 700; }
+.stat-tile .l { font-size: 0.78rem; color: rgba(255,255,255,0.8); }
+.stats-table { width: 100%; border-collapse: collapse; background: #ffffff; color: #1e293b; font-size: 0.9rem; }
+.stats-table th, .stats-table td { padding: 8px 10px; text-align: right; border-bottom: 1px solid #e2e8f0; }
+.stats-table th:first-child, .stats-table td:first-child { text-align: left; }
+.stats-table th { background: #f1f5f9; font-weight: 700; }
+.stats-wrap { overflow-x: auto; }
+
 /* Comments */
 .comments { margin-top: 12px; border-top: 1px solid rgba(255,255,255,0.15); padding-top: 10px; }
 .comments-toggle { padding: 6px 14px; font-size: 0.9rem; }
@@ -264,7 +285,7 @@ textarea.form-input { min-height: 120px; resize: vertical; }
 <div class="modal-overlay" id="newModal" role="dialog" aria-modal="true" aria-labelledby="newTitle">
     <div class="modal-content">
         <h2 id="newTitle">New post</h2>
-        <div class="form-group">
+        <div class="form-group" id="npCatGroup">
             <label for="npCategory">Category</label>
             <select id="npCategory" class="form-input" onchange="onCategoryChange()"></select>
             <div class="hint" id="npCatNote"></div>
@@ -284,7 +305,7 @@ textarea.form-input { min-height: 120px; resize: vertical; }
             <textarea id="npBody" class="form-input" maxlength="1000" oninput="updateCounts()"></textarea>
             <div class="hint"><span id="npBodyCount">0</span> of 1000</div>
         </div>
-        <div class="form-group">
+        <div class="form-group" id="npPhotoGroup">
             <label>Photos (optional, up to 2)</label>
             <div class="photo-row" id="npPhotos"></div>
             <input type="file" id="npFile" accept="image/*" class="sr-only" onchange="onPhotoPicked(event)">
@@ -356,7 +377,9 @@ let filter = 'All';
 let moderationOpen = false;
 let started = false;
 let sending = false;           // a write is in flight
-let draft = { postId: null, photos: [] };   // photos: { blob, base64, url, bytes, uploadedFor }
+let draft = { postId: null, photos: [] };
+let editingPostId = null;      // set while the New post box is being used to edit
+let seenBaseline = '';         // server time of this person's PREVIOUS visit (blank on a first visit)   // photos: { blob, base64, url, bytes, uploadedFor }
 const openThreads = {};        // postId -> true while its comments are open
 const commentDrafts = {};      // postId -> { text, id } (id kept after a lost reply so it can never post twice)
 
@@ -493,6 +516,13 @@ async function writeCall(action, fields) {
 // =====================================================================
 // THE BOARD
 // =====================================================================
+let seenInit = false;
+function seenKey() { return 'lakeIllawongNoticeboardSeen:' + String(me && me.id || '').toLowerCase() + '|' + String(me && me.name || '').toLowerCase(); }
+function readSeen() { try { return localStorage.getItem(seenKey()) || ''; } catch (e) { return ''; } }
+function writeSeen(v) { try { localStorage.setItem(seenKey(), v); } catch (e) {} }
+function isNewPost(p) { return !!seenBaseline && !p.isMine && p.created > seenBaseline; }
+function newCommentCount(p) { return !seenBaseline ? 0 : (p.comments || []).filter(c => !c.isMine && c.created > seenBaseline).length; }
+
 function buildFilters() {
     const cats = board.categories || DEFAULT_CATEGORIES;
     const names = ['All'].concat(cats.map(c => c.name));
@@ -511,6 +541,8 @@ async function loadBoard() {
     try {
         const res = await readCall('getBoard');
         board = { categories: res.categories || DEFAULT_CATEGORIES, posts: res.posts || [], serverDate: res.serverDate || '', limits: res.limits };
+        if (!seenInit) { seenInit = true; seenBaseline = readSeen(); }
+        if (res.serverNow) writeSeen(res.serverNow);
         buildFilters();
         renderBoard();
     } catch (e) {
@@ -525,6 +557,13 @@ function photoHtml(p, idx) {
     const ph = p.photos[idx];
     return '<button type="button" class="photo-btn" data-photo="' + esc(ph.thumbUrl) + '" data-n="' + idx + '" aria-label="Open photo ' + (idx + 1) + ' of ' + p.photos.length + ' for ' + esc(p.title) + '">' +
         '<img src="' + esc(ph.thumbUrl) + '" alt="Photo ' + (idx + 1) + ' for ' + esc(p.title) + '" loading="lazy"></button>';
+}
+
+function resolveLabel(cat) {
+    return cat === 'For sale or free' ? 'Mark as sold / given away' : cat === 'Lost and found' ? 'Mark as found / returned' : 'Mark as sorted';
+}
+function resolvedWord(cat) {
+    return cat === 'For sale or free' ? 'Sold or given away' : cat === 'Lost and found' ? 'Found or returned' : 'Sorted';
 }
 
 function commentHtml(c) {
@@ -546,7 +585,7 @@ function commentsBlock(p) {
     const max = (board.limits && board.limits.commentMax) || 500;
     const d = commentDrafts[p.postId] || { text: '' };
     let h = '<div class="comments"><button type="button" class="btn-glass comments-toggle" data-toggle="' + id + '" aria-expanded="' + open + '">' +
-        '&#128172; ' + (list.length ? 'Comments (' + list.length + ')' : 'Comment') + (open ? ' &#9650;' : ' &#9660;') + '</button>';
+        '&#128172; ' + (list.length ? 'Comments (' + list.length + ')' : 'Comment') + (newCommentCount(p) ? ' &middot; ' + newCommentCount(p) + ' new' : '') + (open ? ' &#9650;' : ' &#9660;') + '</button>';
     if (open) {
         h += '<div class="comment-list">';
         h += list.length ? list.map(commentHtml).join('') : '<div class="no-comments">No comments yet. Be the first.</div>';
@@ -587,6 +626,8 @@ function postHtml(p, mode) {
     let actions = '';
     if (mode === 'board') {
         if (p.isMine) {
+            if (p.canResolve) actions += '<button class="btn-glass" data-act="resolve" data-id="' + esc(p.postId) + '">' + esc(resolveLabel(p.category)) + '</button>';
+            if (p.canEdit) actions += '<button class="btn-glass" data-act="edit" data-id="' + esc(p.postId) + '">Edit</button>';
             if (p.canRenew) actions += '<button class="btn-glass" data-act="renew" data-id="' + esc(p.postId) + '">Renew once</button>';
             actions += '<button class="btn-glass" data-act="withdraw" data-id="' + esc(p.postId) + '">Take it down</button>';
         } else {
@@ -607,15 +648,18 @@ function postHtml(p, mode) {
             reports += '<div class="reports">Hidden by ' + esc(p.changedBy || 'someone') + (p.changedAt ? ' on ' + esc(fmtDate(p.changedAt)) : '') + (p.note ? ': ' + esc(p.note) : '') + '</div>';
         }
     }
-    return '<article class="glass-panel post-card" data-post="' + esc(p.postId) + '">' +
+    return '<article class="glass-panel post-card' + (p.pinned ? ' pinned' : '') + (p.resolved ? ' is-resolved' : '') + '" data-post="' + esc(p.postId) + '">' +
         '<span class="post-cat">' + esc(p.category) + '</span>' +
+        (p.pinned ? '<span class="pinned-tag">&#128204; Pinned</span>' : '') +
+        (mode === 'board' && isNewPost(p) ? '<span class="new-tag">New</span>' : '') +
+        (p.resolved ? '<span class="resolved-tag">&#10003; ' + esc(resolvedWord(p.category)) + '</span>' : '') +
         (mode === 'moderation' ? '<span class="status-tag ' + (p.status === 'Hidden' ? 'status-hidden' : 'status-live') + '">' + esc(p.status) + '</span>' : '') +
         (p.isMine && mode === 'board' ? '<span class="mine-tag">Your post</span>' : '') +
         '<h3>' + esc(p.title) + '</h3>' +
         '<div class="post-when">' + esc(when) + '</div>' +
         (p.body ? '<div class="post-body">' + esc(p.body) + '</div>' : '') +
         (p.photos.length ? '<div class="post-photos">' + p.photos.map((_, i) => photoHtml(p, i)).join('') + '</div>' : '') +
-        '<div class="post-meta">' + esc(p.authorName) + (p.authorUnit ? ', ' + esc(p.authorUnit) : '') + ' &middot; posted ' + esc(fmtDate(p.created)) + '</div>' +
+        '<div class="post-meta">' + esc(p.authorName) + (p.authorUnit ? ', ' + esc(p.authorUnit) : '') + ' &middot; posted ' + esc(fmtDate(p.created)) + (p.edited ? ' (edited)' : '') + '</div>' +
         reports +
         (actions ? '<div class="post-actions">' + actions + '</div>' : '') +
         (mode === 'board' ? commentsBlock(p) : '') +
@@ -661,7 +705,15 @@ function renderBoard() {
             : 'Nothing on the noticeboard yet. Be the first to post something for the village.') + '</div>';
         return;
     }
-    el.innerHTML = list.map(p => postHtml(p, 'board')).join('');
+    const newPosts = board.posts.filter(isNewPost).length;
+    const newComments = board.posts.reduce((n, p) => n + newCommentCount(p), 0);
+    let banner = '';
+    if (newPosts || newComments) {
+        banner = '<div class="note-box"><strong>Since your last visit:</strong> ' +
+            (newPosts ? newPosts + ' new post' + (newPosts === 1 ? '' : 's') : '') + (newPosts && newComments ? ' and ' : '') +
+            (newComments ? newComments + ' new comment' + (newComments === 1 ? '' : 's') : '') + '.</div>';
+    }
+    el.innerHTML = banner + list.map(p => postHtml(p, 'board')).join('');
     wirePosts(el);
 }
 
@@ -728,6 +780,12 @@ async function onPostAction(act, postId) {
     } else if (act === 'renew') {
         ok = await askBox({ title: 'Renew this post', text: 'Keep "' + title + '" on the board for another 30 days. A post can be renewed once.', okLabel: 'Renew',
             run: send('renewPost', null, 'Renewed.') });
+    } else if (act === 'resolve') {
+        ok = await askBox({ title: resolveLabel(post ? post.category : ''), text: '"' + title + '" will show as resolved and come down in 3 days.', okLabel: 'Yes, mark it',
+            run: send('resolvePost', null, 'Marked as resolved. It will come down in 3 days.') });
+    } else if (act === 'edit') {
+        if (post) openEditPost(post);
+        return;
     } else if (act === 'withdraw') {
         ok = await askBox({ title: 'Take this post down', text: '"' + title + '" and its photos will be removed. This cannot be undone.', okLabel: 'Take it down',
             run: send('withdrawPost', null, 'Your post has been taken down.') });
@@ -809,14 +867,32 @@ function toggleModeration() {
     if (moderationOpen) loadModeration();
 }
 
+function statsHtml(st) {
+    const t = st.totals;
+    const tile = (n, l) => '<div class="stat-tile"><div class="n">' + esc(n) + '</div><div class="l">' + esc(l) + '</div></div>';
+    const pct = t.unitsInVillage ? Math.round(100 * t.unitsActiveLast30Days / t.unitsInVillage) : 0;
+    let h = '<div class="glass-panel"><h2 style="font-size:1.2rem;margin-bottom:10px">Usage</h2><div class="stats-grid">' +
+        tile(t.livePosts, 'Posts on the board now') +
+        tile(t.unitsActiveLast30Days + ' of ' + t.unitsInVillage, 'Units active, last 30 days (' + pct + '%)') +
+        tile(t.unitsPostedEver, 'Units that have posted, ever') +
+        tile(t.postsAllTime, 'Posts, all time') +
+        tile(t.commentsAllTime, 'Comments, all time') +
+        tile(t.resolvedPosts, 'Marked resolved') +
+        '</div><div class="stats-wrap"><table class="stats-table"><thead><tr><th>Month</th><th>Posts</th><th>Comments</th><th>Active units</th></tr></thead><tbody>';
+    st.months.slice().reverse().forEach(m => {
+        h += '<tr><td>' + esc(m.month) + '</td><td>' + m.posts + '</td><td>' + m.comments + '</td><td>' + m.activeUnits + '</td></tr>';
+    });
+    return h + '</tbody></table></div></div>';
+}
+
 async function loadModeration() {
     const el = $('moderationArea');
     el.innerHTML = '<div class="glass-panel"><div class="loading">Loading reported and hidden posts and comments...</div></div>';
     try {
-        const res = await readCall('getModeration');
+        const [res, st] = await Promise.all([readCall('getModeration'), readCall('getStats').catch(() => null)]);
         window.__modPosts = res.posts || [];
         window.__modComments = res.comments || [];
-        let html = '<div class="glass-panel"><h2 style="font-size:1.2rem;margin-bottom:8px">Moderator: reported and hidden posts and comments</h2>' +
+        let html = (st ? statsHtml(st) : '') + '<div class="glass-panel"><h2 style="font-size:1.2rem;margin-bottom:8px">Moderator: reported and hidden posts and comments</h2>' +
             '<div class="note-box">Only posts and comments that have been reported, and ones that are hidden, show here.</div>';
         if (!res.posts.length && !window.__modComments.length) html += '<div class="empty">Nothing has been reported. All quiet.</div>';
         html += '</div>';
@@ -843,7 +919,13 @@ function newPostId() { return 'nb-' + Date.now().toString(36) + '-' + Math.rando
 function openNewPost() {
     if (sending) return;
     draft = { postId: null, photos: [] };
-    const cats = board.categories || DEFAULT_CATEGORIES;
+    editingPostId = null;
+    $('newTitle').textContent = 'New post';
+    $('npSubmit').textContent = 'Post it';
+    $('npCategory').disabled = false;
+    $('npCatGroup').style.display = '';
+    $('npPhotoGroup').style.display = '';
+    const cats = (board.categories || DEFAULT_CATEGORIES).filter(c => !c.modOnly || isModerator);
     $('npCategory').innerHTML = cats.map(c => '<option value="' + esc(c.name) + '">' + esc(c.name) + '</option>').join('');
     $('npTitle').value = ''; $('npBody').value = ''; $('npDate').value = '';
     $('npStatus').textContent = ''; $('npStatus').className = 'status-line';
@@ -852,6 +934,23 @@ function openNewPost() {
     $('npDate').min = today;
     renderDraftPhotos();
     onCategoryChange();
+    updateCounts();
+    $('newModal').classList.add('active');
+}
+function openEditPost(post) {
+    if (sending) return;
+    draft = { postId: null, photos: [] };
+    editingPostId = post.postId;
+    $('newTitle').textContent = 'Edit your post';
+    $('npSubmit').textContent = 'Save changes';
+    $('npCatGroup').style.display = 'none';
+    $('npPhotoGroup').style.display = 'none';
+    $('npTitle').value = post.title; $('npBody').value = post.body || ''; $('npDate').value = post.eventDate || '';
+    $('npDateGroup').style.display = post.eventDate ? '' : 'none';
+    $('npDate').min = board.serverDate || localToday();
+    $('npCatNote').textContent = '';
+    $('npStatus').textContent = ''; $('npStatus').className = 'status-line';
+    $('npSubmit').disabled = false; $('npCancel').disabled = false;
     updateCounts();
     $('newModal').classList.add('active');
 }
@@ -962,8 +1061,35 @@ function renderDraftPhotos() {
 }
 
 // ---- send ----
+async function submitEdit() {
+    const title = $('npTitle').value.trim();
+    const body = $('npBody').value.trim();
+    const eventDate = $('npDate').value;
+    const isEvent = $('npDateGroup').style.display !== 'none';
+    if (title.length < 3) { setNpStatus('Please give your post a title (at least 3 letters).', true); return; }
+    if (isEvent && !eventDate) { setNpStatus('Please choose the date of the event.', true); return; }
+    sending = true;
+    $('npSubmit').disabled = true; $('npCancel').disabled = true;
+    setNpStatus('Saving...');
+    try {
+        const fields = { postId: editingPostId, title: title, body: body };
+        if (isEvent) fields.eventDate = eventDate;
+        await writeCall('editPost', fields);
+        sending = false;
+        editingPostId = null;
+        $('newModal').classList.remove('active');
+        toast('Your post has been updated.');
+        await loadBoard();
+    } catch (e) {
+        sending = false;
+        setNpStatus(e.message, true);
+        $('npSubmit').disabled = false; $('npCancel').disabled = false;
+    }
+}
+
 async function submitPost() {
     if (sending) return;
+    if (editingPostId) { await submitEdit(); return; }
     // validate first (nothing is locked yet)
     const cats = board.categories || DEFAULT_CATEGORIES;
     const cat = cats.filter(x => x.name === $('npCategory').value)[0];
