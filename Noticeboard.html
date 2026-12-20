@@ -12,7 +12,7 @@ DOCUMENT INFORMATION:
   File Name:        Noticeboard.html
   System:           Lake Illawong Management Central System
   Component Type:   Resident Module
-  Frontend Version: V1.5.1
+  Frontend Version: V1.6.0
   Backend:          Noticeboard V1.5.0 (separate Apps Script web app; deploy it first)
   Status:           TEST (trial planned for 3 months from mid-January 2027)
   Created:          Dec 2026
@@ -40,6 +40,10 @@ TECHNICAL:
   Hosting:      Netlify / GitHub Pages (needs ApiClient.js and VerificationModal.js beside it)
 
 VERSION HISTORY:
+  V1.6.0 (Dec 2026): photos can be dragged onto the Photos box in New post, or pasted (Ctrl+V / Cmd+V) while New post is open, as well
+    as picked with the button. More than one can be chosen at once (up to the limit of 2). A photo dropped anywhere else on the
+    page no longer makes the browser leave the page. The highlight on what is new now stays on for about 6 seconds.
+    Page only; backend V1.5.0 is unchanged.
   V1.5.1 (Dec 2026): tapping the new-activity banner now takes you to what is new: it scrolls to the first new post (or the first new
     comment) and flashes it briefly. Page only; backend V1.5.0 is unchanged.
   V1.5.0 (Dec 2026): the board tells you when something new arrives. About once a minute while the page is open and in view
@@ -180,8 +184,8 @@ body {
 .empty, .loading { text-align: center; padding: 30px 10px; color: rgba(255,255,255,0.85); line-height: 1.5; }
 .new-banner { display: none; width: 100%; min-height: 44px; margin: 0 0 14px; padding: 10px 16px; border-radius: var(--radius); border: 1px solid rgba(255,255,255,0.5); background: rgba(16,185,129,0.85); color: white; font-weight: 700; font-size: 1rem; cursor: pointer; text-align: center; }
 .new-banner.show { display: block; }
-.flash-new { animation: flashNew 2.4s ease-out; }
-@keyframes flashNew { 0%, 40% { box-shadow: 0 0 0 3px rgba(16,185,129,0.95), 0 0 24px rgba(16,185,129,0.6); } 100% { box-shadow: none; } }
+.flash-new { animation: flashNew 6s ease-out; }
+@keyframes flashNew { 0%, 70% { box-shadow: 0 0 0 3px rgba(16,185,129,0.95), 0 0 24px rgba(16,185,129,0.6); } 100% { box-shadow: none; } }
 @media (prefers-reduced-motion: reduce) { .flash-new { animation: none; outline: 3px solid rgba(16,185,129,0.95); } }
 .error-box { background: rgba(239,68,68,0.15); border-left: 3px solid rgba(239,68,68,0.7); padding: 12px 16px; border-radius: var(--radius); margin-bottom: 14px; font-size: 0.95rem; line-height: 1.45; }
 .note-box { background: rgba(14,165,233,0.15); border-left: 3px solid rgba(14,165,233,0.6); padding: 12px 16px; border-radius: var(--radius); margin-bottom: 14px; font-size: 0.9rem; line-height: 1.45; }
@@ -248,6 +252,7 @@ body {
 }
 textarea.form-input { min-height: 120px; resize: vertical; }
 .form-input:focus { outline: 2px solid rgba(255,255,255,0.8); }
+.drop-over { outline: 2px dashed rgba(255,255,255,0.9); outline-offset: 4px; background: rgba(255,255,255,0.12); border-radius: var(--radius); }
 .photo-row { display: flex; gap: 10px; flex-wrap: wrap; align-items: flex-start; }
 .photo-thumb { position: relative; width: 96px; height: 96px; border: 1px solid rgba(255,255,255,0.3); border-radius: var(--radius); overflow: hidden; background: rgba(0,0,0,0.25); }
 .photo-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
@@ -334,9 +339,9 @@ textarea.form-input { min-height: 120px; resize: vertical; }
         <div class="form-group" id="npPhotoGroup">
             <label>Photos (optional, up to 2)</label>
             <div class="photo-row" id="npPhotos"></div>
-            <input type="file" id="npFile" accept="image/*" class="sr-only" onchange="onPhotoPicked(event)">
+            <input type="file" id="npFile" accept="image/*" multiple class="sr-only" onchange="onPhotoPicked(event)">
             <button type="button" class="btn-glass" id="npAddPhoto" onclick="document.getElementById('npFile').click()" style="margin-top:8px">&#128247; Add a photo</button>
-            <div class="hint">Photos are made smaller on your phone before they are sent.</div>
+            <div class="hint">Photos are made smaller before they are sent. On a computer you can also drag photos onto this box, or paste one.</div>
         </div>
         <div class="status-line" id="npStatus" aria-live="polite"></div>
         <div class="modal-buttons">
@@ -628,7 +633,7 @@ function goToWhatIsNew(prev) {
     if (!el) return;
     el.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' });
     el.classList.add('flash-new');
-    setTimeout(() => el.classList.remove('flash-new'), 2600);
+    setTimeout(() => el.classList.remove('flash-new'), 6200);
 }
 
 async function loadBoard(fromBanner) {
@@ -1181,12 +1186,30 @@ function blobToBase64(blob) {
     });
 }
 
+// From the button: one or several photos
 async function onPhotoPicked(ev) {
     const input = ev.target;
-    const file = input.files && input.files[0];
+    const files = Array.prototype.slice.call(input.files || []);
     input.value = '';
-    if (!file || sending) return;
-    if (draft.photos.length >= MAX_PHOTOS) { setNpStatus('A post can have up to ' + MAX_PHOTOS + ' photos.', true); return; }
+    await addPhotoFiles(files);
+}
+
+// From the button, a drop or a paste. Adds photos up to the limit and says so if some were left out.
+async function addPhotoFiles(files) {
+    if (sending || !files.length) return;
+    const images = files.filter(f => /^image\//.test(f.type) || /\.(jpe?g|png|gif|webp|heic|heif)$/i.test(f.name || ''));
+    if (!images.length) { setNpStatus('Only photos can be added here.', true); return; }
+    const room = MAX_PHOTOS - draft.photos.length;
+    if (room <= 0) { setNpStatus('A post can have up to ' + MAX_PHOTOS + ' photos.', true); return; }
+    for (let i = 0; i < images.length && i < room; i++) {
+        if (!(await addPhotoFile(images[i]))) return;
+    }
+    if (images.length > room) setNpStatus('Only ' + MAX_PHOTOS + ' photos fit on a post, so the rest were left out.', true);
+}
+
+// Returns true when the photo was added
+async function addPhotoFile(file) {
+    let added = false;
     setNpStatus('Getting your photo ready...');
     $('npAddPhoto').disabled = true;
     try {
@@ -1208,12 +1231,40 @@ async function onPhotoPicked(ev) {
         draft.photos.push({ blob, base64, url: URL.createObjectURL(blob), bytes: blob.size, uploadedFor: null });
         renderDraftPhotos();
         setNpStatus('');
+        added = true;
     } catch (e) {
         setNpStatus('That photo could not be read. Please try a different photo. (Nothing was sent.)', true);
     } finally {
         $('npAddPhoto').disabled = draft.photos.length >= MAX_PHOTOS;
     }
+    return added;
 }
+
+// ---- drag and drop, and paste (computers) ----
+function hasFiles(ev) { return ev.dataTransfer && Array.prototype.indexOf.call(ev.dataTransfer.types || [], 'Files') !== -1; }
+function photoBoxOpen() { return $('newModal').classList.contains('active') && $('npPhotoGroup').style.display !== 'none' && !editingPostId; }
+(function wirePhotoDrop() {
+    const zone = $('npPhotoGroup');
+    let depth = 0;
+    zone.addEventListener('dragenter', ev => { if (hasFiles(ev)) { ev.preventDefault(); depth++; zone.classList.add('drop-over'); } });
+    zone.addEventListener('dragover', ev => { if (hasFiles(ev)) { ev.preventDefault(); ev.dataTransfer.dropEffect = 'copy'; } });
+    zone.addEventListener('dragleave', ev => { if (hasFiles(ev) && --depth <= 0) { depth = 0; zone.classList.remove('drop-over'); } });
+    zone.addEventListener('drop', ev => {
+        if (!hasFiles(ev)) return;
+        ev.preventDefault(); depth = 0; zone.classList.remove('drop-over');
+        addPhotoFiles(Array.prototype.slice.call(ev.dataTransfer.files || []));
+    });
+    // a photo dropped anywhere else must not make the browser leave the page (and lose a half-written post)
+    window.addEventListener('dragover', ev => { if (hasFiles(ev) && !zone.contains(ev.target)) { ev.preventDefault(); ev.dataTransfer.dropEffect = 'none'; } });
+    window.addEventListener('drop', ev => { if (hasFiles(ev) && !zone.contains(ev.target)) ev.preventDefault(); });
+    document.addEventListener('paste', ev => {
+        if (!photoBoxOpen() || !ev.clipboardData) return;
+        const files = Array.prototype.slice.call(ev.clipboardData.files || []).filter(f => /^image\//.test(f.type));
+        if (!files.length) return;
+        ev.preventDefault();
+        addPhotoFiles(files);
+    });
+})();
 
 function removeDraftPhoto(i) {
     if (sending) return;
