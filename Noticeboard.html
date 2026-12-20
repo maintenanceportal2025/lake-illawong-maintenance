@@ -12,8 +12,8 @@ DOCUMENT INFORMATION:
   File Name:        Noticeboard.html
   System:           Lake Illawong Management Central System
   Component Type:   Resident Module
-  Frontend Version: V1.3.0
-  Backend:          Noticeboard V1.3.0 (separate Apps Script web app; deploy it first)
+  Frontend Version: V1.3.1
+  Backend:          Noticeboard V1.3.1 (separate Apps Script web app; deploy it first)
   Status:           TEST (trial planned for 3 months from mid-January 2027)
   Created:          Dec 2026
   Design System:    Lake Illawong Unified Design System v2.4
@@ -40,6 +40,7 @@ TECHNICAL:
   Hosting:      Netlify / GitHub Pages (needs ApiClient.js and VerificationModal.js beside it)
 
 VERSION HISTORY:
+  V1.3.1 (Dec 2026): EDIT YOUR OWN COMMENT (Edit button on your comments; shows (edited)). Needs backend V1.3.1.
   V1.3.0 (Dec 2026): (1) TEXT ALERTS: a "Text alerts" button where each person chooses Off / Daily summary /
     Every post, or both together, for texts about new posts (opt-in; needs an Australian mobile in UnitList). (2) CANCEL EVENT for
     the author's own events (the event stays up, marked Cancelled, for 3 days). (3) Moderator stats show how many
@@ -337,7 +338,7 @@ textarea.form-input { min-height: 120px; resize: vertical; }
         <p id="askText"></p>
         <div class="form-group" id="askInputGroup" style="display:none">
             <label for="askInput" id="askInputLabel"></label>
-            <input type="text" id="askInput" class="form-input" maxlength="200" autocomplete="off">
+            <textarea id="askInput" class="form-input" rows="3" maxlength="200" autocomplete="off" style="resize:vertical"></textarea>
         </div>
         <div class="status-line" id="askStatus" aria-live="polite"></div>
         <div class="modal-buttons">
@@ -649,12 +650,13 @@ function resolvedWord(cat) {
 
 function commentHtml(c) {
     let acts = '';
+    if (c.isMine) acts += '<button class="btn-glass" data-cact="edit-c" data-cid="' + esc(c.commentId) + '">Edit</button>';
     if (c.isMine) acts += '<button class="btn-glass" data-cact="delete-c" data-cid="' + esc(c.commentId) + '">Delete</button>';
     else acts += '<button class="btn-glass" data-cact="report-c" data-cid="' + esc(c.commentId) + '">Report</button>';
     if (isModerator && !c.isMine) acts += '<button class="btn-glass btn-danger" data-cact="hide-c" data-cid="' + esc(c.commentId) + '">Hide</button>';
     return '<div class="comment" data-comment="' + esc(c.commentId) + '">' +
         '<div class="comment-meta"><strong>' + esc(c.authorName) + '</strong>' + (c.authorUnit ? ', ' + esc(c.authorUnit) : '') +
-        ' &middot; ' + esc(fmtDate(c.created)) + ' ' + esc(fmtTime(c.created)) + (c.isMine ? ' <span class="mine-tag">You</span>' : '') + '</div>' +
+        ' &middot; ' + esc(fmtDate(c.created)) + ' ' + esc(fmtTime(c.created)) + (c.isMine ? ' <span class="mine-tag">You</span>' : '') + (c.edited ? ' <span style="opacity:0.8">(edited)</span>' : '') + '</div>' +
         '<div class="comment-body">' + esc(c.body) + '</div>' +
         '<div class="comment-actions">' + acts + '</div></div>';
 }
@@ -811,7 +813,8 @@ function askBox(opts) {
         $('askText').textContent = opts.text || '';
         $('askStatus').textContent = '';
         $('askStatus').className = 'status-line';
-        $('askInput').value = '';
+        $('askInput').value = opts.inputValue || '';
+        $('askInput').maxLength = opts.inputMax || 200;
         $('askInputGroup').style.display = opts.inputLabel ? '' : 'none';
         $('askInputLabel').textContent = opts.inputLabel || '';
         $('askOk').textContent = opts.okLabel || 'OK';
@@ -929,6 +932,14 @@ async function onCommentAction(act, commentId) {
     if (act === 'report-c') {
         ok = await askBox({ title: 'Report this comment', text: 'This sends a note to the committee moderators. A person looks at every report.', inputLabel: 'What is the problem? (optional)', okLabel: 'Send report',
             run: send('reportComment', v => ({ reason: v }), 'Thank you. The committee has been told.') });
+    } else if (act === 'edit-c') {
+        const max = (board.limits && board.limits.commentMax) || 500;
+        ok = await askBox({ title: 'Edit your comment', text: 'Change the words, then save.', inputLabel: 'Your comment', inputValue: c ? c.body : '', inputMax: max, okLabel: 'Save',
+            run: async v => {
+                if (!v) throw new Error('Please write something first.');
+                await writeCall('editComment', { commentId: commentId, body: v });
+                toast('Your comment has been updated.');
+            } });
     } else if (act === 'delete-c') {
         ok = await askBox({ title: 'Delete your comment', text: snippet + ' will be removed. This cannot be undone.', okLabel: 'Delete',
             run: send('withdrawComment', null, 'Your comment has been deleted.') });
