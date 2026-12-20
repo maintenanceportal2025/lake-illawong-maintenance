@@ -1,4 +1,8 @@
 <!--
+  V1.7.3 (Dec 2026, Noticeboard categories): New "Noticeboard Categories" section at the foot of the Dropdowns tab. Shows the categories the Resident Portal Noticeboard offers, in the order residents see them, with Move up / Move down, Retire / Restore and an Add box. A retired category stops being offered for new posts; posts already in it carry on. There is no rename or delete, because posts refer to the category name. Needs backend V1.5.20. Nothing else is changed.
+  (Older history follows in the header blocks below.)
+-->
+<!--
   V1.7.2 (Dec 2026, roles in A-Z order): The role tick boxes (Add / Edit Contact) and the Roles list are now shown in alphabetical order (not case-sensitive) instead of the order they sit in the Roles tab. Display only: the Roles tab, what is saved, the Developer handling from V1.7.1 and everything else are unchanged.
   (Older history follows in the header blocks below.)
 -->
@@ -19,7 +23,7 @@ DOCUMENT INFORMATION:
   File Name:        ManagementCentral.html
   System:           Lake Illawong Management Central System
   Component Type:   Staff Module (Admin Portal)
-  Frontend Version: V1.7.2
+  Frontend Version: V1.7.3
   Backend:          ManagementCentral.js
   Status:           PRODUCTION
   Created:          2025
@@ -1049,6 +1053,27 @@ TECHNICAL:
                         </div>
                     </div>
                 </div>
+
+                <!-- Noticeboard Categories (V1.7.3) -->
+                <div class="dropdown-management" style="grid-template-columns: 1fr; margin-top: 30px;">
+                    <div class="dropdown-section">
+                        <div class="dropdown-section-header">
+                            <h3>Noticeboard Categories</h3>
+                        </div>
+                        <p style="color: var(--glass-text-subtle); font-size: 0.9rem; margin-bottom: 15px;">
+                            The categories residents choose from on the Resident Portal Noticeboard, in the order they appear.
+                            A retired category is no longer offered for new posts; posts already in it stay until they expire.
+                            New categories stay up 30 days and anyone can post in them.
+                        </p>
+                        <div class="dropdown-list" id="noticeboardCategoriesList">
+                            <!-- Noticeboard categories will be loaded here -->
+                        </div>
+                        <div class="dropdown-form">
+                            <input type="text" id="newNoticeboardCategoryInput" maxlength="40" placeholder="New Noticeboard category name">
+                            <button onclick="addNoticeboardCategoryFrontend()">Add</button>
+                        </div>
+                    </div>
+                </div>
             </div>
 
             <div id="roles-tab" class="tab-content">
@@ -1256,7 +1281,7 @@ TECHNICAL:
         // getCategories / getSubCategories / getAssignedBy re-sort their sheet
         // range as they read, which is idempotent, so they are safe to retry.
         const READ_ACTIONS = ['getUnitListData', 'getCategories', 'getSubCategories',
-                              'getAssignedBy', 'getRoles', 'testConnection'];
+                              'getAssignedBy', 'getRoles', 'testConnection', 'getNoticeboardCategories'];
 
         function transportMessage(err) {
             if (err && err.reason === 'url-too-long') return 'That text is too long to send.';
@@ -1724,6 +1749,9 @@ function buildRoleCheckboxesHTML(availableRoles, selectedRoles = []) {
             throw new Error(assignedByResponse.error || 'Failed to load assigned by');
         }
 
+        // V1.7.3: Noticeboard categories load on their own, so a problem here never stops the lists above
+        await loadNoticeboardCategories();
+
         showToast('✅ All dropdown data loaded successfully', 'success');
 
     } catch (error) {
@@ -1731,6 +1759,89 @@ function buildRoleCheckboxesHTML(availableRoles, selectedRoles = []) {
         showToast('❌ Failed to load dropdown data: ' + error.message, 'error');
     }
 }
+
+        // ---------------- Noticeboard categories (V1.7.3) ----------------
+        let noticeboardCategoriesData = [];
+
+        function nbEscape(text) {
+            return String(text).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+        }
+
+        async function loadNoticeboardCategories() {
+            try {
+                const response = await makeAPICall('getNoticeboardCategories');
+                if (response.success) {
+                    noticeboardCategoriesData = response.categories || [];
+                    displayNoticeboardCategories();
+                } else {
+                    throw new Error(response.error || 'Failed to load Noticeboard categories');
+                }
+            } catch (error) {
+                console.error('Load Noticeboard categories error:', error);
+                document.getElementById('noticeboardCategoriesList').innerHTML =
+                    '<div style="text-align: center; padding: 20px; color: var(--text-muted);">Noticeboard categories could not be loaded. ' + nbEscape(error.message) + '</div>';
+                showToast('❌ Noticeboard categories: ' + error.message, 'error');
+            }
+        }
+
+        function displayNoticeboardCategories() {
+            const list = document.getElementById('noticeboardCategoriesList');
+            if (!noticeboardCategoriesData || noticeboardCategoriesData.length === 0) {
+                list.innerHTML = '<div style="text-align: center; padding: 20px; color: var(--text-muted);">No Noticeboard categories found</div>';
+                return;
+            }
+            const last = noticeboardCategoriesData.length - 1;
+            list.innerHTML = noticeboardCategoriesData.map((c, i) => `
+                <div class="dropdown-item" style="${c.active ? '' : 'opacity: 0.6;'}">
+                    <span>${nbEscape(c.name)}${c.active ? '' : ' <em style="color: var(--glass-text-subtle);">(retired)</em>'}</span>
+                    <div class="dropdown-item-actions">
+                        <button style="background: var(--glass-bg); color: var(--glass-text); border: 1px solid var(--glass-border); cursor: pointer;" ${i === 0 ? 'disabled' : ''} onclick="moveNoticeboardCategoryFrontend(${c.id}, 'up')" title="Move up" aria-label="Move ${nbEscape(c.name)} up">▲</button>
+                        <button style="background: var(--glass-bg); color: var(--glass-text); border: 1px solid var(--glass-border); cursor: pointer;" ${i === last ? 'disabled' : ''} onclick="moveNoticeboardCategoryFrontend(${c.id}, 'down')" title="Move down" aria-label="Move ${nbEscape(c.name)} down">▼</button>
+                        ${c.active
+                            ? `<button style="background: var(--warning-amber); color: white; border: none; cursor: pointer;" onclick="retireNoticeboardCategoryFrontend(${c.id})">Retire</button>`
+                            : `<button style="background: var(--success-green, #059669); color: white; border: none; cursor: pointer;" onclick="restoreNoticeboardCategoryFrontend(${c.id})">Restore</button>`}
+                    </div>
+                </div>
+            `).join('');
+        }
+
+        // Runs one Noticeboard category action and refreshes the list from the reply
+        async function runNoticeboardCategoryAction(action, params, okMessage) {
+            try {
+                const response = await makeAPICall(action, params);
+                if (response.success) {
+                    if (response.categories) { noticeboardCategoriesData = response.categories; displayNoticeboardCategories(); }
+                    if (okMessage) showToast(okMessage, 'success');
+                    return true;
+                }
+                showToast('❌ ' + (response.error || 'That did not work'), 'error');
+            } catch (error) {
+                showToast('❌ ' + error.message, 'error');
+            }
+            return false;
+        }
+
+        async function addNoticeboardCategoryFrontend() {
+            const input = document.getElementById('newNoticeboardCategoryInput');
+            const name = input.value.trim();
+            if (!name) { showToast('Please enter a category name', 'warning'); return; }
+            if (await runNoticeboardCategoryAction('addNoticeboardCategory', { name: name }, '✅ Category added')) input.value = '';
+        }
+
+        async function moveNoticeboardCategoryFrontend(id, direction) {
+            await runNoticeboardCategoryAction('moveNoticeboardCategory', { id: id, direction: direction }, null);
+        }
+
+        async function retireNoticeboardCategoryFrontend(id) {
+            const c = noticeboardCategoriesData.find(x => x.id == id);
+            const name = c ? c.name : 'this category';
+            if (!confirm('Retire "' + name + '"?\n\nResidents will no longer be able to post in it. Posts already in it stay until they expire. You can restore it at any time.')) return;
+            await runNoticeboardCategoryAction('retireNoticeboardCategory', { id: id }, '✅ Category retired');
+        }
+
+        async function restoreNoticeboardCategoryFrontend(id) {
+            await runNoticeboardCategoryAction('restoreNoticeboardCategory', { id: id }, '✅ Category restored');
+        }
 
         async function addCategory() {
             const categoryName = document.getElementById('newCategoryInput').value.trim();
