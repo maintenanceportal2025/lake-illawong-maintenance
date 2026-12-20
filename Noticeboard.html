@@ -12,8 +12,8 @@ DOCUMENT INFORMATION:
   File Name:        Noticeboard.html
   System:           Lake Illawong Management Central System
   Component Type:   Resident Module
-  Frontend Version: V1.4.0
-  Backend:          Noticeboard V1.4.0 (separate Apps Script web app; deploy it first)
+  Frontend Version: V1.5.0
+  Backend:          Noticeboard V1.5.0 (separate Apps Script web app; deploy it first)
   Status:           TEST (trial planned for 3 months from mid-January 2027)
   Created:          Dec 2026
   Design System:    Lake Illawong Unified Design System v2.4
@@ -40,6 +40,11 @@ TECHNICAL:
   Hosting:      Netlify / GitHub Pages (needs ApiClient.js and VerificationModal.js beside it)
 
 VERSION HISTORY:
+  V1.5.0 (Dec 2026): the board tells you when something new arrives. About once a minute while the page is open and in view
+    (and straight away when you come back to it) the page asks the backend if anything has changed. If so, a banner says what
+    is new and a tap shows it; the board never reloads by itself, so nobody loses their place or a half-written comment.
+    A comment or other change whose request arrives empty is now sent once more automatically (safe: the server did nothing).
+    Needs backend V1.5.0.
   V1.4.0 (Dec 2026): categories come from the backend list (maintained in Management Central). A retired category is not
     offered in New post but still shows as a filter while it has live posts. Needs backend V1.4.0.
   V1.3.1 (Dec 2026): EDIT YOUR OWN COMMENT (Edit button on your comments; shows (edited)). Needs backend V1.3.1.
@@ -171,6 +176,8 @@ body {
 .status-live { background: rgba(16,185,129,0.3); }
 
 .empty, .loading { text-align: center; padding: 30px 10px; color: rgba(255,255,255,0.85); line-height: 1.5; }
+.new-banner { display: none; width: 100%; min-height: 44px; margin: 0 0 14px; padding: 10px 16px; border-radius: var(--radius); border: 1px solid rgba(255,255,255,0.5); background: rgba(16,185,129,0.85); color: white; font-weight: 700; font-size: 1rem; cursor: pointer; text-align: center; }
+.new-banner.show { display: block; }
 .error-box { background: rgba(239,68,68,0.15); border-left: 3px solid rgba(239,68,68,0.7); padding: 12px 16px; border-radius: var(--radius); margin-bottom: 14px; font-size: 0.95rem; line-height: 1.45; }
 .note-box { background: rgba(14,165,233,0.15); border-left: 3px solid rgba(14,165,233,0.6); padding: 12px 16px; border-radius: var(--radius); margin-bottom: 14px; font-size: 0.9rem; line-height: 1.45; }
 
@@ -290,6 +297,7 @@ textarea.form-input { min-height: 120px; resize: vertical; }
 
     <div id="moderationArea" style="display:none"></div>
 
+    <button type="button" class="new-banner" id="newBanner" role="status" aria-live="polite" onclick="loadBoard()"></button>
     <div class="filters" id="filters" role="group" aria-label="Show posts in"></div>
     <div id="board"><div class="loading">Loading the noticeboard...</div></div>
 </div>
@@ -505,7 +513,7 @@ async function readCall(action, extra) {
 
 // One write. Never repeated automatically. Resolves with the reply; throws with
 // .unsure = true when we cannot tell whether the server received it.
-async function writeCall(action, fields) {
+async function writeCall(action, fields, isResend) {
     if (!backendReady()) throw new Error('The noticeboard is not switched on yet.');
     const body = new URLSearchParams();
     body.append('action', action);
@@ -536,6 +544,7 @@ async function writeCall(action, fields) {
         err.unsure = true;
         throw err;
     }
+    if (res.success === false && res.retryable && !isResend) return writeCall(action, fields, true);   // empty request: nothing was done, so send it once more
     if (res.success === false) throw new Error(res.error || 'That did not work.');
     return res;
 }
@@ -564,15 +573,49 @@ function buildFilters() {
     }));
 }
 
+// ---------- change check (V1.5.0) ----------
+const CHANGE_CHECK_MS = 60000;
+let boardVersion = '', boardSince = '', lastCheckAt = 0, checkTimer = null, checking = false;
+function plural(n, one, many) { return n + ' ' + (n === 1 ? one : many); }
+function showBanner(info) {
+    const b = $('newBanner');
+    if (!info) { b.className = 'new-banner'; b.textContent = ''; return; }
+    const parts = [];
+    if (info.newPosts) parts.push(plural(info.newPosts, 'new post', 'new posts'));
+    if (info.newComments) parts.push(plural(info.newComments, 'new comment', 'new comments'));
+    b.textContent = (parts.length ? 'New on the board: ' + parts.join(' and ') : 'The board has been updated') + '. Tap to show.';
+    b.className = 'new-banner show';
+}
+async function checkForChanges() {
+    if (checking || !boardVersion || !backendReady() || document.visibilityState !== 'visible') return;
+    checking = true; lastCheckAt = Date.now();
+    try {
+        const res = await readCall('getChanges', { version: boardVersion, since: boardSince });
+        if (res.changed) showBanner(res);
+    } catch (e) { /* a missed check is harmless; the next one tries again */ }
+    finally { checking = false; }
+}
+function startChangeChecks() {
+    if (checkTimer) return;
+    checkTimer = setInterval(checkForChanges, CHANGE_CHECK_MS);
+    document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible' && Date.now() - lastCheckAt > 15000) checkForChanges();
+    });
+}
+
 async function loadBoard() {
     $('btnRefresh').disabled = true;
     try {
         const res = await readCall('getBoard');
+        boardVersion = String(res.version === undefined ? '' : res.version);
+        boardSince = res.serverNow || '';
+        showBanner(null);
         board = { categories: res.categories || DEFAULT_CATEGORIES, posts: res.posts || [], serverDate: res.serverDate || '', limits: res.limits };
         if (!seenInit) { seenInit = true; seenBaseline = readSeen(); }
         if (res.serverNow) writeSeen(res.serverNow);
         buildFilters();
         renderBoard();
+        startChangeChecks();
     } catch (e) {
         $('board').innerHTML = '<div class="error-box">' + esc(e.message || 'Could not load the noticeboard.') + ' Tap Refresh to try again.</div>';
     } finally {
