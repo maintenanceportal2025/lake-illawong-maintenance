@@ -12,7 +12,7 @@ DOCUMENT INFORMATION:
   File Name:        Noticeboard.html
   System:           Lake Illawong Management Central System
   Component Type:   Resident Module
-  Frontend Version: V1.5.0
+  Frontend Version: V1.5.1
   Backend:          Noticeboard V1.5.0 (separate Apps Script web app; deploy it first)
   Status:           TEST (trial planned for 3 months from mid-January 2027)
   Created:          Dec 2026
@@ -40,6 +40,8 @@ TECHNICAL:
   Hosting:      Netlify / GitHub Pages (needs ApiClient.js and VerificationModal.js beside it)
 
 VERSION HISTORY:
+  V1.5.1 (Dec 2026): tapping the new-activity banner now takes you to what is new: it scrolls to the first new post (or the first new
+    comment) and flashes it briefly. Page only; backend V1.5.0 is unchanged.
   V1.5.0 (Dec 2026): the board tells you when something new arrives. About once a minute while the page is open and in view
     (and straight away when you come back to it) the page asks the backend if anything has changed. If so, a banner says what
     is new and a tap shows it; the board never reloads by itself, so nobody loses their place or a half-written comment.
@@ -178,6 +180,9 @@ body {
 .empty, .loading { text-align: center; padding: 30px 10px; color: rgba(255,255,255,0.85); line-height: 1.5; }
 .new-banner { display: none; width: 100%; min-height: 44px; margin: 0 0 14px; padding: 10px 16px; border-radius: var(--radius); border: 1px solid rgba(255,255,255,0.5); background: rgba(16,185,129,0.85); color: white; font-weight: 700; font-size: 1rem; cursor: pointer; text-align: center; }
 .new-banner.show { display: block; }
+.flash-new { animation: flashNew 2.4s ease-out; }
+@keyframes flashNew { 0%, 40% { box-shadow: 0 0 0 3px rgba(16,185,129,0.95), 0 0 24px rgba(16,185,129,0.6); } 100% { box-shadow: none; } }
+@media (prefers-reduced-motion: reduce) { .flash-new { animation: none; outline: 3px solid rgba(16,185,129,0.95); } }
 .error-box { background: rgba(239,68,68,0.15); border-left: 3px solid rgba(239,68,68,0.7); padding: 12px 16px; border-radius: var(--radius); margin-bottom: 14px; font-size: 0.95rem; line-height: 1.45; }
 .note-box { background: rgba(14,165,233,0.15); border-left: 3px solid rgba(14,165,233,0.6); padding: 12px 16px; border-radius: var(--radius); margin-bottom: 14px; font-size: 0.9rem; line-height: 1.45; }
 
@@ -297,7 +302,7 @@ textarea.form-input { min-height: 120px; resize: vertical; }
 
     <div id="moderationArea" style="display:none"></div>
 
-    <button type="button" class="new-banner" id="newBanner" role="status" aria-live="polite" onclick="loadBoard()"></button>
+    <button type="button" class="new-banner" id="newBanner" role="status" aria-live="polite" onclick="loadBoard(true)"></button>
     <div class="filters" id="filters" role="group" aria-label="Show posts in"></div>
     <div id="board"><div class="loading">Loading the noticeboard...</div></div>
 </div>
@@ -603,7 +608,32 @@ function startChangeChecks() {
     });
 }
 
-async function loadBoard() {
+// After a banner tap: find the first post or comment that is new since the last load and bring it into view
+function goToWhatIsNew(prev) {
+    let target = null, threadToOpen = null;
+    for (const p of board.posts) {
+        const isNew = !p.isMine && !(p.postId in prev);
+        const oldCount = prev[p.postId];
+        const newComment = oldCount !== undefined ? (p.comments || []).filter((c, i) => i >= oldCount && !c.isMine)[0] : null;
+        if (isNew) { target = '[data-post="' + p.postId + '"]'; break; }
+        if (newComment) { target = '[data-comment="' + newComment.commentId + '"]'; threadToOpen = p.postId; break; }
+    }
+    if (!target) return;
+    if (threadToOpen) { openThreads[threadToOpen] = true; renderBoard(); }   // comments are closed by default: open the thread that has the new one
+    let el = document.querySelector('#board ' + target);
+    if (!el && filter !== 'All') {     // hidden by the category filter: show everything so it can be seen
+        filter = 'All'; buildFilters(); renderBoard();
+        el = document.querySelector('#board ' + target);
+    }
+    if (!el) return;
+    el.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' });
+    el.classList.add('flash-new');
+    setTimeout(() => el.classList.remove('flash-new'), 2600);
+}
+
+async function loadBoard(fromBanner) {
+    const prev = {};
+    if (fromBanner === true) (board.posts || []).forEach(p => { prev[p.postId] = (p.comments || []).length; });
     $('btnRefresh').disabled = true;
     try {
         const res = await readCall('getBoard');
@@ -616,6 +646,7 @@ async function loadBoard() {
         buildFilters();
         renderBoard();
         startChangeChecks();
+        if (fromBanner === true) goToWhatIsNew(prev);
     } catch (e) {
         $('board').innerHTML = '<div class="error-box">' + esc(e.message || 'Could not load the noticeboard.') + ' Tap Refresh to try again.</div>';
     } finally {
