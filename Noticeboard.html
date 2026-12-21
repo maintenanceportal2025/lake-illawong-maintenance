@@ -12,7 +12,7 @@ DOCUMENT INFORMATION:
   File Name:        Noticeboard.html
   System:           Lake Illawong Management Central System
   Component Type:   Resident Module
-  Frontend Version: V1.6.1
+  Frontend Version: V1.7.0
   Backend:          Noticeboard V1.5.0 (separate Apps Script web app; deploy it first)
   Status:           TEST (trial planned for 3 months from mid-January 2027)
   Created:          Dec 2026
@@ -40,6 +40,10 @@ TECHNICAL:
   Hosting:      Netlify / GitHub Pages (needs ApiClient.js and VerificationModal.js beside it)
 
 VERSION HISTORY:
+  V1.7.0 (Dec 2026): LOADING COVER, same treatment as Facilities Booking: while the board is loading for the first time (and when Refresh
+    or the new-activity banner is tapped) the whole screen is covered by the loading overlay, so nothing can be scrolled or tapped
+    until the posts have arrived. Slow connections show 'Connection slow, retrying... (n/4)'. The plain spinner is replaced by a
+    small animated sailboat on the lake (shared design with Facilities Booking V2.12.0). Page only; backend V1.5.0 is unchanged.
   V1.6.1 (Dec 2026): the new-activity banner now floats at the top of the screen, so it can be seen and tapped from anywhere on the
     board (and stays below the New post box and photo viewer). Page only; backend V1.5.0 is unchanged.
   V1.6.0 (Dec 2026): photos can be dragged onto the Photos box in New post, or pasted (Ctrl+V / Cmd+V) while New post is open, as well
@@ -184,6 +188,24 @@ body {
 .status-live { background: rgba(16,185,129,0.3); }
 
 .empty, .loading { text-align: center; padding: 30px 10px; color: rgba(255,255,255,0.85); line-height: 1.5; }
+/* ===== LOADING COVER (V1.7.0, as Facilities Booking) ===== */
+.loading-overlay { display: none; position: fixed; inset: 0; background: rgba(255,255,255,0.95); z-index: 3000; align-items: center; justify-content: center; flex-direction: column; touch-action: none; overscroll-behavior: contain; }
+.loading-overlay.active { display: flex; }
+.loading-text { font-size: 1rem; font-weight: 500; color: #1e293b; text-align: center; padding: 0 20px; }
+body.is-loading { overflow: hidden; }
+    /* ===== LAKE LOADER (a little sailboat on the lake; replaces the plain spinner) ===== */
+    .lake-loader { width: 168px; height: 116px; margin-bottom: 14px; overflow: visible; }
+    .lake-loader .ll-sun { transform-box: fill-box; transform-origin: center; animation: llSun 3s ease-in-out infinite; }
+    .lake-loader .ll-boat { transform-box: fill-box; transform-origin: 50% 90%; animation: llBoat 3.2s ease-in-out infinite; }
+    .lake-loader .ll-wave-back { animation: llWave 5.5s linear infinite; }
+    .lake-loader .ll-wave-front { animation: llWave 3.4s linear infinite reverse; }
+    @keyframes llSun { 0%, 100% { transform: scale(1); opacity: 0.95; } 50% { transform: scale(1.12); opacity: 1; } }
+    @keyframes llBoat { 0%, 100% { transform: translateY(1px) rotate(-4deg); } 50% { transform: translateY(-3px) rotate(4deg); } }
+    @keyframes llWave { from { transform: translateX(0); } to { transform: translateX(-80px); } }
+    @media (prefers-reduced-motion: reduce) {
+        .lake-loader .ll-sun, .lake-loader .ll-boat, .lake-loader .ll-wave-back, .lake-loader .ll-wave-front { animation: none; }
+    }
+
 .new-banner { display: none; position: fixed; top: max(12px, env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); width: min(92vw, 560px); z-index: 900; min-height: 44px; padding: 10px 16px; border-radius: var(--radius); border: 2px solid rgba(255,255,255,0.85); background: rgba(5,150,105,0.97); color: white; font-weight: 700; font-size: 1rem; cursor: pointer; text-align: center; box-shadow: 0 6px 24px rgba(0,0,0,0.35); }
 .new-banner.show { display: block; animation: bannerIn 0.3s ease-out; }
 @keyframes bannerIn { from { opacity: 0; transform: translate(-50%, -12px); } to { opacity: 1; transform: translate(-50%, 0); } }
@@ -293,7 +315,7 @@ textarea.form-input { min-height: 120px; resize: vertical; }
 
     <div class="top-actions">
         <button class="btn-glass btn-primary" id="btnNew" onclick="openNewPost()">&#10133; New post</button>
-        <button class="btn-glass" id="btnRefresh" onclick="loadBoard()">&#8635; Refresh</button>
+        <button class="btn-glass" id="btnRefresh" onclick="loadBoard(false, true)">&#8635; Refresh</button>
         <button class="btn-glass" id="btnAlerts" onclick="openAlerts()">&#128276; Text alerts</button>
         <button class="btn-glass" id="btnMod" onclick="toggleModeration()" style="display:none">&#128737;&#65039; Moderator</button>
     </div>
@@ -311,7 +333,7 @@ textarea.form-input { min-height: 120px; resize: vertical; }
 
     <div id="moderationArea" style="display:none"></div>
 
-    <button type="button" class="new-banner" id="newBanner" role="status" aria-live="polite" onclick="loadBoard(true)"></button>
+    <button type="button" class="new-banner" id="newBanner" role="status" aria-live="polite" onclick="loadBoard(true, true)"></button>
     <div class="filters" id="filters" role="group" aria-label="Show posts in"></div>
     <div id="board"><div class="loading">Loading the noticeboard...</div></div>
 </div>
@@ -391,6 +413,24 @@ textarea.form-input { min-height: 120px; resize: vertical; }
     <img id="lightboxImg" alt="Photo from the post">
 </div>
 <div class="toast" id="toast" role="status"></div>
+
+<div id="loading" class="loading-overlay" role="status" aria-live="polite">
+    <svg class="lake-loader" viewBox="0 0 160 110" aria-hidden="true" focusable="false">
+        <defs><clipPath id="llClip"><rect x="0" y="0" width="160" height="110"/></clipPath></defs>
+        <circle class="ll-sun" cx="125" cy="28" r="11" fill="#f6bf26"/>
+        <g clip-path="url(#llClip)">
+            <path class="ll-wave-back" d="M0 72 Q20 62 40 72 T80 72 T120 72 T160 72 T200 72 T240 72 T280 72 T320 72 V110 H0 Z" fill="#93c5fd" opacity="0.75"/>
+            <g class="ll-boat">
+                <path d="M78 22 V62 H50 Z" fill="#667eea"/>
+                <path d="M82 30 V62 H104 Z" fill="#1e40af"/>
+                <rect x="79" y="18" width="2" height="46" fill="#475569"/>
+                <path d="M46 64 H112 L102 76 H56 Z" fill="#1e3a8a"/>
+            </g>
+            <path class="ll-wave-front" d="M0 82 Q20 72 40 82 T80 82 T120 82 T160 82 T200 82 T240 82 T280 82 T320 82 V110 H0 Z" fill="#667eea" opacity="0.85"/>
+        </g>
+    </svg>
+    <div class="loading-text" id="loadingText">Loading...</div>
+</div>
 
 <script src="ApiClient.js"></script>
 <script src="VerificationModal.js"></script>
@@ -520,7 +560,9 @@ function backendReady() { return /^https:\/\/script\.google\.com\//.test(BACKEND
 async function readCall(action, extra) {
     if (!backendReady()) throw new Error('The noticeboard is not switched on yet.');
     const params = Object.assign({ authorId: me.id, authorName: me.name }, extra || {});
-    const res = await ApiClient.call(BACKEND_URL, action, params, { write: false, timeout: 30000 });
+    const res = await ApiClient.call(BACKEND_URL, action, params, { write: false, timeout: 30000, onRetry: function (info) {
+        if ($('loading').classList.contains('active')) $('loadingText').textContent = 'Connection slow, retrying... (' + (info.attempt + 1) + '/' + info.maxAttempts + ')';
+    } });
     if (!res || res.success === false) throw new Error((res && res.error) || 'The noticeboard did not answer properly.');
     return res;
 }
@@ -640,7 +682,17 @@ function goToWhatIsNew(prev) {
     setTimeout(() => el.classList.remove('flash-new'), 6200);
 }
 
-async function loadBoard(fromBanner) {
+function showLoading(show, message) {
+    if (show) $('loadingText').textContent = message || 'Loading...';
+    $('loading').classList.toggle('active', !!show);
+    document.body.classList.toggle('is-loading', !!show);
+    $('loading').setAttribute('aria-busy', show ? 'true' : 'false');
+}
+let firstLoadDone = false;
+
+async function loadBoard(fromBanner, withCover) {
+    const cover = withCover === true || !firstLoadDone;    // the first load always covers the page; so do Refresh and the banner
+    if (cover) showLoading(true, 'Loading the noticeboard...');
     const prev = {};
     if (fromBanner === true) (board.posts || []).forEach(p => { prev[p.postId] = (p.comments || []).length; });
     $('btnRefresh').disabled = true;
@@ -655,10 +707,13 @@ async function loadBoard(fromBanner) {
         buildFilters();
         renderBoard();
         startChangeChecks();
+        firstLoadDone = true;
+        showLoading(false);
         if (fromBanner === true) goToWhatIsNew(prev);
     } catch (e) {
         $('board').innerHTML = '<div class="error-box">' + esc(e.message || 'Could not load the noticeboard.') + ' Tap Refresh to try again.</div>';
     } finally {
+        showLoading(false);
         $('btnRefresh').disabled = false;
     }
     if (moderationOpen) loadModeration();
