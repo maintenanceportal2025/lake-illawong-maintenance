@@ -12,8 +12,8 @@ DOCUMENT INFORMATION:
   File Name:        Noticeboard.html
   System:           Lake Illawong Management Central System
   Component Type:   Resident Module
-  Frontend Version: V1.8.0
-  Backend:          Noticeboard V1.8.0 (separate Apps Script web app; deploy it first)
+  Frontend Version: V1.8.1
+  Backend:          Noticeboard V1.8.1 (separate Apps Script web app; deploy it first)
   Status:           TEST (trial planned for 3 months from mid-January 2027)
   Created:          Dec 2026
   Design System:    Lake Illawong Unified Design System v2.4
@@ -40,6 +40,8 @@ TECHNICAL:
   Hosting:      Netlify / GitHub Pages (needs ApiClient.js and VerificationModal.js beside it)
 
 VERSION HISTORY:
+  V1.8.1 (Dec 2026): a post edited by someone (including you on another device) now shows in the change banner ('1 edited post') and tapping
+    the banner scrolls to it and flashes it. Needs backend V1.8.1.
   V1.8.0 (Dec 2026): opens straight to a post when the address ends in ?post=<id>, which is how a tap on the Resident Portal's
     'Latest Community Activity' panel arrives. It scrolls to that post and flashes it; if the post has since come down it says so.
     Needs backend V1.8.0 for the portal panel (the page itself works with V1.5.0).
@@ -643,6 +645,7 @@ function showBanner(info) {
     const parts = [];
     if (info.newPosts) parts.push(plural(info.newPosts, 'new post', 'new posts'));
     if (info.newComments) parts.push(plural(info.newComments, 'new comment', 'new comments'));
+    if (info.editedPosts) parts.push(plural(info.editedPosts, 'edited post', 'edited posts'));
     b.textContent = (parts.length ? 'New on the board: ' + parts.join(' and ') : 'The board has been updated') + '. Tap to show.';
     b.className = 'new-banner show';
 }
@@ -668,9 +671,12 @@ function goToWhatIsNew(prev) {
     let target = null, threadToOpen = null;
     for (const p of board.posts) {
         const isNew = !p.isMine && !(p.postId in prev);
-        const oldCount = prev[p.postId];
+        const old = prev[p.postId];
+        const oldCount = old ? old.n : undefined;
+        const wasEdited = !!old && !!p.editedAt && p.editedAt !== old.e;
         const newComment = oldCount !== undefined ? (p.comments || []).filter((c, i) => i >= oldCount && !c.isMine)[0] : null;
         if (isNew) { target = '[data-post="' + p.postId + '"]'; break; }
+        if (wasEdited) { target = '[data-post="' + p.postId + '"]'; break; }
         if (newComment) { target = '[data-comment="' + newComment.commentId + '"]'; threadToOpen = p.postId; break; }
     }
     if (!target) return;
@@ -717,7 +723,7 @@ async function loadBoard(fromBanner, withCover) {
     const cover = withCover === true || !firstLoadDone;    // the first load always covers the page; so do Refresh and the banner
     if (cover) showLoading(true, 'Loading the noticeboard...');
     const prev = {};
-    if (fromBanner === true) (board.posts || []).forEach(p => { prev[p.postId] = (p.comments || []).length; });
+    if (fromBanner === true) (board.posts || []).forEach(p => { prev[p.postId] = { n: (p.comments || []).length, e: p.editedAt || '' }; });
     $('btnRefresh').disabled = true;
     try {
         const res = await readCall('getBoard');
