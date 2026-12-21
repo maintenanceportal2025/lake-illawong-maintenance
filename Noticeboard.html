@@ -12,8 +12,8 @@ DOCUMENT INFORMATION:
   File Name:        Noticeboard.html
   System:           Lake Illawong Management Central System
   Component Type:   Resident Module
-  Frontend Version: V1.7.0
-  Backend:          Noticeboard V1.5.0 (separate Apps Script web app; deploy it first)
+  Frontend Version: V1.8.0
+  Backend:          Noticeboard V1.8.0 (separate Apps Script web app; deploy it first)
   Status:           TEST (trial planned for 3 months from mid-January 2027)
   Created:          Dec 2026
   Design System:    Lake Illawong Unified Design System v2.4
@@ -40,6 +40,10 @@ TECHNICAL:
   Hosting:      Netlify / GitHub Pages (needs ApiClient.js and VerificationModal.js beside it)
 
 VERSION HISTORY:
+  V1.8.0 (Dec 2026): opens straight to a post when the address ends in ?post=<id>, which is how a tap on the Resident Portal's
+    'Latest Community Activity' panel arrives. It scrolls to that post and flashes it; if the post has since come down it says so.
+    Needs backend V1.8.0 for the portal panel (the page itself works with V1.5.0).
+  V1.7.1 (Dec 2026): sub-header now reads 'Connecting neighbours, sharing ideas and helping each other.' Wording only.
   V1.7.0 (Dec 2026): LOADING COVER, same treatment as Facilities Booking: while the board is loading for the first time (and when Refresh
     or the new-activity banner is tapped) the whole screen is covered by the loading overlay, so nothing can be scrolled or tapped
     until the posts have arrived. Slow connections show 'Connection slow, retrying... (n/4)'. The plain spinner is replaced by a
@@ -305,7 +309,7 @@ textarea.form-input { min-height: 120px; resize: vertical; }
             <div class="logo-container"><img src="logo.png" alt="Lake Illawong Logo" class="logo-image"></div>
             <div class="header-text">
                 <h1 class="header-title">Community Noticeboard</h1>
-                <p class="header-subtitle">Notices from your neighbours</p>
+                <p class="header-subtitle">Connecting neighbours, sharing ideas and helping each other.</p>
             </div>
         </div>
         <div class="header-divider"></div>
@@ -689,6 +693,25 @@ function showLoading(show, message) {
     $('loading').setAttribute('aria-busy', show ? 'true' : 'false');
 }
 let firstLoadDone = false;
+let deepLinkDone = false;
+
+// Opens at a post named in the address (?post=<id>), once, after the first load
+function goToLinkedPost() {
+    if (deepLinkDone) return;
+    deepLinkDone = true;
+    let id = '';
+    try { id = new URLSearchParams(window.location.search).get('post') || ''; } catch (e) {}
+    if (!id) return;
+    try { window.history.replaceState(null, '', window.location.pathname); } catch (e) {}   // so a refresh does not jump again
+    let el = null;
+    const find = () => Array.prototype.filter.call(document.querySelectorAll('#board [data-post]'), n => n.getAttribute('data-post') === id)[0] || null;
+    el = find();
+    if (!el && filter !== 'All') { filter = 'All'; buildFilters(); renderBoard(); el = find(); }
+    if (!el) { toast('That post is no longer on the noticeboard.'); return; }
+    el.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' });
+    el.classList.add('flash-new');
+    setTimeout(() => el.classList.remove('flash-new'), 6200);
+}
 
 async function loadBoard(fromBanner, withCover) {
     const cover = withCover === true || !firstLoadDone;    // the first load always covers the page; so do Refresh and the banner
@@ -707,8 +730,10 @@ async function loadBoard(fromBanner, withCover) {
         buildFilters();
         renderBoard();
         startChangeChecks();
+        const wasFirst = !firstLoadDone;
         firstLoadDone = true;
         showLoading(false);
+        if (wasFirst) goToLinkedPost();
         if (fromBanner === true) goToWhatIsNew(prev);
     } catch (e) {
         $('board').innerHTML = '<div class="error-box">' + esc(e.message || 'Could not load the noticeboard.') + ' Tap Refresh to try again.</div>';
