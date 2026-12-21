@@ -12,7 +12,7 @@ DOCUMENT INFORMATION:
   File Name:        Noticeboard.html
   System:           Lake Illawong Management Central System
   Component Type:   Resident Module
-  Frontend Version: V1.8.2
+  Frontend Version: V1.9.0
   Backend:          Noticeboard V1.8.1 (separate Apps Script web app; deploy it first)
   Status:           TEST (trial planned for 3 months from mid-January 2027)
   Created:          Dec 2026
@@ -40,6 +40,9 @@ TECHNICAL:
   Hosting:      Netlify / GitHub Pages (needs ApiClient.js and VerificationModal.js beside it)
 
 VERSION HISTORY:
+  V1.9.0 (Dec 2026): SEARCH AND 'MY POSTS'. A search box above the category buttons finds posts by any word in the title, text, poster's name or
+    unit, category or comments. A 'My posts' button shows only your own posts. Both work together with the category buttons. Page only:
+    the whole board is already on the page, so no backend change. The banner, deep links and 'go to what is new' clear them if they would hide the target.
   V1.8.2 (Dec 2026): the green highlight on a new or edited post now stays for about 15 seconds (12 solid, then fading), was 6. Page only.
 
   V1.8.1 (Dec 2026): a post edited by someone (including you on another device) now shows in the change banner ('1 edited post') and tapping
@@ -171,6 +174,11 @@ body {
 .rules-panel summary { cursor: pointer; font-weight: 600; min-height: 44px; display: flex; align-items: center; }
 .rules-panel ul { margin: 10px 0 4px 20px; line-height: 1.55; font-size: 0.95rem; color: rgba(255,255,255,0.92); }
 
+.search-row { display: flex; gap: 8px; margin-bottom: 12px; }
+#searchBox { flex: 1; min-width: 0; min-height: 44px; font-size: 16px; font-family: inherit; color: white; background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.25); border-radius: var(--radius); padding: 8px 12px; }
+#searchBox::placeholder { color: rgba(255,255,255,0.6); }
+#searchBox:focus { outline: 2px solid rgba(255,255,255,0.7); outline-offset: 1px; }
+#btnMine { min-height: 44px; white-space: nowrap; }
 .filters { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 18px; }
 .filter-btn {
     background: rgba(255,255,255,0.2); border: 2px solid rgba(255,255,255,0.3); color: white;
@@ -342,6 +350,10 @@ textarea.form-input { min-height: 120px; resize: vertical; }
     <div id="moderationArea" style="display:none"></div>
 
     <button type="button" class="new-banner" id="newBanner" role="status" aria-live="polite" onclick="loadBoard(true, true)"></button>
+    <div class="search-row">
+        <input type="search" id="searchBox" placeholder="Search the noticeboard" aria-label="Search the noticeboard" autocomplete="off" enterkeyhint="search">
+        <button type="button" class="filter-btn" id="btnMine" aria-pressed="false">My posts</button>
+    </div>
     <div class="filters" id="filters" role="group" aria-label="Show posts in"></div>
     <div id="board"><div class="loading">Loading the noticeboard...</div></div>
 </div>
@@ -471,6 +483,7 @@ let me = null;                 // { name, unit, email, phone, id }
 let isModerator = false;
 let board = { categories: DEFAULT_CATEGORIES, posts: [], serverDate: '' };
 let filter = 'All';
+let searchText = '', onlyMine = false;
 let moderationOpen = false;
 let started = false;
 let sending = false;           // a write is in flight
@@ -506,6 +519,7 @@ function startPage(userData) {
     isModerator = VerificationModal.checkAccess([MODERATOR_ROLE]).ok;
     if (isModerator) $('btnMod').style.display = '';
     buildFilters();
+    wireSearch();
     loadBoard();
 }
 
@@ -684,8 +698,8 @@ function goToWhatIsNew(prev) {
     if (!target) return;
     if (threadToOpen) { openThreads[threadToOpen] = true; renderBoard(); }   // comments are closed by default: open the thread that has the new one
     let el = document.querySelector('#board ' + target);
-    if (!el && filter !== 'All') {     // hidden by the category filter: show everything so it can be seen
-        filter = 'All'; buildFilters(); renderBoard();
+    if (!el && (filter !== 'All' || searchText || onlyMine)) {     // hidden by a filter or search: show everything so it can be seen
+        clearNarrowing(); buildFilters(); renderBoard();
         el = document.querySelector('#board ' + target);
     }
     if (!el) return;
@@ -714,7 +728,7 @@ function goToLinkedPost() {
     let el = null;
     const find = () => Array.prototype.filter.call(document.querySelectorAll('#board [data-post]'), n => n.getAttribute('data-post') === id)[0] || null;
     el = find();
-    if (!el && filter !== 'All') { filter = 'All'; buildFilters(); renderBoard(); el = find(); }
+    if (!el && (filter !== 'All' || searchText || onlyMine)) { clearNarrowing(); buildFilters(); renderBoard(); el = find(); }
     if (!el) { toast('That post is no longer on the noticeboard.'); return; }
     el.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' });
     el.classList.add('flash-new');
@@ -954,12 +968,40 @@ function wirePosts(container) {
     });
 }
 
+// ---------- search and My posts (V1.9.0) ----------
+function postShown(p) {
+    if (filter !== 'All' && p.category !== filter) return false;
+    if (onlyMine && !p.isMine) return false;
+    const words = searchText.toLowerCase().split(/\s+/).filter(Boolean);
+    if (!words.length) return true;
+    const hay = [p.title, p.body, p.authorName, p.authorUnit, p.category,
+        (p.comments || []).map(c => (c.body || '') + ' ' + (c.authorName || '')).join(' ')].join(' ').toLowerCase();
+    return words.every(w => hay.indexOf(w) !== -1);
+}
+// Shows everything again, so a post we are about to scroll to cannot be hidden
+function clearNarrowing() {
+    filter = 'All'; searchText = ''; onlyMine = false;
+    $('searchBox').value = ''; $('btnMine').classList.remove('active'); $('btnMine').setAttribute('aria-pressed', 'false');
+}
+function wireSearch() {
+    let t = null;
+    $('searchBox').addEventListener('input', () => {
+        clearTimeout(t);
+        t = setTimeout(() => { searchText = $('searchBox').value; renderBoard(); }, 200);
+    });
+    $('btnMine').addEventListener('click', () => {
+        onlyMine = !onlyMine;
+        $('btnMine').classList.toggle('active', onlyMine); $('btnMine').setAttribute('aria-pressed', String(onlyMine));
+        renderBoard();
+    });
+}
+
 function renderBoard() {
-    const list = board.posts.filter(p => filter === 'All' || p.category === filter);
+    const list = board.posts.filter(postShown);
     const el = $('board');
     if (!list.length) {
         el.innerHTML = '<div class="glass-panel empty">' + (board.posts.length
-            ? 'No posts in this category right now.'
+            ? (searchText.trim() || onlyMine ? 'No posts match. Clear the search or choose All to see everything.' : 'No posts in this category right now.')
             : 'Nothing on the noticeboard yet. Be the first to post something for the village.') + '</div>';
         return;
     }
@@ -1443,7 +1485,7 @@ async function submitPost() {
         sending = false;
         $('newModal').classList.remove('active');
         toast('Your post is on the noticeboard.');
-        filter = 'All';
+        clearNarrowing();
         await loadBoard();
     } catch (e) {
         sending = false;
