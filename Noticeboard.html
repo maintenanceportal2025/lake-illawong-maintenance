@@ -12,8 +12,8 @@ DOCUMENT INFORMATION:
   File Name:        Noticeboard.html
   System:           Lake Illawong Management Central System
   Component Type:   Resident Module
-  Frontend Version: V1.10.3
-  Backend:          Noticeboard V1.10.0 (separate Apps Script web app; deploy it first)
+  Frontend Version: V1.11.0
+  Backend:          Noticeboard V1.11.0 (separate Apps Script web app; deploy it first)
   Status:           TEST (trial planned for 3 months from mid-January 2027)
   Created:          Dec 2026
   Design System:    Lake Illawong Unified Design System v2.4
@@ -40,6 +40,11 @@ TECHNICAL:
   Hosting:      Netlify / GitHub Pages (needs ApiClient.js and VerificationModal.js beside it)
 
 VERSION HISTORY:
+  V1.11.0 (Dec 2026): (1) FIRST-VISIT PROMPT. A resident who has a mobile on the village list and has text alerts Off is shown a card at the top once
+    ('Want a text when neighbours post?') with Set up text alerts / Not now. Choosing either ends it for good; if ignored it is shown on at most
+    3 visits. Remembered per person in the browser. (2) FRIENDLY FAILURE. If the noticeboard cannot be reached, residents see a plain message and a
+    Try again button instead of a technical error; the technical detail goes to the browser console. Page only (backend V1.11.0 is for the health
+    check and backups).
   V1.10.3 (Dec 2026): wording only. The message after pressing Follow now says new comments arrive in the 5pm summary text (comments no longer text straight away).
     Needs backend V1.10.0 for that to be true.
   V1.10.2 (Dec 2026): TEST: 'Back to Portal' (and cancelling the sign-in) now goes to ResidentPortalTest.html. When the portal goes live, change PORTAL_PAGE
@@ -359,6 +364,14 @@ textarea.form-input { min-height: 120px; resize: vertical; }
     <div id="moderationArea" style="display:none"></div>
 
     <button type="button" class="new-banner" id="newBanner" role="status" aria-live="polite" onclick="loadBoard(true, true)"></button>
+    <div class="glass-panel" id="alertPrompt" style="display:none;">
+        <div style="font-weight:700;margin-bottom:4px;">&#128276; Want a text when neighbours post?</div>
+        <div style="margin-bottom:12px;">Get a short text once a day, or whenever something is posted. It is off until you choose, and you can change it any time.</div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button class="btn-glass btn-primary" id="alertPromptYes">Set up text alerts</button>
+            <button class="btn-glass" id="alertPromptNo">Not now</button>
+        </div>
+    </div>
     <div class="search-row">
         <input type="search" id="searchBox" placeholder="Search the noticeboard" aria-label="Search the noticeboard" autocomplete="off" enterkeyhint="search">
         <button type="button" class="filter-btn" id="btnMine" aria-pressed="false">My posts</button>
@@ -529,6 +542,7 @@ function startPage(userData) {
     if (isModerator) $('btnMod').style.display = '';
     buildFilters();
     wireSearch();
+    wireAlertPrompt();
     loadBoard();
 }
 
@@ -744,6 +758,25 @@ function goToLinkedPost() {
     setTimeout(() => el.classList.remove('flash-new'), 15200);
 }
 
+// ---------- first-visit prompt (V1.11.0) ----------
+function askKey() { return 'lakeIllawongNbAlertAsk:' + String(me && me.name || '').toLowerCase(); }
+function readAsk() { try { return localStorage.getItem(askKey()) || ''; } catch (e) { return ''; } }
+function writeAsk(v) { try { localStorage.setItem(askKey(), v); } catch (e) {} }
+async function maybeAskAboutAlerts() {
+    const seen = readAsk();
+    if (seen === 'done' || (parseInt(seen, 10) || 0) >= 3) return;
+    try {
+        const res = await readCall('getAlertPrefs');
+        if (!res.hasMobile || (res.mode && res.mode !== 'Off')) { writeAsk('done'); return; }
+    } catch (e) { return; }   // not worth bothering anyone about
+    writeAsk(String((parseInt(seen, 10) || 0) + 1));
+    $('alertPrompt').style.display = '';
+}
+function wireAlertPrompt() {
+    $('alertPromptYes').addEventListener('click', () => { writeAsk('done'); $('alertPrompt').style.display = 'none'; openAlerts(); });
+    $('alertPromptNo').addEventListener('click', () => { writeAsk('done'); $('alertPrompt').style.display = 'none'; });
+}
+
 async function loadBoard(fromBanner, withCover) {
     const cover = withCover === true || !firstLoadDone;    // the first load always covers the page; so do Refresh and the banner
     if (cover) showLoading(true, 'Loading the noticeboard...');
@@ -764,10 +797,14 @@ async function loadBoard(fromBanner, withCover) {
         const wasFirst = !firstLoadDone;
         firstLoadDone = true;
         showLoading(false);
-        if (wasFirst) goToLinkedPost();
+        if (wasFirst) { goToLinkedPost(); maybeAskAboutAlerts(); }
         if (fromBanner === true) goToWhatIsNew(prev);
     } catch (e) {
-        $('board').innerHTML = '<div class="error-box">' + esc(e.message || 'Could not load the noticeboard.') + ' Tap Refresh to try again.</div>';
+        try { console.error('Noticeboard load failed:', e && e.message); } catch (x) {}
+        const notOn = /not switched on/i.test(String(e && e.message));
+        $('board').innerHTML = '<div class="error-box"><strong>' + (notOn ? 'The noticeboard is not available yet.' : 'The noticeboard is not answering right now.') + '</strong><br>' +
+            (notOn ? 'Please check back soon.' : 'Nothing has been lost. This is usually brief, so please try again in a minute or two.') +
+            '<div style="margin-top:12px;"><button class="btn-glass" onclick="loadBoard(false, true)">Try again</button></div></div>';
     } finally {
         showLoading(false);
         $('btnRefresh').disabled = false;
