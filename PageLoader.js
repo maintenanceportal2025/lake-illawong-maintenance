@@ -1,10 +1,14 @@
 /**
- * PageLoader V1.0.0 - Full-screen loading cover with a themed lake picture and a visible checklist.
+ * PageLoader V1.0.2 - Full-screen loading cover with a themed lake picture and a visible checklist.
  * LAST UPDATED: December 2026
  *
  * Deployed as PageLoader.js (no version in the filename), shared by any page that loads data.
  *
  * VERSION HISTORY:
+ * - V1.0.2 (Dec 2026): When loading ends, shows "Loading finished" briefly, then fades into the
+ *   page instead of switching suddenly. No page changes needed.
+ * - V1.0.1 (Dec 2026): Background now matches the Noticeboard loader (95% white), so the page
+ *   outline shows faintly behind. No other change.
  * - V1.0.0 (Dec 2026): Initial release. Themes: 'boat' (the Noticeboard / Facilities Booking
  *   sailboat, unchanged) and 'jetty' (maintenance).
  *
@@ -21,9 +25,11 @@
     'use strict';
 
     var START_LIMIT_MS = 20000;   // nothing started by now: offer a way out
+    var HOLD_MS = 900;            // how long "Loading finished" stays up
+    var FADE_MS = 600;            // fade into the page
 
     var CSS =
-        '.pl-cover{position:fixed;inset:0;z-index:3000;background:#fff;display:flex;flex-direction:column;align-items:center;overflow-y:auto;padding:20px;touch-action:pan-y;overscroll-behavior:contain;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;}' +
+        '.pl-cover{position:fixed;inset:0;z-index:3000;background:rgba(255,255,255,0.95);display:flex;flex-direction:column;align-items:center;transition:opacity ' + FADE_MS + 'ms ease;overflow-y:auto;padding:20px;touch-action:pan-y;overscroll-behavior:contain;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;}' +
         '.pl-box{margin:auto;display:flex;flex-direction:column;align-items:center;text-align:center;}' +
         'html.pl-lock,html.pl-lock body{overflow:hidden;}' +
         '.pl-art{width:168px;height:116px;margin-bottom:14px;overflow:visible;}' +
@@ -35,6 +41,8 @@
         '.pl-steps li.ok{color:#1e293b;}.pl-steps li.ok:before{content:"\\2713";color:#166534;}' +
         '.pl-steps li.bad{color:#dc2626;}.pl-steps li.bad:before{content:"\\2715";}' +
         '.pl-note{min-height:1.5em;margin:8px 0;font-size:0.9rem;color:#64748b;}' +
+        '.pl-note.pl-finished{font-size:1rem;font-weight:600;color:#166534;}' +
+        '.pl-cover.pl-out{opacity:0;}' +
         '.pl-buttons{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;}' +
         '.pl-btn{min-height:44px;padding:10px 18px;border-radius:2px;border:1px solid #cbd5e1;background:#fff;color:#1e293b;font:600 0.9rem inherit;font-family:inherit;cursor:pointer;}' +
         '.pl-btn.primary{background:#1e40af;border-color:#1e40af;color:#fff;}' +
@@ -48,7 +56,7 @@
         '@keyframes plHammer{from{transform:rotate(-48deg)}to{transform:rotate(22deg)}}' +
         '@keyframes plWave{from{transform:translateX(0)}to{transform:translateX(-80px)}}' +
         '@keyframes plPulse{to{opacity:.3}}' +
-        '@media (prefers-reduced-motion:reduce){.pl-cover *,.pl-cover li:before{animation:none!important;}}';
+        '@media (prefers-reduced-motion:reduce){.pl-cover{transition:none;}.pl-cover *,.pl-cover li:before{animation:none!important;}}';
 
     var BACK_WAVE = '<path class="pl-wave-back" d="M0 72 Q20 62 40 72 T80 72 T120 72 T160 72 T200 72 T240 72 T280 72 T320 72 V110 H0 Z" fill="#93c5fd" opacity="0.75"/>';
     var FRONT_WAVE = '<path class="pl-wave-front" d="M0 82 Q20 72 40 82 T80 82 T120 82 T160 82 T200 82 T240 82 T280 82 T320 82 V110 H0 Z" fill="#667eea" opacity="0.85"/>';
@@ -151,7 +159,7 @@
     }
 
     global.PageLoader = {
-        VERSION: '1.0.0',
+        VERSION: '1.0.2',
         start: start,
         active: function (id) {
             var s = step(id);
@@ -181,11 +189,20 @@
             if (opts.backUrl) list.push(backButton());
             buttons(list);
         },
-        // Leave the last tick visible for a moment, then clear
+        // Say it has finished, then fade into the page
         finish: function () {
             clearTimeout(startTimer);
             var mine = cover;
-            setTimeout(function () { if (cover === mine) remove(); }, 400);
+            if (!mine) return;
+            var n = part('.pl-note');
+            n.textContent = 'Loading finished';
+            n.className = 'pl-note pl-finished';
+            buttons([]);
+            setTimeout(function () {
+                if (cover !== mine) return;
+                mine.classList.add('pl-out');
+                setTimeout(function () { if (cover === mine) remove(); }, FADE_MS);
+            }, HOLD_MS);
         },
         remove: remove
     };
