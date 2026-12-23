@@ -1,10 +1,12 @@
 /**
- * PageLoader V1.0.6 - Full-screen loading cover with a themed lake picture and a visible checklist.
+ * PageLoader V1.0.7 - Full-screen loading cover with a themed lake picture and a visible checklist.
  * LAST UPDATED: December 2026
  *
  * Deployed as PageLoader.js (no version in the filename), shared by any page that loads data.
  *
  * VERSION HISTORY:
+ * - V1.0.7 (Dec 2026): Fixed the page jumping left as loading ended: space for the scrollbar is
+ *   now held from the start. No page changes needed.
  * - V1.0.6 (Dec 2026): Leaving transition is now a slow cross fade (2.5 seconds), replacing the
  *   blur dissolve. No page changes needed.
  * - V1.0.5 (Dec 2026): Leaving transition is now a blur dissolve (the picture and words melt away
@@ -38,6 +40,7 @@
     var CSS =
         '.pl-cover{position:fixed;inset:0;z-index:3000;background:rgba(255,255,255,0.95);display:flex;flex-direction:column;align-items:center;overflow-y:auto;padding:20px;touch-action:pan-y;overscroll-behavior:contain;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;}' +
         '.pl-box{margin:auto;display:flex;flex-direction:column;align-items:center;text-align:center;}' +
+        'html{scrollbar-gutter:stable;}' +                 // stops the jump when the scrollbar returns
         'html.pl-lock,html.pl-lock body{overflow:hidden;}' +
         '.pl-art{width:168px;height:116px;margin-bottom:14px;overflow:visible;}' +
         '.pl-title{font-size:1.2rem;font-weight:600;color:#1e3a8a;margin:0 0 10px;}' +
@@ -166,7 +169,7 @@
     }
 
     global.PageLoader = {
-        VERSION: '1.0.6',
+        VERSION: '1.0.7',
         start: start,
         active: function (id) {
             var s = step(id);
