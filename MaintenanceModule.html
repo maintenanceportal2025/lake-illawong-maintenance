@@ -1,4 +1,7 @@
 <!--
+  V1.9.0 (Dec 2026): LOADING SCREEN. While the page first loads, a full white screen with the jetty picture and a checklist (active reports, then drop-down lists) covers everything, so nothing half-loaded can be seen or scrolled. It clears when both are loaded. A slow connection shows "Still trying (n of 4)" with Back to Portal; if active reports fail: Try again / Back to Portal; if only the drop-down lists fail: Try again / Continue without lists / Back to Portal. Refresh and Save do not bring the screen back. Needs the new shared file PageLoader.js (without it the page works as V1.8.0). No backend change.
+-->
+<!--
   V1.8.0 (Dec 2026): PRODUCTION CUT-OVER of the TEST linking build (V1.7.8-TEST) over production V1.5.6. Same page as V1.7.8-TEST with: the red TEST banner and "TEST -" page title removed; the production backend URL; the TEST-URL guard removed; Back / sign-in always go to the Operations Portal (the V1.5.6 change, which the test page did not have). Brings: closing question and automatic repair report, related-problems and repair references, "Possible same problem" flag with Reopen and cancel / Cancel as the same problem / "This is a new problem", Raise recurrence on completed problems. Needs MaintenancePortal V1.9.0 (deploy the backend first).
 -->
 <!--
@@ -38,11 +41,11 @@ DOCUMENT INFORMATION:
   File Name:        MaintenanceModule.html
   System:           Lake Illawong Management Central System
   Component Type:   Core Staff Management Interface
-  Frontend Version: V1.8.0
+  Frontend Version: V1.9.0
   Backend:          MaintenancePortal V1.9.0
   Status:           PRODUCTION
   Created:          September 2025
-  Last Modified:    Nov 2026
+  Last Modified:    Dec 2026
 
 VERSION HISTORY:
   V1.4.1 (Nov 2026): Maintenance Module is a RESTRICTED module (it changes
@@ -1479,7 +1482,24 @@ Padding: 10px;
     <script src="VerificationModal.js"></script>
     <script src="ApiClient.js"></script>
 </head>
-<body style="display:none">
+<body>
+    <!-- V1.9.0: loading screen, first thing on the page so it shows straight away -->
+    <script src="PageLoader.js"></script>
+    <script>
+        if (window.PageLoader) {
+            PageLoader.start({
+                title: 'Maintenance Module',
+                theme: 'jetty',                      // 'boat' = the sailboat
+                backUrl: 'OperationsPortal.html',
+                steps: [
+                    { id: 'reports', loading: 'Loading active reports\u2026', done: 'Active reports loaded' },
+                    { id: 'lists',   loading: 'Loading drop-down lists\u2026', done: 'Drop-down lists loaded' }
+                ]
+            });
+        } else {
+            document.body.style.display = 'none';    // no loader file: stay hidden until signed in, as before
+        }
+    </script>
 
 
 
@@ -1960,6 +1980,7 @@ Padding: 10px;
 
             function showDenied(name) {
                 accessDenied = true;
+                if (window.PageLoader) PageLoader.remove();
                 document.body.style.display = '';
                 document.body.innerHTML =
                     '<div style="display:flex;align-items:center;justify-content:center;min-height:100vh;' +
@@ -2153,7 +2174,9 @@ let sortNewestFirst = false; // Default: Oldest first (current behavior)
         // V1.3.0: problems FIRST (that is what the person is waiting for),
         // dropdown lists second and non-fatal. Calls stay sequential.
         updateLoadingPhase('Loading problems data...', 30, 'Retrieving maintenance requests');
+        if (window.PageLoader) PageLoader.active('reports');
         await loadActiveProblems();
+        if (window.PageLoader) PageLoader.done('reports');
 
         updateLoadingPhase('Complete!', 100, 'System ready for use');
         updateDataStatus(`${activeProblems.length} active problems loaded successfully`, 'success');
@@ -2166,17 +2189,35 @@ let sortNewestFirst = false; // Default: Oldest first (current behavior)
         }
 
         // Dropdown lists load next (progress shown in the pill); failure is reported in the pill
-        await loadDropdownOptions({
-            okText: `${activeProblems.length} active problems loaded successfully`,
-            failText: `${activeProblems.length} active problems loaded - Category lists could not be loaded`
-        });
+        await loadStartupLists();
 
     } catch (error) {
         console.error('❌ Error initializing system:', error);
         updateDataStatus(`Initialization failed: ${error.message}`, 'error');
         showEmptyState('Failed to load system data. Please refresh the page.');
+        if (window.PageLoader) PageLoader.fail('reports', 'Active reports did not load', { retry: initializeSystem });
     }
 }
+
+        // V1.9.0: the second loading step, on its own so "Try again" can repeat just this
+        async function loadStartupLists() {
+            if (window.PageLoader) PageLoader.active('lists');
+            const lists = await loadDropdownOptions({
+                okText: `${activeProblems.length} active problems loaded successfully`,
+                failText: `${activeProblems.length} active problems loaded - Category lists could not be loaded`
+            });
+            if (!window.PageLoader) return;
+            if (lists) {
+                PageLoader.done('lists');
+                PageLoader.finish();
+            } else {
+                PageLoader.fail('lists', 'Drop-down lists did not load', {
+                    retry: loadStartupLists,
+                    skipLabel: 'Continue without lists',
+                    skip: PageLoader.remove
+                });
+            }
+        }
 
         function updateLoadingPhase(phase, progress, detail) {
             const phaseElement = document.getElementById('loadingPhase');
@@ -4511,6 +4552,7 @@ function showRetryNotification(attempt, maxAttempts) {
         status.textContent = `Connection slow, retrying... (${attempt}/${maxAttempts})`;
         status.className = 'data-indicator loading';
     }
+    if (window.PageLoader) PageLoader.note(`Still trying (${attempt} of ${maxAttempts})`);   // does nothing once the cover has gone
 }
 
         function formatDate(dateString) {
