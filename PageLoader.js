@@ -1,10 +1,12 @@
 /**
- * PageLoader V1.0.4 - Full-screen loading cover with a themed lake picture and a visible checklist.
+ * PageLoader V1.0.5 - Full-screen loading cover with a themed lake picture and a visible checklist.
  * LAST UPDATED: December 2026
  *
  * Deployed as PageLoader.js (no version in the filename), shared by any page that loads data.
  *
  * VERSION HISTORY:
+ * - V1.0.5 (Dec 2026): Leaving transition is now a blur dissolve (the picture and words melt away
+ *   and the page comes into focus), replacing the wave lift. No page changes needed.
  * - V1.0.4 (Dec 2026): Leaving transition is now the screen lifting like a blind with a wave along
  *   its bottom edge, replacing the fade. No page changes needed.
  * - V1.0.3 (Dec 2026): Slower, smoother fade into the page (1.2 seconds, was 0.6). No other change.
@@ -29,7 +31,7 @@
 
     var START_LIMIT_MS = 20000;   // nothing started by now: offer a way out
     var HOLD_MS = 900;            // how long "Loading finished" stays up
-    var LIFT_MS = 1300;           // screen lifts to show the page
+    var DISSOLVE_MS = 1800;       // blur dissolve into the page
 
     var CSS =
         '.pl-cover{position:fixed;inset:0;z-index:3000;background:rgba(255,255,255,0.95);display:flex;flex-direction:column;align-items:center;overflow-y:auto;padding:20px;touch-action:pan-y;overscroll-behavior:contain;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;}' +
@@ -45,8 +47,10 @@
         '.pl-steps li.bad{color:#dc2626;}.pl-steps li.bad:before{content:"\\2715";}' +
         '.pl-note{min-height:1.5em;margin:8px 0;font-size:0.9rem;color:#64748b;}' +
         '.pl-note.pl-finished{font-size:1rem;font-weight:600;color:#166534;}' +
-        '.pl-cover.pl-lift{overflow:visible;background:#fff;transform:translateY(calc(-100% - 60px));transition:transform ' + LIFT_MS + 'ms cubic-bezier(.6,0,.3,1);}' +
-        '.pl-edge{position:absolute;left:0;top:100%;width:100%;height:40px;}' +
+        '.pl-cover.pl-dissolve{animation:plFocus ' + DISSOLVE_MS + 'ms ease-in-out forwards;}' +
+        '.pl-cover.pl-dissolve .pl-box{animation:plMelt ' + DISSOLVE_MS + 'ms ease-in forwards;}' +
+        '@keyframes plFocus{0%{background:rgba(255,255,255,.95);-webkit-backdrop-filter:blur(16px);backdrop-filter:blur(16px)}55%{background:rgba(255,255,255,.2);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px)}100%{background:rgba(255,255,255,0);-webkit-backdrop-filter:blur(0);backdrop-filter:blur(0)}}' +
+        '@keyframes plMelt{0%{opacity:1;filter:blur(0)}55%,100%{opacity:0;filter:blur(14px)}}' +
         '.pl-buttons{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;}' +
         '.pl-btn{min-height:44px;padding:10px 18px;border-radius:2px;border:1px solid #cbd5e1;background:#fff;color:#1e293b;font:600 0.9rem inherit;font-family:inherit;cursor:pointer;}' +
         '.pl-btn.primary{background:#1e40af;border-color:#1e40af;color:#fff;}' +
@@ -60,7 +64,7 @@
         '@keyframes plHammer{from{transform:rotate(-48deg)}to{transform:rotate(22deg)}}' +
         '@keyframes plWave{from{transform:translateX(0)}to{transform:translateX(-80px)}}' +
         '@keyframes plPulse{to{opacity:.3}}' +
-        '@media (prefers-reduced-motion:reduce){.pl-cover.pl-lift{transition:none;}.pl-cover *,.pl-cover li:before{animation:none!important;}}';
+        '@media (prefers-reduced-motion:reduce){.pl-cover.pl-dissolve{animation:none!important;}.pl-cover *,.pl-cover li:before{animation:none!important;}}';
 
     var BACK_WAVE = '<path class="pl-wave-back" d="M0 72 Q20 62 40 72 T80 72 T120 72 T160 72 T200 72 T240 72 T280 72 T320 72 V110 H0 Z" fill="#93c5fd" opacity="0.75"/>';
     var FRONT_WAVE = '<path class="pl-wave-front" d="M0 82 Q20 72 40 82 T80 82 T120 82 T160 82 T200 82 T240 82 T280 82 T320 82 V110 H0 Z" fill="#667eea" opacity="0.85"/>';
@@ -163,7 +167,7 @@
     }
 
     global.PageLoader = {
-        VERSION: '1.0.4',
+        VERSION: '1.0.5',
         start: start,
         active: function (id) {
             var s = step(id);
@@ -193,7 +197,7 @@
             if (opts.backUrl) list.push(backButton());
             buttons(list);
         },
-        // Say it has finished, then lift the screen off the page
+        // Say it has finished, then blur-dissolve into the page
         finish: function () {
             clearTimeout(startTimer);
             var mine = cover;
@@ -204,9 +208,8 @@
             buttons([]);
             setTimeout(function () {
                 if (cover !== mine) return;
-                mine.insertAdjacentHTML('beforeend', '<svg class="pl-edge" viewBox="0 0 320 40" preserveAspectRatio="none" aria-hidden="true"><path d="M0 0H320V14Q280 40 240 14T160 14T80 14T0 14Z" fill="#667eea"/></svg>');
-                mine.classList.add('pl-lift');
-                setTimeout(function () { if (cover === mine) remove(); }, LIFT_MS);
+                mine.classList.add('pl-dissolve');
+                setTimeout(function () { if (cover === mine) remove(); }, DISSOLVE_MS);
             }, HOLD_MS);
         },
         remove: remove
