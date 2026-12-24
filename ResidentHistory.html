@@ -1,4 +1,8 @@
 <!--
+  VERSION: V1.5.0 (Dec 2026): LOADING SCREEN, same as the other modules, when View My History is pressed (opening the page loads no data, so it has none). It uses the shared PageLoader.js: sailboat, 'Loading current problems' and 'Loading legacy problems' (both are fetched for the statistics), 'Loading finished', slow cross fade. It stays until the statistics, results and queue positions are all in place. If a load fails: Try again / Back to Portal, plus Change unit (or Show results when only the statistics are affected). Needs PageLoader.js V1.0.7 (without it the page works as V1.4.0). Search, results, wording and layout unchanged; no backend change.
+  (Older history follows.)
+-->
+<!--
   VERSION: V1.4.0 (Nov 2026, gated): My Problem History now needs a verification code (the shared sign-in).
   (1) The page loads VerificationModal.js and follows the Access Standard: ALLOWED_ROLES is an empty list, which means any signed-in person (the Developer tag always passes). Nobody sees the search screen, and no data is requested, until the sign-in has passed. A person who has already verified on any other page (the shared session, 30 days sliding, 90-day cap) goes straight in with no new code.
   (2) Reason: a problem request can contain personal information, and this page links to entries in the Problem Queue. Decided by Tony 26 Nov 2026 (see claude/Security_Decision_Record_Nov2026.md).
@@ -15,8 +19,8 @@ LAKE ILLAWONG MANAGEMENT CENTRAL SYSTEM - MY PROBLEM HISTORY
 =====================================================================
 PURPOSE: Resident self-service view of their own problem history
 PORTAL: Resident Portal
-VERSION: V1.4.0
-LAST UPDATED: November 2026
+VERSION: V1.5.0
+LAST UPDATED: December 2026
 DESIGN SYSTEM: Lake Illawong Unified v2.0
 - Glass-morphism throughout (converted from V1.4 white card design)
 - Input section, stats, results, request cards all glass panels
@@ -814,6 +818,7 @@ CHANGE LOG
 
     <script src="VerificationModal.js"></script>
     <script src="ApiClient.js"></script>
+    <script src="PageLoader.js"></script>
     <script>
         const WEB_APP_URL = 'https://script.google.com/macros/s/AKfycbzEWNgrtuamJxLUEo_dWCm9-WxoD-zDejn6LKwV3Vt8yCHv0CArlBVtzj1ad_JM0A6N/exec';
 
@@ -875,6 +880,41 @@ CHANGE LOG
             document.getElementById(dataset + 'Btn').classList.add('active');
         }
 
+        // V1.5.0: shared loading screen for a search
+        const COVER_STEPS = {
+            getFaultLogData:  { id: 'current', loading: 'Loading current problems\u2026', done: 'Current problems loaded', failed: 'Current problems did not load' },
+            getLegacyLogData: { id: 'legacy',  loading: 'Loading legacy problems\u2026',  done: 'Legacy problems loaded',  failed: 'Legacy problems did not load' }
+        };
+        let failedStep = null;
+
+        function startCover() {
+            failedStep = null;
+            if (!window.PageLoader) return;
+            document.getElementById('unitNumber').blur();   // closes the phone keyboard; Enter cannot start a second search
+            PageLoader.start({
+                title: 'My Problem History',
+                theme: 'boat',
+                backUrl: 'ResidentPortal.html',
+                steps: [COVER_STEPS.getFaultLogData, COVER_STEPS.getLegacyLogData]
+            });
+        }
+
+        function coverTrack(action, request) {
+            const step = COVER_STEPS[action];
+            if (!window.PageLoader || !step) return;
+            PageLoader.active(step.id);
+            request.then(function (response) {
+                if (response && response.success) PageLoader.done(step.id);
+                else failedStep = step;
+            }, function () { failedStep = step; });
+        }
+
+        function coverFail(skipLabel) {
+            if (!window.PageLoader) return;
+            const step = failedStep || COVER_STEPS.getFaultLogData;
+            PageLoader.fail(step.id, step.failed, { retry: loadMyHistory, skipLabel: skipLabel, skip: PageLoader.remove });
+        }
+
         async function loadMyHistory() {
             if (!accessOk) return;   // V1.4.0: nothing is requested before the sign-in has passed
             const unitInput = document.getElementById('unitNumber').value.trim();
@@ -887,6 +927,7 @@ CHANGE LOG
             currentUnit = normalizedUnit;
             datasetCache = {};   // V1.2.0: fresh data for every search
             showLoading();
+            startCover();
             try {
                 let allProblemsData = [];
                 if (selectedDataset === 'current') {
@@ -919,13 +960,16 @@ CHANGE LOG
                     const storedUnit = problem.unitNumber.toString().toUpperCase().replace(/^UNIT\s*/i, '').trim();
                     return storedUnit === normalizedUnit;
                 });
-                updateUnitStats(normalizedUnit);
+                const statsReady = updateUnitStats(normalizedUnit);
                 const clonedProblems = unitProblems.map(problem => ({...problem}));
-                displayResults(clonedProblems, normalizedUnit);
+                await Promise.all([statsReady, displayResults(clonedProblems, normalizedUnit)]);
+                if (failedStep) coverFail('Show results');
+                else if (window.PageLoader) PageLoader.finish();
             } catch (error) {
                 console.error('Error loading maintenance history:', error);
                 hideLoading();
                 showError('Unable to load your maintenance history. Please try again or contact the office.');
+                coverFail('Change unit');
             }
         }
 
@@ -942,10 +986,12 @@ CHANGE LOG
                 ? Promise.reject(new Error('ApiClient.js is not loaded'))
                 : ApiClient.call(WEB_APP_URL, action, {}, { write: false, timeout: 30000, onRetry: onRetry });
             datasetCache[action] = p;
+            coverTrack(action, p);
             return p;
         }
 
         function historyRetryHint(info) {
+            if (window.PageLoader) PageLoader.note('Still trying (' + (info.attempt + 1) + ' of ' + info.maxAttempts + ')');
             const el = document.querySelector('#loadingSection > div:nth-child(2)');
             if (el) el.textContent = 'Connection slow, retrying... (' + (info.attempt + 1) + '/' + info.maxAttempts + ')';
         }
