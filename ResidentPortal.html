@@ -1,4 +1,8 @@
 <!--
+  V3.9.0 (Dec 2026): LOADING SCREEN. The wait after tapping Resident Directory or Update My Details now shows the shared sailboat screen with the name of the page being opened (before, both said 'Loading directory...'). The screen is cleared if you come back with the browser's Back button. Needs PageLoader.js V1.0.7 (without it the old spinner shows, with the right name). Cards, routing and sign-in unchanged.
+  (Older history follows.)
+-->
+<!--
   V3.8.1 (Nov 2026): Log Out added; old information section and footer removed.
   (1) New Log Out button at the foot of the page (same as the Operations Portal): clears the shared session so the next gated module asks for a code again. Useful on a shared or borrowed device. It shows whether or not the person is signed in.
   (2) Removed the "Why Use the Residents Portal?" section and the footer ("2025 ... Residents Portal v1.0"), which were out of date; the footer's opening tag was also missing. Their unused CSS is removed.
@@ -627,6 +631,7 @@ MODULES (11 active):
         @media (max-width: 480px) { .logo-image { width: 70px; height: 70px; } }
     </style>
     <script src="VerificationModal.js"></script>
+    <script src="PageLoader.js"></script>
 </head>
 <body>
     <div class="container">
@@ -1138,7 +1143,7 @@ MODULES (11 active):
             onSuccess: function(userData) {
                 console.log('✅ Resident verified:', userData.name);
                 if (pendingModule) {
-                    document.body.style.opacity = '0';
+                    showLoadingOverlay(pendingModule);
                     window.location.href = pendingModule;
                 }
             }
@@ -1155,7 +1160,7 @@ MODULES (11 active):
 
         function openGatedModule(url) {
             if (sessionStorage.getItem('lakeIllawongVerified') === 'true') {
-                showLoadingOverlay();
+                showLoadingOverlay(url);
                 window.location.href = url;
             } else {
                 pendingModule = url;
@@ -1163,17 +1168,42 @@ MODULES (11 active):
             }
         }
 
-        function showLoadingOverlay() {
-            const overlay = document.createElement('div');
-            overlay.style.cssText = 'position:fixed; top:0; left:0; right:0; bottom:0; background:linear-gradient(90deg,#1e40af 0%,#1e3a8a 100%); z-index:99999; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:20px;';
-            overlay.innerHTML = `
+        // V3.9.0: waiting screen while the next page is fetched
+        let openingOverlay = null;
+        let openingTimer = null;
+
+        function showLoadingOverlay(url) {
+            const name = url.indexOf('ResidentDetailsUpdate') === 0 ? 'Update My Details' : 'Resident Directory';
+            if (window.PageLoader) {
+                PageLoader.start({
+                    title: name,
+                    theme: 'boat',
+                    backUrl: 'ResidentPortal.html',
+                    steps: [{ id: 'open', loading: 'Opening\u2026', done: 'Opened' }]
+                });
+                PageLoader.active('open');
+                // A slow connection gets a way out
+                openingTimer = setTimeout(function () { PageLoader.note('Still opening, please wait'); }, 8000);
+                return;
+            }
+            openingOverlay = document.createElement('div');
+            openingOverlay.style.cssText = 'position:fixed; top:0; left:0; right:0; bottom:0; background:linear-gradient(90deg,#1e40af 0%,#1e3a8a 100%); z-index:99999; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:20px;';
+            openingOverlay.innerHTML = `
                 <div style="width:48px; height:48px; border:4px solid rgba(255,255,255,0.3); border-top-color:white; border-radius:50%; animation:spin 0.8s linear infinite;"></div>
-                <p style="color:white; font-size:1rem; font-weight:600; margin:0;">Loading directory...</p>
+                <p style="color:white; font-size:1rem; font-weight:600; margin:0;">Loading ${name}...</p>
             `;
             document.head.insertAdjacentHTML('beforeend', '<style>@keyframes spin{to{transform:rotate(360deg)}}</style>');
-            document.body.appendChild(overlay);
+            document.body.appendChild(openingOverlay);
         }
-        
+
+        // Coming back with the browser's Back button can restore this page with the screen still up
+        window.addEventListener('pageshow', function (e) {
+            if (!e.persisted) return;
+            clearTimeout(openingTimer);
+            if (window.PageLoader) PageLoader.remove();
+            if (openingOverlay) { openingOverlay.remove(); openingOverlay = null; }
+        });
+
         // Configuration
         const API_URL = 'https://script.google.com/macros/s/AKfycbwb9A9ExDlWDcT5za8Ol7CHZJhlrmvug1XLEKfCdt9sswmygo2Pnj_eSUhNy83rzI6Q/exec';
         
