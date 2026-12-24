@@ -6,13 +6,18 @@ DOCUMENT INFORMATION:
   File Name:        DocumentLibrary.html
   System:           Lake Illawong Management Central System
   Component Type:   Resident Module
-  Frontend Version: V2.7.1
+  Frontend Version: V2.8.0
   Backend:          DocumentLibrary V2.14
   Status:           PRODUCTION
   Created:          March 2026
   Last Modified:    Dec 2026
 
 VERSION HISTORY:
+  V2.8.0 (Dec 2026): Loading screen, same as the other modules. Opening the page
+    uses the shared PageLoader.js (sailboat, 'Loading documents', 'Loading
+    finished', slow cross fade). If the documents do not load: Try again / Back to
+    Portal. Needs PageLoader.js V1.0.7 (without it the page works as V2.7.1).
+    Documents shown, search, wording and layout unchanged; no backend change.
   V2.7.1 (Dec 2026): The hand-picked card and list are renamed from "Frequently
     Opened" to "Key Documents". The name promised usage counting that never
     existed: the card has always shown exactly the documents ticked Featured in
@@ -832,6 +837,20 @@ TECHNICAL:
     </style>
 </head>
 <body>
+<!-- V2.8.0: shared loading screen, first thing on the page so it shows straight away -->
+<script src="PageLoader.js"></script>
+<script>
+    function startCover() {
+        if (!window.PageLoader) return;
+        PageLoader.start({
+            title: 'Document Library',
+            theme: 'boat',
+            backUrl: new URLSearchParams(window.location.search).get('portal') || 'ResidentPortal.html',
+            steps: [{ id: 'docs', loading: 'Loading documents\u2026', done: 'Documents loaded' }]
+        });
+    }
+    startCover();
+</script>
 
 <div class="container" id="mainContent" style="display:none;">
 
@@ -1050,6 +1069,7 @@ document.addEventListener('DOMContentLoaded', function () {
     });
 
     if (!alreadyVerified) {
+        if (window.PageLoader) PageLoader.remove();   // nothing is loading while the person signs in
         VerificationModal.show();
     }
 });
@@ -1059,6 +1079,7 @@ function handleVerificationSuccess(userData) {
     document.getElementById('userName').textContent = (userData.name || '').split(' ')[0];
     document.getElementById('userUnit').textContent = userData.unit;
     document.getElementById('mainContent').style.display = 'block';
+    if (window.PageLoader && !document.querySelector('.pl-cover')) startCover();   // signed in just now
     loadDocuments();
 }
 
@@ -1067,6 +1088,7 @@ function handleVerificationSuccess(userData) {
 // ============================================================
 async function loadDocuments() {
     showLoading(true);
+    if (window.PageLoader) PageLoader.active('docs');
 
     // V2.4.0: the structure (order, icons, year rules). Best effort: the page
     // still works without it. Started now so it loads while the documents do.
@@ -1102,11 +1124,13 @@ async function loadDocuments() {
 
         showLoading(false);
         renderCategoryView();
+        if (window.PageLoader) { PageLoader.done('docs'); PageLoader.finish(); }
 
     } catch (err) {
         console.error('loadDocuments error:', err);
         document.getElementById('loadingState').innerHTML =
             '<p style="color:rgba(255,255,255,0.9);font-size:1rem;">Failed to load documents. Please refresh the page.</p>';
+        if (window.PageLoader) PageLoader.fail('docs', 'Documents did not load', { retry: loadDocuments });
     }
 }
 
@@ -1642,6 +1666,7 @@ async function callAPI(action, params, opts) {
             write: false,
             retries: opts && typeof opts.retries === 'number' ? opts.retries : undefined,
             onRetry: function (info) {
+                if (window.PageLoader) PageLoader.note('Still trying (' + (info.attempt + 1) + ' of ' + info.maxAttempts + ')');
                 const el = document.getElementById('loadingText');
                 if (el) el.textContent = 'Connection slow, retrying... (' + (info.attempt + 1) + '/' + info.maxAttempts + ')';
             }
