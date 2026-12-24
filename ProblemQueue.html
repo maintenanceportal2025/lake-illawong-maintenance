@@ -1,4 +1,8 @@
 <!--
+  V1.9.0 (Dec 2026): LOADING SCREEN, same as the other modules. Loading the queue uses the shared PageLoader.js (sailboat, 'Loading problem queue', 'Loading finished', slow cross fade). If it does not load: Try again / Back to Portal. Needs PageLoader.js V1.0.7 (without it the page works as V1.8.0). Queue ordering, filters, search, wording and layout unchanged; no backend change.
+  (Older history follows.)
+-->
+<!--
   V1.8.0 (Nov 2026, gated): The Problem Queue now needs a verification code (the shared sign-in).
   (1) The page follows the Access Standard: it loads VerificationModal.js, declares ALLOWED_ROLES as an empty list (any signed-in person; the Developer tag always passes), and only shows the queue and requests data once the sign-in has passed. A person who has already verified on any other page (shared session, 30 days sliding, 90-day cap) goes straight in with no new code.
   (2) Decided by Tony 26 Nov 2026 (see claude/Security_Decision_Record_Nov2026.md). Before this version the queue was public by design.
@@ -15,8 +19,11 @@ PROBLEM QUEUE - PRIORITY-BASED PROBLEM QUEUE DISPLAY
 =====================================================================
 PURPOSE: Transparent queue display showing priority and date-ordered problems
 PORTAL: Resident Portal, Operations Portal, Field Operations Portal, Admin Portal (sign-in required from V1.8.0)
-VERSION: V1.8.0
-LAST UPDATED: November 2026
+VERSION: V1.9.0
+LAST UPDATED: December 2026
+
+CHANGELOG V1.9.0:
+ - Shared loading screen (see the note at the top of the file).
 
 CHANGELOG V1.6.1:
  - FIXED: the Maintenance Module button never showed. The V1.6.0 check looked
@@ -926,6 +933,31 @@ CHANGELOG V1.1:
     </style>
 </head>
 <body>
+    <!-- V1.9.0: shared loading screen, first thing on the page so it shows straight away -->
+    <script src="PageLoader.js"></script>
+    <script>
+        function portalUrl() {
+            const destinations = {
+                'fieldops':  'FieldOperationsPortal.html',
+                'admin':     'AdminPortal.html',
+                'zonerep':   'ZoneRepPortal.html',
+                'sysadmin':  'SysAdminPortal.html',
+                'operations': 'OperationsPortal.html',
+                'residents': 'ResidentPortal.html'
+            };
+            return destinations[new URLSearchParams(window.location.search).get('portal')] || 'ResidentPortal.html';
+        }
+        function startCover() {
+            if (!window.PageLoader) return;
+            PageLoader.start({
+                title: 'Problem Queue',
+                theme: 'boat',
+                backUrl: portalUrl(),
+                steps: [{ id: 'queue', loading: 'Loading problem queue\u2026', done: 'Problem queue loaded' }]
+            });
+        }
+        startCover();
+    </script>
     <!-- V1.8.0: shown only if the signed-in person is not allowed in (see handleVerified) -->
     <div class="container hidden" id="deniedView">
         <div class="content-card" style="text-align: center; max-width: 500px; margin: 60px auto 20px;">
@@ -1082,17 +1114,7 @@ CHANGELOG V1.1:
         // GLOBAL STATE
         // =====================================================================
 function goBackToPortal() {
-            const params = new URLSearchParams(window.location.search);
-            const portal = params.get('portal');
-            const destinations = {
-                'fieldops':  'FieldOperationsPortal.html',
-                'admin':     'AdminPortal.html',
-                'zonerep':   'ZoneRepPortal.html',
-                'sysadmin':  'SysAdminPortal.html',
-                'operations': 'OperationsPortal.html',
-                'residents': 'ResidentPortal.html'
-            };
-            window.location.href = destinations[portal] || 'ResidentPortal.html';
+            window.location.href = portalUrl();
         }
 
         // V1.6.0: the Maintenance Module button is for
@@ -1142,13 +1164,17 @@ function goBackToPortal() {
                 smsOnly: false,
                 onSuccess: handleVerified
             });
-            if (!alreadyVerified) VerificationModal.show();
+            if (!alreadyVerified) {
+                if (window.PageLoader) PageLoader.remove();   // nothing is loading while the person signs in
+                VerificationModal.show();
+            }
         });
 
         function handleVerified(userData) {
             const r = VerificationModal.checkAccess(ALLOWED_ROLES);
             if (!r.ok) {
                 accessOk = false;
+                if (window.PageLoader) PageLoader.remove();
                 document.getElementById('pageContent').classList.add('hidden');
                 document.getElementById('deniedView').classList.remove('hidden');
                 return;
@@ -1158,6 +1184,7 @@ function goBackToPortal() {
             document.getElementById('pageContent').classList.remove('hidden');
             if (!queueStarted) {
                 queueStarted = true;
+                if (window.PageLoader && !document.querySelector('.pl-cover')) startCover();   // signed in just now
                 loadQueue();
                 updateInfoBox(); // NEW V1.1: Set initial info box
             }
@@ -1166,14 +1193,17 @@ function goBackToPortal() {
         async function loadQueue() {
             if (!accessOk) return;   // V1.8.0: nothing is requested before the sign-in has passed
             showLoading();
+            if (window.PageLoader) PageLoader.active('queue');
 
             try {
                 const problems = await fetchAllProblems();
                 allProblems = problems;
                 processQueue();
+                if (window.PageLoader) { PageLoader.done('queue'); PageLoader.finish(); }
             } catch (error) {
                 console.error('Error loading queue:', error);
                 showError('Failed to load problem queue. Please refresh the page to try again.');
+                if (window.PageLoader) PageLoader.fail('queue', 'Problem queue did not load', { retry: loadQueue });
             }
         }
 
@@ -1190,6 +1220,7 @@ function goBackToPortal() {
                 write: false,
                 timeout: 30000,
                 onRetry: function (info) {
+                    if (window.PageLoader) PageLoader.note('Still trying (' + (info.attempt + 1) + ' of ' + info.maxAttempts + ')');
                     const p = document.querySelector('#loadingState p');
                     if (p) p.textContent = 'Connection slow, retrying... (' + (info.attempt + 1) + '/' + info.maxAttempts + ')';
                 }
