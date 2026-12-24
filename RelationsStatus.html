@@ -1,4 +1,8 @@
 <!--
+  Frontend Version: V1.3.0 (Dec 2026): LOADING SCREEN, same as the other modules. Opening the page and Refresh use the shared PageLoader.js (sailboat, 'Loading your disputes', 'Loading finished', slow cross fade). If the server cannot be reached: Try again / Back to Portal. Needs PageLoader.js V1.0.7 (without it the page works as V1.2.0). Wording, fields shown and layout unchanged; no backend change.
+  (Older history follows.)
+-->
+<!--
   Frontend Version: V1.2.0 (Nov 2026, tidy-up): Tidy-up: logo, title and subtitle follow the Design System header standard (90px round cover, 70px mobile; title 2.2rem/700; subtitle 1rem/500); Back button reads "Back to Portal". 
   (Older history follows in the header block below.)
 -->
@@ -10,7 +14,7 @@ DOCUMENT INFORMATION:
   File Name:        RelationsStatus.html
   System:           Lake Illawong Management Central System
   Component Type:   Resident Module
-  Frontend Version: V1.2.0
+  Frontend Version: V1.3.0
   Backend:          RelationsManager V1.0.10 -- getRelationsByUnit
   Status:           DEVELOPMENT
   Created:          Aug 2026
@@ -277,6 +281,20 @@ TECHNICAL:
     </style>
 </head>
 <body>
+<!-- V1.3.0: shared loading screen, first thing on the page so it shows straight away -->
+<script src="PageLoader.js"></script>
+<script>
+    function startCover() {
+        if (!window.PageLoader) return;
+        PageLoader.start({
+            title: 'My Disputes',
+            theme: 'boat',
+            backUrl: 'ResidentPortal.html',
+            steps: [{ id: 'disputes', loading: 'Loading your disputes\u2026', done: 'Disputes loaded' }]
+        });
+    }
+    startCover();
+</script>
 <div class="container">
 
     <!-- Header - system standard -->
@@ -327,21 +345,27 @@ TECHNICAL:
             smsOnly:    false,
             onSuccess:  handleVerificationSuccess
         });
-        if (!alreadyVerified) { VerificationModal.show(); }
+        if (!alreadyVerified) {
+            if (window.PageLoader) PageLoader.remove();   // nothing is loading while the person signs in
+            VerificationModal.show();
+        }
     });
 
     function handleVerificationSuccess(userData) {
         currentUnit = (userData.unit || '').trim();
         if (!currentUnit) {
+            if (window.PageLoader) PageLoader.remove();
             showListError('No unit number found for your account. Please contact the Board.');
             return;
         }
+        if (window.PageLoader && !document.querySelector('.pl-cover')) startCover();   // signed in just now
         loadDisputes();
     }
 
     function refreshList() {
         const btn = document.getElementById('btnRefresh');
         if (btn) { btn.disabled = true; btn.textContent = '\u21bb Refreshing...'; }
+        startCover();   // Refresh uses the full loading screen, as on opening
         loadDisputes();
         setTimeout(function () {
             if (btn) { btn.disabled = false; btn.textContent = '\u21bb Refresh'; }
@@ -376,19 +400,27 @@ TECHNICAL:
     var loadSeq = 0;
     function loadDisputes() {
         const mySeq = ++loadSeq;
+        if (window.PageLoader) PageLoader.active('disputes');
         jsonp(
             { action: 'getRelationsByUnit', unit: currentUnit },
             function(data) {
                 if (mySeq !== loadSeq) return;   // a newer load is in flight
                 if (!data.success) {
                     showListError(data.error || 'Could not load your disputes.');
+                    if (window.PageLoader) PageLoader.remove();   // show the server's own message
                     return;
                 }
                 renderDisputes(data.relations || []);
+                if (window.PageLoader) { PageLoader.done('disputes'); PageLoader.finish(); }
             },
-            function(err) { if (mySeq === loadSeq) showListError(err); },
+            function(err) {
+                if (mySeq !== loadSeq) return;
+                showListError(err);
+                if (window.PageLoader) PageLoader.fail('disputes', 'Your disputes did not load', { retry: loadDisputes });
+            },
             function(info) {
                 if (mySeq !== loadSeq) return;
+                if (window.PageLoader) PageLoader.note('Still trying (' + (info.attempt + 1) + ' of ' + info.maxAttempts + ')');
                 const t = document.querySelector('#disputeList .loading-state .state-text');
                 if (t) t.textContent = 'Connection slow, retrying... (' + (info.attempt + 1) + '/' + info.maxAttempts + ')';
             }
