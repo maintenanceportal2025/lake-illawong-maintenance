@@ -1,4 +1,8 @@
 <!--
+  VERSION: 3.9 (Dec 2026): LOADING SCREEN, same as the Maintenance Module, Noticeboard and Facilities Booking. Loading the directory uses the shared PageLoader.js (sailboat, 'Loading residents', 'Loading finished', slow cross fade). If it does not load: Try again / Back to Portal. Needs PageLoader.js V1.0.7 (without it the page works as V3.8). Search, filtering, privacy rules, PDF export and layout unchanged; no backend change.
+  (Older history follows below.)
+-->
+<!--
   VERSION: 3.8 (Nov 2026, tidy-up): Tidy-up: logo, title and subtitle follow the Design System header standard (90px round cover, 70px mobile; title 2.2rem/700; subtitle 1rem/500); Back button reads "Back to Portal". 
   (Older history follows in the header block below.)
 -->
@@ -8,8 +12,8 @@ LAKE ILLAWONG MANAGEMENT CENTRAL SYSTEM - RESIDENTS DIRECTORY
 =====================================================================
 PURPOSE: Searchable contact directory for all residents
 PORTAL: Residents Portal, Zone Rep Portal, Admin Portal
-VERSION: 3.8
-LAST UPDATED: November 2026
+VERSION: 3.9
+LAST UPDATED: December 2026
 ARCHITECTURE: V5.2
 
 DESIGN SYSTEM: Lake Illawong Unified V2.4
@@ -40,6 +44,7 @@ RELATED FILES:
 - ResidentDetailsUpdate.html (shares lakeIllawongVerified session)
 
 CHANGELOG:
+- V3.9 (Dec 2026): Shared loading screen (see the note at the top of the file).
 - V3.7 (Nov 2026): Transport moved to the shared ApiClient.js (API
                    reliability initiative). makeApiCall(url) kept its name
                    and signature but now calls ApiClient: getResidents is
@@ -1346,6 +1351,30 @@ CHANGELOG:
     <div class="loading-animation"></div>
     <div class="loading-text">Loading directory...</div>
 </div>
+<!-- V3.9: shared loading screen. The one above is only used if PageLoader.js is missing. -->
+<script src="PageLoader.js"></script>
+<script>
+function portalUrl() {
+    const destinations = {
+        'fieldops':  'FieldOperationsPortal.html',
+        'admin':     'AdminPortal.html',
+        'zonerep':   'ZoneRepPortal.html',
+        'residents': 'ResidentPortal.html'
+    };
+    return destinations[new URLSearchParams(window.location.search).get('portal')] || 'ResidentPortal.html';
+}
+function startCover() {
+    if (!window.PageLoader) return;
+    document.getElementById('loadingScreen').style.setProperty('display', 'none', 'important');
+    PageLoader.start({
+        title: 'Resident Directory',
+        theme: 'boat',
+        backUrl: portalUrl(),
+        steps: [{ id: 'residents', loading: 'Loading residents\u2026', done: 'Residents loaded' }]
+    });
+}
+startCover();
+</script>
 
 
 
@@ -1466,15 +1495,7 @@ CHANGELOG:
 // ===================================================================
 
 function goBackToPortal() {
-    const params = new URLSearchParams(window.location.search);
-    const portal = params.get('portal');
-    const destinations = {
-        'fieldops':  'FieldOperationsPortal.html',
-        'admin':     'AdminPortal.html',
-        'zonerep':   'ZoneRepPortal.html',
-        'residents': 'ResidentPortal.html'
-    };
-    window.location.href = destinations[portal] || 'ResidentPortal.html';
+    window.location.href = portalUrl();
 }
 
 // Initialize verification on page load
@@ -1490,12 +1511,14 @@ document.addEventListener('DOMContentLoaded', function() {
     });
 
     if (!alreadyVerified) {
+        if (window.PageLoader) PageLoader.remove();   // nothing is loading while the person signs in
         VerificationModal.show();
     }
 });
 
 function handleVerificationSuccess(userData) {
     logDirectoryAccess(userData.name, userData.unit);
+    if (window.PageLoader && !document.querySelector('.pl-cover')) startCover();   // signed in just now
     loadResidents();
 }
 
@@ -1582,9 +1605,11 @@ function processResidentData(residents) {
 async function loadResidents() {
     try {
         console.log('Loading residents from API...');
+        if (window.PageLoader) PageLoader.active('residents');
         
         const data = await makeApiCall(API_URL + '?action=getResidents', {
             onRetry: function(info) {
+                if (window.PageLoader) PageLoader.note('Still trying (' + (info.attempt + 1) + ' of ' + info.maxAttempts + ')');
                 const lt = document.querySelector('#loadingScreen .loading-text');
                 if (lt) lt.textContent = 'Connection slow, retrying... (' + (info.attempt + 1) + '/' + info.maxAttempts + ')';
             }
@@ -1633,6 +1658,7 @@ setupFilters();
 setupViewToggle();
 setupSearchInput();
 console.log('✅ Directory interactive elements initialized');
+if (window.PageLoader) { PageLoader.done('residents'); PageLoader.finish(); }
 
 
         } else {
@@ -1641,7 +1667,8 @@ console.log('✅ Directory interactive elements initialized');
         
     } catch (error) {
         console.error('Error loading residents:', error);
-        showError('Unable to load resident directory. Please check your connection and try again.');
+        if (window.PageLoader && document.querySelector('.pl-cover')) PageLoader.fail('residents', 'Residents did not load', { retry: loadResidents });
+        else showError('Unable to load resident directory. Please check your connection and try again.');
     }
 }
        // Setup filter buttons
