@@ -1,4 +1,7 @@
 <!--
+  V2.9.0 (Dec 2026): LOADING SCREEN, same as the other modules. Opening the page uses the shared PageLoader.js (sailboat, 'Loading surveys' or, from a survey link, 'Loading the survey', then 'Loading finished' and the slow cross fade). If it does not load: Try again / Back to Portal; from a survey link there is also Survey Listing. Moving between the list and a survey inside the page is as before. Needs PageLoader.js V1.0.7 (without it the page works as V2.8.0). Questions, sign-in, submission, wording and layout unchanged; no backend change.
+-->
+<!--
   V2.8.0 (Dec 2026, say so up front, and show errors where the person is): (1) A household that has already answered a survey that allows only one response is now told when it OPENS the survey ("Your household has already completed this survey"), not after filling in the whole form. The page asks SurveyModule for this by sending the signed-in unit with getSurveyDetails; the final check at Submit is unchanged. (2) A problem found at Submit (for example the household has already responded, or the connection failed) now appears just above the Submit button and is scrolled into view, instead of at the top of a long survey. The "please answer all required questions" message and its scroll to the first missing question are unchanged. Needs SurveyModule V1.5.1; with V1.5.0 or earlier the up-front check simply does not happen and Submit still refuses. Nothing else changed from V2.7.0.
 -->
 <!--
@@ -17,7 +20,7 @@ LAKE ILLAWONG MANAGEMENT SYSTEM - COMMUNITY SURVEYS
 =====================================================================
 PURPOSE: Resident interface for viewing and completing community surveys
 PORTAL: Residents Portal (Public Access)
-VERSION: 2.8.0
+VERSION: 2.9.0
 LAST UPDATED: December 2026
 BACKEND API: SurveyModule (JSONP only); needs V1.5.1 or later for the household check
 DESIGN SYSTEM: Lake Illawong Unified v2.4
@@ -862,6 +865,33 @@ CHANGES IN V2.0:
     </style>
 </head>
 <body>
+    <!-- V2.9.0: shared loading screen, first thing on the page so it shows straight away -->
+    <script src="PageLoader.js"></script>
+    <script>
+        function startCover() {
+            if (!window.PageLoader) return;
+            const oneSurvey = new URLSearchParams(window.location.search).get('survey');
+            PageLoader.start({
+                title: 'Community Surveys',
+                theme: 'boat',
+                backUrl: 'ResidentPortal.html',
+                steps: [oneSurvey
+                    ? { id: 'surveys', loading: 'Loading the survey\u2026', done: 'Survey loaded' }
+                    : { id: 'surveys', loading: 'Loading surveys\u2026', done: 'Surveys loaded' }]
+            });
+        }
+        startCover();
+
+        function coverFinished() {
+            if (window.PageLoader) { PageLoader.done('surveys'); PageLoader.finish(); }
+        }
+        function coverRetryHint(hint) {
+            return function (info) {
+                if (window.PageLoader) PageLoader.note('Still trying (' + (info.attempt + 1) + ' of ' + info.maxAttempts + ')');
+                hint(info);
+            };
+        }
+    </script>
     <div class="container hidden" id="pageContainer">
         <!-- HEADER -->
         <div class="header">
@@ -1013,6 +1043,7 @@ CHANGES IN V2.0:
         function handleVerified(userData) {
             if (pageStarted) return;
             if (!VerificationModal.checkAccess(ALLOWED_ROLES).ok) {
+                if (window.PageLoader) PageLoader.remove();
                 showDenied(userData && userData.name);
                 return;
             }
@@ -1020,6 +1051,7 @@ CHANGES IN V2.0:
             currentUser = userData;
             currentRespondent = (userData && (userData.unit || userData.name)) || null;
             document.getElementById('pageContainer').classList.remove('hidden');
+            if (window.PageLoader && !document.querySelector('.pl-cover')) startCover();   // signed in just now
 
             // Check for survey ID in URL
             const urlParams = new URLSearchParams(window.location.search);
@@ -1054,6 +1086,7 @@ CHANGES IN V2.0:
                 onSuccess: handleVerified
             });
             if (!alreadyVerified) {
+                if (window.PageLoader) PageLoader.remove();   // nothing is loading while the person signs in
                 VerificationModal.show();
             }
         });
@@ -1122,6 +1155,7 @@ CHANGES IN V2.0:
             container.innerHTML = '<div class="loading-message"><div class="loading-spinner"></div><div>Loading surveys...</div></div>';
 
             console.log('🔍 Loading surveys...');
+            if (window.PageLoader) PageLoader.active('surveys');
             console.log('🔍 API URL:', SURVEY_API_URL);
 
             callAPI('getSurveys', { includeArchived: 'false', isAdmin: 'false' }, function(data) {
@@ -1130,12 +1164,14 @@ CHANGES IN V2.0:
                 if (data.success) {
                     allSurveys = data.surveys;
                     renderSurveys();
+                    coverFinished();
                 } else {
                     const errorMsg = data.message || data.error || 'Unknown error';
                     console.error('❌ Error:', errorMsg);
                     container.innerHTML = `<div class="error-message">❌ Error loading surveys: ${errorMsg}</div>`;
+                    if (window.PageLoader) PageLoader.fail('surveys', 'Surveys did not load', { retry: loadSurveys });
                 }
-            }, surveyRetryHint(container));
+            }, coverRetryHint(surveyRetryHint(container)));
         }
 
         // RENDER SURVEYS
@@ -1211,6 +1247,7 @@ CHANGES IN V2.0:
             
             const container = document.getElementById('questionsContainer');
             container.innerHTML = '<div class="loading-message"><div class="loading-spinner"></div><div>Loading survey...</div></div>';
+            if (window.PageLoader) PageLoader.active('surveys');
 
             callAPI('getSurveyDetails', { surveyId: surveyId, participant: (currentUser && currentUser.unit) || '' }, function(data) {
                 // Re-enable button
@@ -1232,6 +1269,7 @@ CHANGES IN V2.0:
                             '<strong>' + escapeHtml(currentSurvey.title) + '</strong><br>' +
                             'Your household has already completed this survey. Thank you for taking part.';
                         showView('already');
+                        coverFinished();
                         return;
                     }
 
@@ -1239,10 +1277,17 @@ CHANGES IN V2.0:
                     // there is no unit picker any more.
                     showView('survey');
                     renderSurvey();
+                    coverFinished();
                 } else {
                     container.innerHTML = '<div class="error-message">Error: ' + (data.message || data.error || 'Unknown error') + '</div>';
+                    // Only reached with the cover up when the page was opened from a survey link
+                    if (window.PageLoader) PageLoader.fail('surveys', 'The survey did not load', {
+                        retry: function () { loadSurveyDetails(surveyId); },
+                        skipLabel: 'Survey Listing',
+                        skip: function () { PageLoader.remove(); showView('list'); }
+                    });
                 }
-            }, surveyRetryHint(container));
+            }, coverRetryHint(surveyRetryHint(container)));
         }
 
         // RENDER SURVEY
