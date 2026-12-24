@@ -12,7 +12,7 @@ DOCUMENT INFORMATION:
   File Name:        Noticeboard.html
   System:           Lake Illawong Management Central System
   Component Type:   Resident Module
-  Frontend Version: V1.11.0
+  Frontend Version: V1.12.0
   Backend:          Noticeboard V1.11.0 (separate Apps Script web app; deploy it first)
   Status:           TEST (trial planned for 3 months from mid-January 2027)
   Created:          Dec 2026
@@ -40,6 +40,10 @@ TECHNICAL:
   Hosting:      Netlify / GitHub Pages (needs ApiClient.js and VerificationModal.js beside it)
 
 VERSION HISTORY:
+  V1.12.0 (Dec 2026): LOADING SCREEN, same as the Maintenance Module. The first load uses the shared PageLoader.js (sailboat, 'Loading notices',
+    'Loading finished', slow cross fade into the page). If the board does not load: Try again / Back to Portal on the same screen. Refresh and
+    the new-activity banner keep their quick cover as before. Needs PageLoader.js V1.0.7 (without it the page works as V1.11.0). PORTAL_PAGE
+    has moved to the script just under <body>. Page only; no backend change.
   V1.11.0 (Dec 2026): (1) FIRST-VISIT PROMPT. A resident who has a mobile on the village list and has text alerts Off is shown a card at the top once
     ('Want a text when neighbours post?') with Set up text alerts / Not now. Choosing either ends it for good; if ignored it is shown on at most
     3 visits. Remembered per person in the browser. (2) FRIENDLY FAILURE. If the noticeboard cannot be reached, residents see a plain message and a
@@ -328,7 +332,23 @@ textarea.form-input { min-height: 120px; resize: vertical; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0,0,0,0); }
 </style>
 </head>
-<body style="display:none">
+<body>
+<!-- V1.12.0: loading screen, first thing on the page so it shows straight away -->
+<script src="PageLoader.js"></script>
+<script>
+const PORTAL_PAGE = 'ResidentPortalTest.html';   // TEST. Live: 'ResidentPortal.html'
+function startCover() {
+    if (!window.PageLoader) return;
+    PageLoader.start({
+        title: 'Community Noticeboard',
+        theme: 'boat',
+        backUrl: PORTAL_PAGE,
+        steps: [{ id: 'notices', loading: 'Loading notices\u2026', done: 'Notices loaded' }]
+    });
+}
+if (window.PageLoader) startCover();
+else document.body.style.display = 'none';   // no loader file: stay hidden until signed in, as before
+</script>
 <div class="container">
     <div class="header">
         <div class="header-content">
@@ -481,7 +501,6 @@ textarea.form-input { min-height: 120px; resize: vertical; }
 // SETTINGS
 // =====================================================================
 const BACKEND_URL = 'https://script.google.com/macros/s/AKfycbxaPHYRI1t89MqmED7LwFKuJ_lc_hl76L_KYGRcWxdRDgKJdXErERkZ8S0vmMB01ESI3Q/exec';   // Noticeboard backend web app (the /exec address)
-const PORTAL_PAGE = 'ResidentPortalTest.html';   // TEST. Live: 'ResidentPortal.html'
 const MODERATOR_ROLE = 'Noticeboard-Moderator';
 
 const MAX_DIM = 1000;          // long edge of an uploaded photo, in pixels
@@ -525,6 +544,7 @@ function goBackToPortal() { window.location.href = PORTAL_PAGE; }
 // SIGN-IN
 // =====================================================================
 function showDenied() {
+    if (window.PageLoader) PageLoader.remove();
     document.body.style.display = '';
     $('board').innerHTML = '<div class="error-box">We could not find your details. Please go back to the portal, log out, and sign in again.</div>';
 }
@@ -537,6 +557,7 @@ function startPage(userData) {
     const id = u.email || u.phone || '';
     if (!access.ok || !id) { showDenied(); return; }
     started = true;
+    if (window.PageLoader && !document.querySelector('.pl-cover')) startCover();   // signed in just now
     me = { name: u.name || '', unit: u.unit || '', email: u.email || '', phone: u.phone || '', id: id };
     isModerator = VerificationModal.checkAccess([MODERATOR_ROLE]).ok;
     if (isModerator) $('btnMod').style.display = '';
@@ -555,6 +576,7 @@ const alreadyVerified = VerificationModal.init({
     onSuccess: startPage
 });
 if (!alreadyVerified) {
+    if (window.PageLoader) PageLoader.remove();   // nothing is loading while the person signs in
     document.body.style.display = '';
     VerificationModal.show();
 }
@@ -606,6 +628,7 @@ async function readCall(action, extra) {
     if (!backendReady()) throw new Error('The noticeboard is not switched on yet.');
     const params = Object.assign({ authorId: me.id, authorName: me.name }, extra || {});
     const res = await ApiClient.call(BACKEND_URL, action, params, { write: false, timeout: 30000, onRetry: function (info) {
+        if (window.PageLoader) PageLoader.note('Still trying (' + (info.attempt + 1) + ' of ' + info.maxAttempts + ')');   // does nothing once the cover has gone
         if ($('loading').classList.contains('active')) $('loadingText').textContent = 'Connection slow, retrying... (' + (info.attempt + 1) + '/' + info.maxAttempts + ')';
     } });
     if (!res || res.success === false) throw new Error((res && res.error) || 'The noticeboard did not answer properly.');
@@ -779,7 +802,9 @@ function wireAlertPrompt() {
 
 async function loadBoard(fromBanner, withCover) {
     const cover = withCover === true || !firstLoadDone;    // the first load always covers the page; so do Refresh and the banner
-    if (cover) showLoading(true, 'Loading the noticeboard...');
+    const pageCover = !firstLoadDone && !!window.PageLoader;   // the first load uses the shared loading screen
+    if (pageCover) PageLoader.active('notices');
+    else if (cover) showLoading(true, 'Loading the noticeboard...');
     const prev = {};
     if (fromBanner === true) (board.posts || []).forEach(p => { prev[p.postId] = { n: (p.comments || []).length, e: p.editedAt || '' }; });
     $('btnRefresh').disabled = true;
@@ -797,6 +822,7 @@ async function loadBoard(fromBanner, withCover) {
         const wasFirst = !firstLoadDone;
         firstLoadDone = true;
         showLoading(false);
+        if (pageCover) { PageLoader.done('notices'); PageLoader.finish(); }
         if (wasFirst) { goToLinkedPost(); maybeAskAboutAlerts(); }
         if (fromBanner === true) goToWhatIsNew(prev);
     } catch (e) {
@@ -805,6 +831,7 @@ async function loadBoard(fromBanner, withCover) {
         $('board').innerHTML = '<div class="error-box"><strong>' + (notOn ? 'The noticeboard is not available yet.' : 'The noticeboard is not answering right now.') + '</strong><br>' +
             (notOn ? 'Please check back soon.' : 'Nothing has been lost. This is usually brief, so please try again in a minute or two.') +
             '<div style="margin-top:12px;"><button class="btn-glass" onclick="loadBoard(false, true)">Try again</button></div></div>';
+        if (pageCover) PageLoader.fail('notices', notOn ? 'The noticeboard is not available yet' : 'The noticeboard is not answering', { retry: () => loadBoard() });
     } finally {
         showLoading(false);
         $('btnRefresh').disabled = false;
