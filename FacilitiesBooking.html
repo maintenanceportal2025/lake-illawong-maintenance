@@ -1,4 +1,8 @@
 <!--
+  Frontend Version: V2.13.0 (Dec 2026): LOADING SCREEN, same as the Maintenance Module and Noticeboard. Opening the page and the Refresh button use the shared PageLoader.js (sailboat, 'Loading bookings', 'Loading finished', slow cross fade). If bookings do not load: Try again / Back to Portal (and Continue after a failed Refresh, to keep the bookings already shown). Changing tabs, returning to the page, and booking, editing or cancelling keep the quick cover as before. Needs PageLoader.js V1.0.7 (without it the page works as V2.12.0). No backend change.
+  (Older history follows below.)
+-->
+<!--
   Frontend Version: V2.12.0 (Dec 2026, loading animation): The plain rotating-circle spinner on the loading overlay is replaced by a small animated sailboat on the lake (shared with the Noticeboard). Animation only: the overlay, its text, timing and retry messages are unchanged. Honours the device's reduce-motion setting.
   (Older history follows in the header block below.)
 -->
@@ -14,15 +18,16 @@ DOCUMENT INFORMATION:
   File Name:        FacilitiesBooking.html
   System:           Lake Illawong Management Central System
   Component Type:   Resident Module
-  Frontend Version: V2.12.0
+  Frontend Version: V2.13.0
   Status:           COLD STORAGE (facility not yet open for online
                      booking - module brought up to system standards
                      as part of the wider audit pass regardless of
                      launch timing)
   Created:          date unknown (V1.0)
-  Last Modified:    November 2026
+  Last Modified:    December 2026
 
 VERSION HISTORY:
+  V2.13.0 (Dec 2026): Shared loading screen on opening and Refresh (see the note at the top of the file).
   V2.12.0 (Dec 2026): Loading animation: sailboat on the lake instead of the rotating circle (see the note at the top of the file).
   V2.10.1 (Nov 2026): Script tag changed from VerificationModal_V1_0.js to the generic VerificationModal.js (identical code; V2.1.0 adds a quiet warm-up call that cuts slow first verification codes). No other change.
   V2.10.0 (Nov 2026): Transport migrated to the shared ApiClient.js.
@@ -763,6 +768,20 @@ TECHNICAL:
 </style>
 </head>
 <body>
+<!-- V2.13.0: loading screen, first thing on the page so it shows straight away -->
+<script src="PageLoader.js"></script>
+<script>
+function startCover() {
+    if (!window.PageLoader) return;
+    PageLoader.start({
+        title: 'Book Facilities',
+        theme: 'boat',
+        backUrl: 'ResidentPortal.html',
+        steps: [{ id: 'bookings', loading: 'Loading bookings\u2026', done: 'Bookings loaded' }]
+    });
+}
+startCover();
+</script>
 
 <div class="container" id="mainContent" style="display:none;">
 
@@ -803,7 +822,7 @@ TECHNICAL:
                         <button class="view-toggle-btn active" id="viewToggleMonth" onclick="setCalendarView('month')">Month</button>
                     </div>
                     <button class="btn btn-secondary btn-small" onclick="goToToday()">Today</button>
-                    <button class="btn btn-secondary btn-small" onclick="loadBookings(true)"><span id="refreshIcon">&#128260;</span> Refresh</button>
+                    <button class="btn btn-secondary btn-small" onclick="loadBookings(true, true)"><span id="refreshIcon">&#128260;</span> Refresh</button>
                 </div>
             </div>
             <div class="week-days">
@@ -1181,6 +1200,7 @@ document.addEventListener('DOMContentLoaded', function () {
         onSuccess: handleVerificationSuccess
     });
     if (!alreadyVerified) {
+        if (window.PageLoader) PageLoader.remove();   // nothing is loading while the person signs in
         VerificationModal.show();
     }
 });
@@ -1211,7 +1231,7 @@ function handleVerificationSuccess(userData) {
 
     // Load initial data
     renderCalendar();
-    loadBookings(true);
+    loadBookings(true, true);
 
     // V2.9.2: this used to only trigger `if (userData.email)`, defeating
     // its own purpose for a phone-verified resident -- they'd fall through
@@ -1325,18 +1345,25 @@ function renderCalendarView() {
     else renderCalendar();
 }
 
-function loadBookings(forceRefresh = false) {
+// V2.13.0: fullScreen = opening the page or the Refresh button
+function loadBookings(forceRefresh = false, fullScreen = false) {
     if (isCacheLoading) return;
 
     isCacheLoading = true;
 
-    const refreshBtn = document.querySelector('[onclick="loadBookings(true)"]');
+    const refreshBtn = document.querySelector('[onclick="loadBookings(true, true)"]');
     if (refreshBtn) {
         refreshBtn.disabled = true;
         refreshBtn.innerHTML = '<span>\u23F3</span> Refreshing...';
     }
 
-    showLoading(true, forceRefresh ? 'Refreshing bookings...' : 'Loading bookings...');
+    const pageCover = fullScreen && !!window.PageLoader;
+    if (pageCover) {
+        if (!document.querySelector('.pl-cover:not(.pl-out)')) startCover();
+        PageLoader.active('bookings');
+    } else {
+        showLoading(true, forceRefresh ? 'Refreshing bookings...' : 'Loading bookings...');
+    }
 
     callAPI('getBookings', { _t: Date.now() }, function (response) {
         isCacheLoading = false;
@@ -1352,8 +1379,13 @@ function loadBookings(forceRefresh = false) {
             cacheLastUpdated = Date.now();
             rebuildDateIndex();
             updateUIFromCache();
+            if (pageCover) { PageLoader.done('bookings'); PageLoader.finish(); }
         } else {
             showMessage('Failed to load bookings. Please try refreshing.', 'error', 8000);
+            if (pageCover) PageLoader.fail('bookings', 'Bookings did not load', {
+                retry: () => loadBookings(true, true),
+                skip: cacheLastUpdated ? PageLoader.remove : null   // only if there are bookings already on screen
+            });
         }
     });
 }
@@ -2390,6 +2422,7 @@ function callAPI(action, data, callback) {
             // Only touch the overlay while it is actually showing.
             const overlay = document.getElementById('loading');
             const text = document.getElementById('loadingText');
+            if (window.PageLoader) PageLoader.note('Still trying (' + (info.attempt + 1) + ' of ' + info.maxAttempts + ')');   // does nothing once the cover has gone
             if (overlay && text && overlay.classList.contains('active')) {
                 text.textContent = 'Connection slow, retrying... (' + (info.attempt + 1) + '/' + info.maxAttempts + ')';
             }
