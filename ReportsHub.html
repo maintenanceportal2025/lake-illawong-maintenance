@@ -1,4 +1,7 @@
 <!--
+  V1.6.1 (Dec 2026): curved Month-on-Month graphs.
+  V1.6.0 (Dec 2026): new Trends report; months with nothing in them now show as zero in
+  Month-on-Month and Priorities. No backend change.
   V1.5.0 (Nov 2026, tidy-up): Role tag renamed to Operations-Portal (ReportsHub-Portal removed) (the disused portal tags are gone from this module). Logo, title and subtitle now follow the Design System header standard. 
   (Older history follows in the header block below.)
 -->
@@ -10,8 +13,8 @@ PURPOSE: On-demand report generation for Admin, SysAdmin and ZoneRep
          audiences. Generates PDF output from live FaultLog/LegacyLog data.
 PORTAL: Admin Portal (primary), SysAdmin Portal
 FILE: ReportsHub.html
-VERSION: V1.5.0
-LAST UPDATED: November 2026
+VERSION: V1.6.1
+LAST UPDATED: December 2026
 DESIGN SYSTEM: Lake Illawong Unified v2.0 (glass-morphism)
 AUTHENTICATION: Shares Admin Portal's "portalAdminVerified" session
                  (SSO -- verified there or here, either counts), plus its
@@ -45,6 +48,15 @@ REPORTS:
   12. Programmed Works           (scheduled and completed programmed works)
 
 VERSION HISTORY:
+  V1.6.1 (Dec 2026): Month-on-Month Reported and Completed graphs are now curved,
+                     matching the Executive Dashboard's 6-month trend. No
+                     change to figures.
+  V1.6.0 (Dec 2026): TRENDS -- new report, rebuilt from the old Trend Reports
+                     page. Reported and Completed by week, month, quarter or
+                     year; zone, category, priority and dataset filters; PDF.
+                     Also: Month-on-Month and Priorities trend views now show
+                     a month with no problems as zero (previously left out,
+                     which raised the monthly average).
   V1.4.0 (Nov 2026): Operations Portal access. Reports Hub is read-only, so in
                      the Operations Portal it is open to every Operations-Portal
                      holder (Developer always passes). Allowed roles are now
@@ -1018,6 +1030,9 @@ VERSION HISTORY:
 
             <div class="catalogue-divider"></div>
 
+            <div class="report-item" onclick="selectReport('trends')" id="cat-trends">
+                <span class="report-icon">📊</span>Trends
+            </div>
             <div class="report-item" onclick="selectReport('mom-reported')" id="cat-mom-reported">
                 <span class="report-icon">📈</span>Month-on-Month Reported
             </div>
@@ -1369,6 +1384,7 @@ function runCurrentReport() {
         case 'open-problems':     renderOpenProblems();       break;
         case 'backlog-aging':     renderBacklogAging();       break;
         case 'top-units':         renderTopUnits();           break;
+        case 'trends':            renderTrends();             break;
         case 'mom-reported':      renderMoMReported();        break;
         case 'mom-completed':      renderMoMCompleted();       break;
         case 'priorities':         renderPriorities();         break;
@@ -2352,7 +2368,10 @@ function runMoM(mode) {
         counts[key] = (counts[key]||0) + 1;
     });
 
-    let keys = Object.keys(counts).sort();
+    // V1.6.0: include months with nothing in them (shown as zero)
+    let keys = monthKeysSince(dataset === 'current' ? currentData : dataset === 'legacy' ? legacyData : allData,
+                              p => p.timestamp);
+    if (!Object.keys(counts).length) keys = [];
     if (months !== 'all') {
         const cutoff = new Date();
         cutoff.setMonth(cutoff.getMonth() - parseInt(months));
@@ -2363,7 +2382,7 @@ function runMoM(mode) {
         const [y,m] = k.split('-');
         return new Date(y, m-1).toLocaleDateString('en-AU',{month:'short',year:'numeric'});
     });
-    const values = keys.map(k => counts[k]);
+    const values = keys.map(k => counts[k] || 0);
     momChartData = { labels, values, mode, keys, counts };
 
     const total = values.reduce((a,b)=>a+b,0);
@@ -2396,10 +2415,8 @@ function runMoM(mode) {
     // Chart
     if (activeChart) { activeChart.destroy(); activeChart = null; }
     const ctx = document.getElementById('momChart').getContext('2d');
-    // Line, not bar (v1.0.16) -- this is a trend over time, and a line
-    // shows the trajectory month-to-month far more readably than bars.
-    // tension: 0 keeps the line honest to the actual data points rather
-    // than smoothing between them.
+    // Line, not bar (v1.0.16). Curved from V1.6.1, same line settings as the
+    // Executive Dashboard's 6-Month Trend Analysis.
     const momColor = mode === 'reported' ? 'rgba(59,130,246,1)' : 'rgba(16,185,129,1)';
     activeChart = new Chart(ctx, {
         type: 'line',
@@ -2409,9 +2426,8 @@ function runMoM(mode) {
                 label: mode === 'reported' ? 'Reported' : 'Completed',
                 data: values,
                 borderColor: momColor,
-                backgroundColor: momColor.replace(',1)', ',0.15)'),
-                borderWidth: 2, fill: true, tension: 0,
-                pointRadius: 3, pointBackgroundColor: momColor
+                backgroundColor: momColor.replace(',1)', ',0.1)'),
+                borderWidth: 3, fill: true, tension: 0.4
             }]
         },
         options: {
@@ -2593,7 +2609,10 @@ function runPrioritiesTrend(view) {
         monthly[key] = (monthly[key]||0) + 1;
     });
 
-    let keys = Object.keys(monthly).sort();
+    // V1.6.0: include months with nothing in them (shown as zero)
+    let keys = monthKeysSince(dataset === 'current' ? currentData : dataset === 'legacy' ? legacyData : allData,
+                              p => p.timestamp);
+    if (!Object.keys(monthly).length) keys = [];
     if (months !== 'all') {
         const cutoff = new Date();
         cutoff.setMonth(cutoff.getMonth() - parseInt(months));
@@ -3633,6 +3652,336 @@ function getLast12MonthLabels() {
         labels.push(d.toLocaleDateString('en-AU',{month:'short',year:'numeric'}));
     }
     return labels;
+}
+
+// =====================================================================
+// REPORT — TRENDS (V1.6.0, rebuilt from the old Trend Reports page)
+// Reported and Completed side by side, by week, month, quarter or year.
+// =====================================================================
+const TREND_RANGES = {
+    week:    [['12','Last 12 weeks'], ['26','Last 26 weeks'], ['52','Last 52 weeks']],
+    month:   [['12','Last 12 months'], ['24','Last 24 months'], ['all','All time']],
+    quarter: [['8','Last 8 quarters'], ['all','All time']],
+    year:    [['all','All time']]
+};
+const TREND_UNIT = { week: 'Week', month: 'Month', quarter: 'Quarter', year: 'Year' };
+let trendData = null;
+
+// Every month key (YYYY-MM) from the first record in the pool to this month,
+// so a month with nothing in it shows as zero instead of being left out.
+// Also used by Month-on-Month and Priorities (V1.6.0).
+function monthKeysSince(pool, dateOf) {
+    let first = null;
+    pool.forEach(p => {
+        const s = dateOf(p);
+        const d = s ? new Date(s) : null;
+        if (d && !isNaN(d) && (!first || d < first)) first = d;
+    });
+    if (!first) return [];
+    const keys = [];
+    const now = new Date();
+    for (let d = new Date(first.getFullYear(), first.getMonth(), 1); d <= now; d.setMonth(d.getMonth() + 1)) {
+        keys.push(`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}`);
+    }
+    return keys;
+}
+
+function trendStart(d, view) {
+    if (view === 'week')    return new Date(d.getFullYear(), d.getMonth(), d.getDate() - ((d.getDay() + 6) % 7)); // Monday
+    if (view === 'month')   return new Date(d.getFullYear(), d.getMonth(), 1);
+    if (view === 'quarter') return new Date(d.getFullYear(), Math.floor(d.getMonth() / 3) * 3, 1);
+    return new Date(d.getFullYear(), 0, 1);
+}
+
+function trendStep(d, view, n) {
+    if (view === 'week')    return new Date(d.getFullYear(), d.getMonth(), d.getDate() + 7 * n);
+    if (view === 'month')   return new Date(d.getFullYear(), d.getMonth() + n, 1);
+    if (view === 'quarter') return new Date(d.getFullYear(), d.getMonth() + 3 * n, 1);
+    return new Date(d.getFullYear() + n, 0, 1);
+}
+
+function trendLabel(d, view) {
+    if (view === 'week')    return d.toLocaleDateString('en-AU', { day:'numeric', month:'short', year:'2-digit' });
+    if (view === 'month')   return d.toLocaleDateString('en-AU', { month:'short', year:'numeric' });
+    if (view === 'quarter') return `${['Jan-Mar','Apr-Jun','Jul-Sep','Oct-Dec'][d.getMonth()/3]} ${d.getFullYear()}`;
+    return String(d.getFullYear());
+}
+
+function renderTrends() {
+    showPanel(`
+        <div class="report-heading">📊 Trends</div>
+        <div class="report-subheading">Problems reported and completed over time.</div>
+        <div class="filter-row">
+            <div class="filter-group">
+                <span class="filter-label">View by</span>
+                <select id="trView" class="glass-select" onchange="trendViewChanged()">
+                    <option value="week">Week</option>
+                    <option value="month" selected>Month</option>
+                    <option value="quarter">Quarter</option>
+                    <option value="year">Year</option>
+                </select>
+            </div>
+            <div class="filter-group">
+                <span class="filter-label">Period</span>
+                <select id="trRange" class="glass-select" onchange="runTrends()"></select>
+            </div>
+            <div class="filter-group">
+                <span class="filter-label">Dataset</span>
+                <select id="trDataset" class="glass-select" onchange="trendDatasetChanged()">
+                    <option value="current" selected>Current only</option>
+                    <option value="all">Current + Legacy</option>
+                    <option value="legacy">Legacy only</option>
+                </select>
+            </div>
+            <div class="filter-group">
+                <span class="filter-label">Zone</span>
+                <select id="trZone" class="glass-select" onchange="runTrends()"><option value="all">All Zones</option></select>
+            </div>
+            <div class="filter-group">
+                <span class="filter-label">Category</span>
+                <select id="trCategory" class="glass-select" onchange="runTrends()"><option value="all">All Categories</option></select>
+            </div>
+            <div class="filter-group">
+                <span class="filter-label">Priority</span>
+                <select id="trPriority" class="glass-select" onchange="runTrends()"><option value="all">All Priorities</option></select>
+            </div>
+            <button class="pdf-btn" onclick="exportTrendsPDF()">&#8595; PDF</button>
+        </div>
+        <div class="results-area" id="trResults"></div>`);
+    fillTrendRanges();
+    runTrends();
+}
+
+function fillTrendRanges() {
+    const view = document.getElementById('trView').value;
+    const range = document.getElementById('trRange');
+    range.innerHTML = TREND_RANGES[view].map(([v,t]) => `<option value="${v}">${t}</option>`).join('');
+}
+
+// Legacy records are old, so a recent period would show nothing: widen it
+// (same rule as syncPeriodThenRun; the week view has no "All time").
+function widenTrendRange() {
+    const view = document.getElementById('trView').value;
+    if (document.getElementById('trDataset').value === 'current') return;
+    if (view === 'week') {
+        document.getElementById('trView').value = 'month';
+        fillTrendRanges();
+    }
+    document.getElementById('trRange').value = 'all';
+}
+
+function trendViewChanged()    { fillTrendRanges(); widenTrendRange(); runTrends(); }
+function trendDatasetChanged() { widenTrendRange(); runTrends(); }
+
+// Rebuild a filter list from the loaded records, keeping the current choice.
+function fillTrendFilter(id, allText, values) {
+    const el = document.getElementById(id);
+    const keep = el.value;
+    if (keep !== 'all' && !values.includes(keep)) values = [...values, keep];
+    el.innerHTML = '';
+    el.add(new Option(allText, 'all'));
+    values.forEach(v => el.add(new Option(v, v)));
+    el.value = keep;
+}
+
+function runTrends() {
+    if (!dataLoaded) return;
+    const view    = document.getElementById('trView').value;
+    const range   = document.getElementById('trRange').value;
+    const dataset = document.getElementById('trDataset').value;
+    trendData = null;
+    if (needsLegacyWait(dataset, 'trResults', runTrends)) return;
+
+    const base = dataset === 'current' ? currentData
+               : dataset === 'legacy'  ? legacyData
+               : allData;
+    const distinct = fn => [...new Set(base.map(fn).filter(Boolean))].sort();
+    const rank = v => { const i = PRIORITY_ORDER.indexOf(v); return i === -1 ? 99 : i; };
+    fillTrendFilter('trZone', 'All Zones', distinct(p => String(p.zone || '')));
+    fillTrendFilter('trCategory', 'All Categories', distinct(p => p.category));
+    fillTrendFilter('trPriority', 'All Priorities',
+        distinct(p => (p.problemPriority || '').trim()).sort((a,b) => rank(a) - rank(b)));
+
+    const zone     = document.getElementById('trZone').value;
+    const category = document.getElementById('trCategory').value;
+    const priority = document.getElementById('trPriority').value;
+    const pool = base.filter(p =>
+        (zone === 'all'     || String(p.zone || '') === zone) &&
+        (category === 'all' || p.category === category) &&
+        (priority === 'all' || (p.problemPriority || '').trim() === priority));
+
+    const toDate = s => { const d = s ? new Date(s) : null; return d && !isNaN(d) ? d : null; };
+    const results = document.getElementById('trResults');
+
+    // Periods start at the first record in the chosen dataset (before the
+    // other filters), so empty time before records began is not counted.
+    let first = null;
+    base.forEach(p => { const d = toDate(p.timestamp); if (d && (!first || d < first)) first = d; });
+    if (!first) {
+        results.innerHTML = `<div class="placeholder"><div class="placeholder-title">No records</div>
+            <div class="placeholder-text">Nothing to chart for this selection.</div></div>`;
+        return;
+    }
+    const current = trendStart(new Date(), view);
+    let start = trendStart(first, view);
+    if (range !== 'all') {
+        const from = trendStep(current, view, -(parseInt(range, 10) - 1));
+        if (from > start) start = from;
+    }
+
+    const rows = [];
+    const byKey = {};
+    for (let d = start; d <= current; d = trendStep(d, view, 1)) {
+        const row = { label: trendLabel(d, view), reported: 0, completed: 0, legacy: 0 };
+        rows.push(row);
+        byKey[d.getTime()] = row;
+    }
+
+    const legacySet = new Set(legacyData);
+    let badDates = 0, noCompletionDate = 0, paperBook = false;
+    pool.forEach(p => {
+        const rep = toDate(p.timestamp);
+        if (!rep) badDates++;
+        const row = rep && byKey[trendStart(rep, view).getTime()];
+        if (row) {
+            row.reported++;
+            if (legacySet.has(p)) row.legacy++;
+            else if (rep.getFullYear() === 2025 && rep.getMonth() >= 10) paperBook = true;
+        }
+        if (!isCompleted(p) || legacySet.has(p)) return;
+        const done = toDate(p.completionDate);
+        if (!done) { noCompletionDate++; return; }
+        const doneRow = byKey[trendStart(done, view).getTime()];
+        if (doneRow) doneRow.completed++;
+    });
+
+    // Legacy records carry no completion history, so Completed and the
+    // difference are left blank wherever they would mislead.
+    const legacyOnly = dataset === 'legacy';
+    rows.forEach(r => { r.diff = (legacyOnly || r.legacy) ? null : r.reported - r.completed; });
+
+    const reported  = rows.reduce((a,r) => a + r.reported, 0);
+    const completed = legacyOnly ? null : rows.reduce((a,r) => a + r.completed, 0);
+    const diff      = rows.some(r => r.diff === null) ? null : reported - completed;
+    const avg       = rows.length ? (reported / rows.length).toFixed(1) : '0';
+    const peak      = Math.max(...rows.map(r => r.reported), 0);
+    const peakLabel = peak ? rows.find(r => r.reported === peak).label : '—';
+
+    const notes = [];
+    notes.push(`The latest ${TREND_UNIT[view].toLowerCase()} is still in progress.`);
+    if (view === 'week') notes.push('Each week is shown by its Monday.');
+    if (!legacyOnly && diff !== null) notes.push('Reported minus Completed: a plus figure means more came in than were completed. Cancelled problems are not taken off.');
+    if (dataset !== 'current') notes.push('Legacy records have no completion history, so they count as Reported only.');
+    if (paperBook) notes.push('Problems dated November and December 2025 were typed in from the paper book before go-live.');
+    if (noCompletionDate) notes.push(`${noCompletionDate} completed problem(s) have no completion date and are not counted as Completed.`);
+    if (badDates) notes.push(`${badDates} record(s) have no readable reported date.`);
+    notes.push('Programmed works are not included.');
+
+    const signed = v => v === null ? '—' : (v > 0 ? '+' + v : String(v));
+    const filters = [
+        zone === 'all' ? 'All Zones' : 'Zone ' + zone,
+        category === 'all' ? 'All Categories' : category,
+        priority === 'all' ? 'All Priorities' : priority,
+        dataset === 'current' ? 'Current only' : dataset === 'legacy' ? 'Legacy only' : 'Current + Legacy'
+    ].join('  |  ');
+    trendData = { view, rows, reported, completed, diff, avg, peak, peakLabel, notes, filters, signed };
+
+    const unit = TREND_UNIT[view];
+    const pill = (value, label, small) => `<div class="stat-pill"><div class="stat-pill-value"${small ? ' style="font-size:1rem;"' : ''}>${value}</div><div class="stat-pill-label">${label}</div></div>`;
+    results.innerHTML = `
+        <div class="stats-strip">
+            ${pill(reported, 'Reported')}
+            ${pill(completed === null ? '—' : completed, 'Completed')}
+            ${pill(signed(diff), 'Reported - Completed')}
+            ${pill(avg, 'Reported per ' + unit)}
+            ${pill(peak, 'Peak Reported')}
+            ${pill(peakLabel, 'Peak ' + unit, true)}
+        </div>
+        <div class="chart-wrap">
+            <div class="chart-title">Reported and Completed by ${unit}</div>
+            <canvas id="trChart" height="120"></canvas>
+        </div>
+        <div class="table-wrap" style="margin-top:16px;"><table class="data-table">
+            <thead><tr><th>${unit}</th><th>Reported</th><th>Completed</th><th>Reported - Completed</th></tr></thead>
+            <tbody>
+                ${rows.map(r => `<tr><td>${r.label}</td><td><strong>${r.reported}</strong></td><td><strong>${legacyOnly ? '—' : r.completed}</strong></td><td>${signed(r.diff)}</td></tr>`).reverse().join('')}
+            </tbody>
+        </table></div>
+        <div class="report-subheading" style="margin:12px 0 0;">${notes.join(' ')}</div>`;
+
+    if (activeChart) { activeChart.destroy(); activeChart = null; }
+    const series = [{ label: 'Reported', data: rows.map(r => r.reported), backgroundColor: 'rgba(59,130,246,1)', borderRadius: 3 }];
+    if (!legacyOnly) series.push({ label: 'Completed', data: rows.map(r => r.completed), backgroundColor: 'rgba(16,185,129,1)', borderRadius: 3 });
+    activeChart = new Chart(document.getElementById('trChart').getContext('2d'), {
+        type: 'bar',
+        data: { labels: rows.map(r => r.label), datasets: series },
+        options: {
+            responsive: true, plugins: { legend: { display: true, position: 'top' } },
+            scales: { y: { beginAtZero: true, ticks: { precision: 0 } } }
+        }
+    });
+}
+
+async function exportTrendsPDF() {
+    if (!trendData || !document.getElementById('trChart')) return;
+    await loadPdfLib();
+    const chartCanvas = document.getElementById('trChart');
+    if (!trendData || !chartCanvas) return;
+    const { jsPDF } = window.jspdf;
+    const pdf = new jsPDF('l','mm','a4');
+    const pw  = pdf.internal.pageSize.getWidth();
+    const ph  = pdf.internal.pageSize.getHeight();
+    const { view, rows, reported, completed, diff, avg, peak, peakLabel, notes, filters, signed } = trendData;
+    const unit = TREND_UNIT[view];
+    const txt = v => String(v).replace(/—/g, '-');
+
+    pdf.setFillColor(30,64,175); pdf.rect(0,0,pw,28,'F');
+    pdf.setTextColor(255,255,255);
+    pdf.setFontSize(14); pdf.setFont('helvetica','bold');
+    pdf.text(`Lake Illawong — Trends by ${unit}`, pw/2, 12, {align:'center'});
+    pdf.setFontSize(10); pdf.setFont('helvetica','normal');
+    pdf.text(`${filters}  |  Generated: ${new Date().toLocaleDateString('en-AU')}`, pw/2, 21, {align:'center'});
+
+    pdf.setTextColor(55,65,81); pdf.setFontSize(10);
+    pdf.text(txt(`Reported: ${reported}    Completed: ${completed === null ? '-' : completed}    Reported - Completed: ${signed(diff)}    Per ${unit.toLowerCase()}: ${avg}    Peak: ${peak} (${peakLabel})`), pw/2, 36, {align:'center'});
+
+    // Finish any animation first, so the bars are captured at full height
+    if (activeChart) { activeChart.stop(); activeChart.update('none'); }
+
+    // Keep the chart's own proportions
+    let w = pw - 28, h = w * chartCanvas.height / chartCanvas.width;
+    if (h > 110) { h = 110; w = h * chartCanvas.width / chartCanvas.height; }
+    pdf.addImage(chartCanvas.toDataURL('image/png'), 'PNG', (pw - w) / 2, 41, w, h);
+
+    let y = 41 + h + 6;
+    pdf.setFontSize(8);
+    const noteLines = pdf.splitTextToSize(notes.join(' '), pw - 28);
+    pdf.text(noteLines, 14, y); y += noteLines.length * 4 + 3;
+
+    const cols = [14, 64, 94, 124];
+    const head = () => {
+        pdf.setFillColor(30,64,175); pdf.rect(14,y,160,7,'F');
+        pdf.setTextColor(255,255,255); pdf.setFontSize(8); pdf.setFont('helvetica','bold');
+        [unit, 'Reported', 'Completed', 'Reported - Completed'].forEach((t,j) => pdf.text(t, cols[j]+2, y+5));
+        y += 7;
+        pdf.setFont('helvetica','normal'); pdf.setTextColor(55,65,81);
+    };
+    if (y > ph-30) { pdf.addPage(); y = 15; }
+    head();
+    [...rows].reverse().forEach((r,i) => {
+        if (y > ph-15) { pdf.addPage(); y = 15; head(); }
+        if (i % 2 === 0) { pdf.setFillColor(248,250,252); pdf.rect(14,y,160,6,'F'); }
+        [r.label, r.reported, completed === null ? '-' : r.completed, signed(r.diff)]
+            .forEach((v,j) => pdf.text(txt(v), cols[j]+2, y+4.2));
+        y += 6;
+    });
+    const pages = pdf.internal.getNumberOfPages();
+    for (let n = 1; n <= pages; n++) {
+        pdf.setPage(n);
+        pdf.setFontSize(7); pdf.setTextColor(150,150,150);
+        pdf.text('Lake Illawong Management Central System — Confidential' + pdfLocationNote(), pw/2, ph-5, {align:'center'});
+    }
+    pdf.save(`Trends_${unit}_${new Date().toISOString().slice(0,10)}.pdf`);
 }
 
 // =====================================================================
