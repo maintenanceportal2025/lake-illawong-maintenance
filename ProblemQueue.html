@@ -1,4 +1,8 @@
 <!--
+  V1.9.1 (Dec 2026): SECURITY FIX. Text from problem records (description, work notes, names and so on) is now shown as plain text, so code typed into a record cannot run. Layout, ordering, filters and wording unchanged; no backend change.
+  (Older history follows.)
+-->
+<!--
   V1.9.0 (Dec 2026): LOADING SCREEN, same as the other modules. Loading the queue uses the shared PageLoader.js (sailboat, 'Loading problem queue', 'Loading finished', slow cross fade). If it does not load: Try again / Back to Portal. Needs PageLoader.js V1.0.7 (without it the page works as V1.8.0). Queue ordering, filters, search, wording and layout unchanged; no backend change.
   (Older history follows.)
 -->
@@ -19,8 +23,11 @@ PROBLEM QUEUE - PRIORITY-BASED PROBLEM QUEUE DISPLAY
 =====================================================================
 PURPOSE: Transparent queue display showing priority and date-ordered problems
 PORTAL: Resident Portal, Operations Portal, Field Operations Portal, Admin Portal (sign-in required from V1.8.0)
-VERSION: V1.9.0
+VERSION: V1.9.1
 LAST UPDATED: December 2026
+
+CHANGELOG V1.9.1:
+ - Record text shown as plain text (see the note at the top of the file).
 
 CHANGELOG V1.9.0:
  - Shared loading screen (see the note at the top of the file).
@@ -1494,10 +1501,22 @@ function goBackToPortal() {
             showCards();
         }
 
-        function createQueueCard(problem) {
+        // V1.9.1: record text is shown as plain text, never run as page code.
+        function safeRecord(record) {
+            const marks = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
+            const copy = {};
+            Object.keys(record).forEach(key => {
+                const value = record[key];
+                copy[key] = typeof value === 'string' ? value.replace(/[&<>"']/g, ch => marks[ch]) : value;
+            });
+            return copy;
+        }
+
+        function createQueueCard(record) {
+            const problem = safeRecord(record);
             const card = document.createElement('div');
             card.className = 'queue-card';
-            card.onclick = () => showProblemModal(problem);
+            card.onclick = () => showProblemModal(record);
 
             // Mark In Progress cards
             const isInProgress = (problem.problemStatus || '').toLowerCase().includes('progress') ||
@@ -1605,8 +1624,9 @@ function applySearch() {
         // MODAL MANAGEMENT
         // =====================================================================
 
-        function showProblemModal(problem) {
-            selectedProblem = problem;
+        function showProblemModal(record) {
+            selectedProblem = record;
+            const problem = safeRecord(record);
             const modal = document.getElementById('problemModal');
             const modalBody = document.getElementById('modalBody');
 
@@ -1616,7 +1636,7 @@ function applySearch() {
             console.log('🔍 PhotoUrls exists?', problem.photoUrls ? 'YES' : 'NO');
 
             const friendlyPID = getFriendlyPID(problem.internalId || problem.problemId);
-            document.getElementById('modalTitle').textContent = `Problem ${friendlyPID}`;
+            document.getElementById('modalTitle').textContent = `Problem ${getFriendlyPID(record.internalId || record.problemId)}`;
 
             const priorityClass = getPriorityClass(problem.problemPriority);
             const statusClass = getStatusClass(problem.problemStatus);
