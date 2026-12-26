@@ -1,0 +1,3259 @@
+<!--
+  ZoneRepReportsTheme V1.0.0 (27 Dec 2026): TRIAL copy of ZoneRepReports using lake.css V1.3.0 and theme.js.
+  Standard class names; report logic unchanged. Not linked from any live portal.
+-->
+<!--
+  V1.4.0 (Dec 2026): Trends report added; Month-on-Month Completed graph curved.
+  VERSION: V1.3.0 (Nov 2026, tidy-up): Logo is 70px on mobile (it had no mobile size). 
+  (Older history follows in the header block below.)
+-->
+<!--
+=====================================================================
+LAKE ILLAWONG MANAGEMENT CENTRAL SYSTEM - ZONE REP REPORTS
+=====================================================================
+PURPOSE: Cut-down on-demand report generation for ZoneRep audience.
+         10 reports relevant to zone representative role.
+PORTAL: ZoneRep Portal
+FILE: ZoneRepReports.html
+VERSION: V1.4.0
+LAST UPDATED: December 2026
+DESIGN SYSTEM: Lake Illawong Unified v2.0 (glass-morphism)
+AUTHENTICATION: Shares Zone Rep Portal's "portalZoneRepVerified" session
+                 (SSO -- verified there or here, either counts), gated on
+                 the "ZoneRep-Portal" role tag (or "Developer") -- added
+                 V1.0.24, sessionKey fixed V1.0.25
+DEPENDENCIES:
+  - Explorer_V1_3_2.js backend (getFaultLogData, getLegacyLogData)
+  - ApiClient.js (shared JSONP client -- all API calls go through it)
+  - Chart.js 4.4.0 (cdn.jsdelivr.net)
+  - jsPDF 4.2.1 (unpkg) -- lazy-loaded on first export, not on page open
+
+REPORTS (cut-down from full Reports Hub):
+  1. Unit Problem History  (current + legacy)
+  2. Open Problems         (filterable by zone/category/priority/assigned)
+  3. Backlog Aging         (age-bucket chart + Longest Outstanding table,
+                             no formal resolution target exists)
+  4. Month-on-Month Completed (trend, resolution volume over time)
+  5. Priorities            (Reported/Completed trend + Currently Open
+                             snapshot, by priority)
+  6. Top Units             (top 10 by problem count, filterable by
+                             zone/period/dataset)
+  7. By Zone               (zone summary with chart, period filter,
+                             completion rate)
+  8. Keyword Search        (both logs)
+  9. Programmed Works      (scheduled and completed programmed works)
+  10. Trends               (Reported and Completed by week, month, quarter
+                             or year)
+
+Deliberately NOT exposed to this audience: Month-on-Month Reported (raw
+volume of new complaints, not resolution -- doesn't answer what Zone Reps
+actually need), Problems by Category (a Board/maintenance-planning tool,
+not a Zone Rep one), Work by Person (individual staff performance data --
+Tony's explicit call). See V1.0.14 changelog for the corresponding dead-
+code cleanup.
+
+VERSION HISTORY:
+  V1.4.0 (Dec 2026): TRENDS -- new report, same as Reports Hub V1.6.1. The
+                     Month-on-Month Completed graph is now curved. Months with
+                     nothing in them show as zero in Month-on-Month and the
+                     Priorities trend views. No backend change.
+  V1.2.1 (Nov 2026): OPEN PROBLEMS -- "High Priority" stat box removed, per Tony.
+                     It counted High only (Urgent was excluded), and the Priority
+                     filter already does the job properly, so the box was
+                     misleading rather than useful. The stats strip now shows
+                     Open and Unassigned. Nothing else changed. To restore,
+                     see V1.3.0 / V1.2.0 respectively.
+  V1.2.0 (Nov 2026): LOCATION FILTER -- raised by Tony. New "Location" selector at
+                     the top of the sidebar (All locations / Units only /
+                     Clubhouse &amp; Common Areas only) that applies to every
+                     report at once, instead of a filter on each. Default is
+                     All locations, so nothing changes until it is used.
+                     Clubhouse and Common Areas are identified by the same two
+                     unit values CommonAreasQueue uses. Implemented once, at
+                     the data layer: the loaded records are kept whole and the
+                     working pools are rebuilt from them whenever the selector
+                     changes, so no individual report was edited. While a
+                     filter is active each report shows a note at the top, and
+                     the PDF footer states the Location setting. The sidebar
+                     load status still shows what was loaded, not what the
+                     filter leaves. Changing the filter re-draws the current
+                     report (its own filters reset). Note: Unit Problem History
+                     for "Clubhouse" returns nothing while Units only is set.
+  V1.1.2 (Nov 2026): TOP UNITS -- click-through to Unit Problem History, raised
+                     by Tony. Clicking a unit in the Top Units table now opens
+                     Unit Problem History with that unit already entered and
+                     the report run, instead of having to go back to the
+                     sidebar and retype it. Dataset follows what Top Units
+                     was showing (so Current only does not trigger a legacy
+                     fetch); Period does not carry across, because Unit
+                     Problem History shows the unit's full history. Rows show
+                     a small "-> history" cue and a pointer cursor; the
+                     "Unknown" unit bucket is not clickable. Nothing else
+                     changed.
+  V1.1.1 (Nov 2026): OPEN PROBLEMS -- same two changes as ReportsHub V1.2.1.
+                     (1) BUG FIX: the priority sort was wrong. The old
+                     comparator was (po[priority] || 3) with
+                     po = {High:0, Medium:1, Low:2}. High is 0, which is
+                     falsy, so it fell through to 3 and sorted AFTER Medium
+                     and Low; Urgent wasn't in the lookup at all, so it also
+                     landed on 3. Net order was Medium, Low, then High and
+                     Urgent mixed together. Now Urgent, High, Medium, Low,
+                     with any unrecognised or blank priority last. (2) NEW:
+                     Oldest First / Newest First toggle button, same idea as
+                     Maintenance Module's. Priority stays the primary sort;
+                     the toggle controls date order within each priority
+                     (so with a single Priority selected, it simply flips
+                     the whole list). Default is Oldest First, matching how
+                     the list already behaved. PDF export follows the
+                     on-screen order. Other reports untouched.
+                     Also: VerificationModal script reference changed from
+                     VerificationModal_V1_0.js to the standardised, unversioned
+                     VerificationModal.js (GitHub file naming standardisation).
+  V1.1.0 (Oct 2026): MIGRATED TO SHARED ApiClient.js -- same change as
+                     ReportsHub V1.2.0 (this file's reliability work has
+                     tracked ReportsHub's throughout). The private
+                     makeRequest() JSONP function is removed; all three API
+                     calls (getFaultLogData, getLegacyLogData,
+                     getDropdownOptions) now go through ApiClient.call().
+                     Behaviour kept the same: reads retry 3x (4 attempts)
+                     with 30s timeout, sequential current-data-first load
+                     (legacy on demand, dropdowns fire-and-forget), lean=1
+                     on both Explorer data calls. Retry backoff is now
+                     2s/4s/6s (was fixed 2s). Requires ApiClient.js
+                     deployed alongside this file. No report logic changed.
+  V1.0.26 (Oct 2026): COSMETIC FIX -- priority badges: Urgent had no
+                     background color at all (the "urgent" key was
+                     missing from the priorityBadge() lookup map, so
+                     the class resolved to empty), and High was the
+                     wrong colour. Both corrected to match Maintenance
+                     Module's reference badge colours exactly (Urgent:
+                     #fecaca/#991b1b, High: #fed7aa/#9a3412). Medium
+                     and Low untouched -- not reported as wrong. Same
+                     fix as ReportsHub V1.1.31. No functional change.
+  V1.0.25 (Sep 2026): BUG FIX -- V1.0.24 gave this file its own separate
+                     sessionKey ("portalZoneRepReportsVerified") instead
+                     of sharing Zone Rep Portal's actual one, so
+                     verifying in Zone Rep Portal wasn't recognised here
+                     at all -- Tony had to re-verify every time despite
+                     already being verified in the Portal. Now shares
+                     Zone Rep Portal's own "portalZoneRepVerified" key,
+                     same fix as ReportsHub V1.1.30 for the same reason:
+                     genuine SSO, not two separate sessions that happen
+                     to look similar.
+  V1.0.24 (Sep 2026): Access gating added -- this file had none at all
+                     before now, despite being accessed by real Zone Reps.
+                     Follows the exact pattern already used by every
+                     other portal in this system: VerificationModal OTP
+                     on load, onSuccess checks roleTags for the existing
+                     "ZoneRep-Portal" tag (reused, not a new one -- this
+                     file is explicitly built for that audience) or the
+                     universal "Developer" override, and data only starts
+                     loading once access is confirmed.
+  V1.0.23 (Sep 2026): BUG FIX -- Top Units, Month-on-Month, Priorities
+                     Trend and By Zone all pair a Dataset selector with a
+                     Period filter, and legacy records all predate this
+                     system going live, so switching Dataset to include
+                     legacy while Period stayed on a recent preset (e.g.
+                     "Last 12 months") silently hid nearly all of it --
+                     Tony hit this on Top Units and couldn't work out why
+                     legacy counts were so low. New syncPeriodThenRun()
+                     now forces Period to "All time" the moment Dataset
+                     moves off "Current only" on any of those four
+                     reports (including collapsing By Zone's Custom range
+                     inputs back to the preset view), rather than leaving
+                     the two filters free to silently contradict each
+                     other. Narrowing Period back down afterward is still
+                     a deliberate choice at that point, not a trap.
+  V1.0.22 (Sep 2026): Brought to parity with ReportsHub's reliability work
+                     (V1.1.19-26) and dataset-selector pattern (V1.1.25),
+                     since the two modules are staying separate but each
+                     getting its own access gating, and were meant to
+                     behave identically underneath. Current data now
+                     loads on first paint with legacy fetched on demand
+                     (ensureLegacyData()/needsLegacyWait()) instead of
+                     gating every report on current + legacy + dropdowns
+                     all three -- previously a single slow/blocked leg
+                     held up the whole page. makeRequest brought in line
+                     with DesktopExplorer's: 3 retries (was 2), and the
+                     V1.0.5-equivalent "dead response" fail-fast removed
+                     -- nothing actually captured across this system has
+                     matched that specific signature; every real failure
+                     fires onerror or the timeout directly. Sidebar
+                     loading indicator made harder to miss (larger
+                     pulsing dot, bold text while loading/error) and now
+                     stays an accurate reflection of what's loaded --
+                     previously frozen at whatever it said right after
+                     the initial load, never updating once legacy
+                     arrived. All 5 two-way Dataset selectors (Month-on-
+                     Month, Priorities Trend, Top Units, By Zone, Keyword
+                     Search) gain the third "Legacy only" option Unit
+                     History already had, and Unit History's own
+                     selector gets the same needsLegacyWait() guard as
+                     the rest. Corrected a stale dependency note in the
+                     header (Explorer_V1_2.js -> V1_3_2, the version this
+                     file's own lean=1 usage actually requires).
+  V1.0.21 (Aug 2026): By Zone -- added a Custom range option alongside the
+                     existing Period presets, raised by Tony while the
+                     Completion Rate fix was in progress. Presets (3/6/12
+                     months, All time) stay as-is for the common case;
+                     selecting "Custom range" reveals From/To date inputs
+                     (same glass-input pattern as Work by Person), which
+                     filter the pool the same way the presets do -- on
+                     problem timestamp, inclusive of both end dates. Both
+                     the on-screen table and PDF export reflect the custom
+                     range in place of the preset label.
+  V1.0.20 (Aug 2026): By Zone Completion Rate formula corrected -- Tony
+                     flagged the displayed rate as nonsensical (98% shown
+                     for Zone 6 against 10 open/17 completed/1 cancelled;
+                     re-checked and the old formula actually produces 94%
+                     for those figures, but Tony's underlying point stood
+                     regardless of that discrepancy). Old formula,
+                     Completed/(Completed+Cancelled), excluded Open
+                     entirely -- a zone with a large open backlog and zero
+                     cancellations would show 100%, which isn't a
+                     completion rate at all. Changed to Completed/Total
+                     (Total = Open+Completed+Cancelled), so the rate
+                     actually reflects how much of everything reported in
+                     the zone has been resolved. Subheading and code
+                     comment updated to match; PDF export uses the same
+                     corrected formula.
+  V1.0.19 (Aug 2026): Added Backlog Aging, ported from ReportsHub --
+                     Tony's call after seeing it work well there: a
+                     reality check on how long problems actually sit
+                     open is exactly the kind of thing Zone Reps need,
+                     not just Board/Admin. Direct code transplant of the
+                     already-tested ReportsHub version, no changes needed
+                     -- it already had zone filtering built in from the
+                     start, so it fits this audience's pattern natively.
+                     Own zone can now be isolated the same way every
+                     other report here already allows.
+  V1.0.18 (Aug 2026): Two additions raised by Tony. (1) New Top Units
+                     report -- same "Top 10 by Unit" concept as Desktop
+                     Explorer's generateChart('unit') (count problems per
+                     unitNumber, sort descending, top 10), extended with
+                     Zone and Period filters so a Zone Rep can see which
+                     units in their own patch are generating repeat
+                     reports, not just a system-wide top 10. (2) By Zone
+                     enhanced rather than duplicated into a separate
+                     "zone performance" report -- it already put every
+                     zone side by side, which is the actual comparison
+                     Tony was after; it just lacked a time window and a
+                     rate. Added a Period filter (same Months pattern as
+                     MoM/Priorities/Top Units) and a Completion Rate
+                     column: Completed / (Completed + Cancelled),
+                     deliberately excluding still-open items since they
+                     haven't reached a final outcome yet and including
+                     them would penalise a zone just for having recent,
+                     legitimate new reports. Both PDF exports show the
+                     selected period/zone in the header and filename.
+  V1.0.17 (Aug 2026): Priorities Reported/Completed Trend reworked again,
+                     per Tony -- V1.0.16's multi-line chart was still
+                     messy with every priority shown at once, whether as
+                     bars or lines. Replaced with a Priority filter
+                     (options derived live from the data, "All
+                     Priorities" combined as the default) plus a single,
+                     clean bar-per-month for whichever is selected -- a
+                     single series is unambiguous either way, and Tony's
+                     own read was that bar suits this better than line
+                     once it's down to one series. Stats strip, table and
+                     PDF export all simplified to match the single-series
+                     shape (same pattern Month-on-Month already uses).
+                     Currently Open Snapshot untouched -- it already
+                     compares priorities side by side at a single point
+                     in time, which is exactly what that bar chart is
+                     for, so it was never the messy one.
+  V1.0.16 (Aug 2026): Switched trend charts from bar to line, per Tony --
+                     bars suit comparing discrete categories at a point
+                     in time, not a trajectory over months. Month-on-
+                     Month Completed: single line, light fill under the
+                     curve, straight segments (tension: 0, no smoothing
+                     that could misrepresent the actual data). Priorities
+                     Reported/Completed Trend: one line per priority
+                     level instead of a stacked bar -- shows whether an
+                     individual priority is trending up or down on its
+                     own, which a stacked total obscures; the table below
+                     the chart still has the per-month totals for anyone
+                     who wants that number. Left untouched, correctly:
+                     Priorities' Currently Open Snapshot and By Zone are
+                     genuine category comparisons (priority levels, zones)
+                     at a single point in time, not time series, so bars
+                     are the right chart type for both.
+  V1.0.15 (Aug 2026): Both V1.0.14 additions ported straight from
+                     ReportsHub with no way to isolate a single zone --
+                     correctly flagged by Tony as a real gap for this
+                     audience: a system-wide chart tells a Zone Rep
+                     nothing about their own patch. Added a Zone filter
+                     to both. Month-on-Month Completed: filter sits
+                     alongside the existing Dataset/Months selects.
+                     Priorities: filter applies uniformly across all
+                     three views (it sits above the view-conditional
+                     Dataset/Months row rather than inside it), and its
+                     selection is preserved across View changes the same
+                     way View itself already was. Both PDF exports now
+                     show which zone was selected in the header ("All
+                     Zones" or "Zone X") and in the filename, so an
+                     exported PDF is self-explanatory once shared or
+                     printed. Zone list is derived live from the loaded
+                     data, same pattern as every other zone filter in
+                     this system.
+  V1.0.14 (Aug 2026): Closed the ZoneRepReports/ReportsHub catalogue gap
+                     deliberately deferred until ReportsHub was settled.
+                     Reviewed all four reports ReportsHub has that this
+                     file didn't (MoM Reported, MoM Completed, Priorities,
+                     By Category) against what a Zone Rep actually needs
+                     -- added Priorities (strongest fit: a Zone Rep facing
+                     "why is this still open" can show how urgent the
+                     outstanding backlog actually is) and Month-on-Month
+                     Completed (a real trend line beats "trust me, it's
+                     being resolved"). Left out MoM Reported (raw
+                     complaint volume, doesn't speak to resolution) and
+                     By Category (a Board/maintenance-planning tool, not
+                     a Zone Rep one). Also found and removed dead code:
+                     renderByCategory/runByCategory/exportCategoryPDF and
+                     renderWorkByPersonForm/runWorkByPerson/exportWorkPDF
+                     had been present in this file since it was first
+                     derived from ReportsHub V1.1.1, fully functional but
+                     never wired into the catalogue or switch statement --
+                     unreachable via the UI, but technically callable via
+                     browser console. Work by Person in particular is
+                     Tony's explicit staff-sensitivity exclusion for this
+                     audience, so removing the dead code (not just leaving
+                     it unreachable) actually closes that gap rather than
+                     just hiding it. renderMoMReported() wrapper also
+                     removed (unused, since only Completed is wired) --
+                     renderMoM(mode) and exportMoMPDF(mode) themselves
+                     stay generic since Completed needs them.
+  V1.0.13 (Aug 2026): Extended to Programmed Works, raised by Tony -- same
+                     expand-row pattern as Unit Problem History/Open
+                     Problems (own id namespace, pwRow/pwDetail). Labelled
+                     generically as "Notes" since this report spans both
+                     open (Programmed) and completed (Programmed-
+                     Completed) records, rather than "Resolution" or
+                     "Progress" which each only fit one status. No
+                     separate completion-date meta line needed here (the
+                     on-screen table and PDF already have a dedicated
+                     Completed column). PDF prints a wrapped "Notes:"
+                     line under any record with comments, same approach
+                     as the other three reports.
+  V1.0.12 (Aug 2026): Unit History PDF wasn't showing the completion date
+                     -- the on-screen expandable row always shows
+                     "Completed <date> · <person>" for completed records
+                     regardless of whether there's a resolution note, but
+                     the PDF only ever drew anything extra when a note
+                     existed, and even then never printed the completion
+                     date at all. PDF now matches on-screen behaviour:
+                     completed records get the meta line whether or not
+                     they have a note. Open Problems PDF untouched --
+                     it only ever contains open records, so this
+                     situation can't occur there.
+  V1.0.11 (Aug 2026): Two fixes raised by Tony. (1) By Zone's High
+                     Priority column removed -- it counted High priority
+                     records regardless of status (open, completed or
+                     cancelled all included), so it didn't tell a Zone
+                     Rep what's actually urgent right now; removed rather
+                     than redefined, per Tony's steer. (2) Category
+                     column wasn't wrapping in PDF exports -- every
+                     report's PDF drew Category with a single
+                     non-wrapping pdf.text() call in a fixed-width
+                     column, so long category names overflowed into the
+                     neighbouring column. Same copy-pasted pattern
+                     existed in all five report PDFs (Unit History, Open
+                     Problems, Keyword Search, Work by Person, Programmed
+                     Works), fixed in the same pass rather than just the
+                     one Tony hit. Added a shared pdfCategoryLines()
+                     helper; row height now grows to fit wrapped Category
+                     text (and, on Unit History/Open Problems, still
+                     accounts for wrapped resolution/progress notes on
+                     top of that).
+  V1.0.10 (Aug 2026): By Zone table's Total/Open/Completed didn't
+                     reconcile -- Total counted every status including
+                     Cancelled, but Open explicitly excludes Cancelled
+                     (isOpen() = not completed AND not cancelled) and
+                     Completed only counts exact "Completed", so
+                     cancelled records vanished from the visible columns
+                     while still being counted in Total. Spotted by Tony
+                     doing the arithmetic himself on a Zone 5 total that
+                     didn't add up. Added an explicit Cancelled column
+                     (on-screen table and PDF) so the numbers reconcile
+                     without mental subtraction; subheading now states
+                     the identity directly (Total = Open + Completed +
+                     Cancelled).
+  V1.0.9 (Aug 2026): Extended to Open Problems, raised by Tony -- same
+                     expand-row pattern as Unit Problem History's V1.0.8
+                     ("Progress notes" instead of "Resolution notes",
+                     since these are open records, not yet closed).
+                     Generalised the V1.0.8 CSS from uh-* to report-
+                     agnostic exp-* class names first so both reports
+                     share one set of styles rather than duplicating it;
+                     Unit Problem History's markup updated to match, no
+                     behaviour change there. Own id namespace
+                     (opRow/opDetail vs uhRow/uhDetail) so the two
+                     reports' expand states don't clash. PDF export
+                     prints a wrapped "Progress:" line under any record
+                     with comments, same approach as Unit History's PDF.
+                     Also added a Category filter dropdown, options
+                     derived live from the loaded FaultLog data (same
+                     pattern as the existing Zone filter) rather than a
+                     hardcoded list, so it can't drift from what
+                     categories actually exist.
+  V1.0.8 (Aug 2026): Unit Problem History now surfaces resolution detail
+                     -- raised by Tony after a Zone Rep relayed resident
+                     complaints about faults being closed without real
+                     resolution, and no report showed enough to check
+                     that claim. On-screen: click any row to expand a
+                     detail strip showing the comments field ("Resolution
+                     notes") plus completion date/assignee, without
+                     adding a column to an already-8-column table or
+                     resorting to a modal. PDF export: prints an italic
+                     wrapped "Resolution:" line under any record that has
+                     comments -- paper has room the on-screen table
+                     doesn't, so every record with a note gets one, not
+                     just the one currently expanded on screen. Only this
+                     report changed; Open Problems and Keyword Search
+                     left as-is pending Tony's steer on scope.
+  V1.0.7 (Aug 2026): Same page-open speed fix as ReportsHub V1.1.8 (this
+                     file is derived from it). Network waterfall showed
+                     jsPDF and html2canvas (both @latest on unpkg, so
+                     effectively uncacheable) stalling page-interactive
+                     by ~14s each, on every open. html2canvas removed
+                     entirely -- confirmed unused anywhere in this file.
+                     jsPDF pinned to 4.2.1 and lazy-loaded on first export
+                     click across all 8 export functions. Also picks up
+                     Explorer V1.3.1's unitPrimaryName fix on the lean
+                     payload -- no frontend change needed, this file
+                     already reads the field correctly.
+  V1.0.6 (Aug 2026): Same lean=1 wiring as ReportsHub V1.1.7 (this file
+                     is derived from it). Confirmed safe first: no field
+                     lean mode omits is referenced anywhere in this file.
+                     On top of V1.0.5's retry/sequential fix -- that
+                     solved delivery failures, this addresses payload
+                     size, which testing showed was independently
+                     causing very long (25-80s) load times even on
+                     successful loads.
+  V1.0.5 (Aug 2026): Same root-cause fix as ReportsHub V1.1.6 (this file
+                     is derived from it). The intermittent load failures
+                     were never slowness -- Apps Script's one-time
+                     googleusercontent redirect occasionally goes stale
+                     or serves an error page, and that response never
+                     executes the callback, so no timeout length helps
+                     (V1.0.4's 120s proved it). DesktopExplorer hits the
+                     same endpoints reliably because it retries and loads
+                     them sequentially. Fix: timeout reverted to 30s per
+                     attempt; retry-with-backoff (2 retries, 2s) on
+                     timeout, onerror and dead response; the two Explorer
+                     calls now sequential (dropdown fetch stays parallel,
+                     different deployment); onload dead-response
+                     detection fails the attempt fast.
+  V1.0.4 (Aug 2026): Same fix applied to ReportsHub.html (this file is
+                     derived from it) -- getLegacyLogData was timing out
+                     (30s) even though the data genuinely loads, just
+                     slowly (confirmed via Desktop Explorer's "All Data"
+                     succeeding on the same underlying data). Raised
+                     timeout to 120s as an immediate mitigation.
+                     Provisional value, not measured against a real
+                     worst-case pull time. Also added a script.onerror
+                     handler -- this file had never had one, same gap
+                     ReportsHub.html's V1.1.4 fixed; genuine network
+                     failures were previously waiting out the full
+                     timeout instead of failing fast. Uses the existing
+                     settled-guard, so no new race condition.
+  V1.0.3 (Aug 2026): Priority and Assigned To dropdowns were hardcoded
+                     (Priority: static High/Medium/Low, actually missing
+                     the Urgent level entirely; Assigned To: derived from
+                     whoever happened to have assignments in the currently
+                     loaded data, so someone with zero current assignments
+                     could never be selected). Both now sourced from the
+                     Dropdowns sheet via MaintenanceModule's backend
+                     (getDropdownOptions) -- reusing that existing,
+                     working lookup rather than duplicating Dropdowns-
+                     sheet logic on Explorer's backend. Same fallback
+                     values as MaintenanceModule itself if the call fails.
+                     Raised by Tony; same issue found and fixed in
+                     ReportsHub.html (which this module was derived from).
+  V1.0.2 (Aug 2026): System-wide JSONP audit fix -- makeRequest() deleted
+                     its callback on timeout/success instead of replacing
+                     it with a no-op, with no settled-guard, so a
+                     genuinely late cold-start response could throw
+                     "rh_cb_... is not defined" in console. Identical bug
+                     and fix to ReportsHub.html, which this module was
+                     derived from. No script.onerror handler exists
+                     (unchanged, not part of this fix -- network failure
+                     just waits out the 30s timeout, same as ReportsHub).
+                     No functional change to report generation.
+  V1.0.1 (May 2026): Programmed Works added to catalogue and switch.
+  V1.0.0 (May 2026): Initial release. Derived from ReportsHub V1.1.1.
+=====================================================================
+-->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Zone Reports - Lake Illawong</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+    <!-- jsPDF loaded lazily on first export click (see loadPdfLib()) rather
+         than blocking page open -- Network waterfall showed it and
+         html2canvas together stalling page-interactive by 14s. html2canvas
+         removed entirely (v1.0.7): confirmed unused anywhere in this file --
+         PDF export uses jsPDF's own text/table drawing, not the screenshot
+         approach html2canvas would support. Pinned to 4.2.1 instead of
+         @latest so the browser can actually cache it between visits. -->
+    <link rel="stylesheet" href="lake.css">
+    <script src="theme.js"></script>
+    <style>
+        /* Only what is special to this page - everything else is in lake.css */
+        .container { max-width: var(--lake-w-wide); }
+        .layout { display: grid; grid-template-columns: 280px minmax(0, 1fr); gap: 20px; align-items: start; }
+        .catalogue { position: sticky; top: 20px; padding: 20px; margin: 0; }
+        .report-panel { min-height: 500px; padding: 28px; margin: 0; }
+        .report-heading { font-size: 1.3rem; font-weight: 700; margin-bottom: 6px; }
+        .report-subheading { font-size: 0.85rem; color: var(--lake-muted); margin-bottom: 24px; }
+        .report-icon { font-size: 1.1rem; }
+        .results-area { margin-top: 8px; }
+        .chart-wrap { margin-bottom: 16px; }
+        .highlight { background: #fef08a; color: #713f12; padding: 0 2px; }
+        @media (max-width: 900px) {
+            .layout { grid-template-columns: minmax(0, 1fr); }
+            .catalogue { position: static; }
+        }
+    </style>
+<script src="ApiClient.js"></script>
+<script src="VerificationModal.js"></script>
+</head>
+<body>
+<div class="container">
+
+    <!-- HEADER -->
+    <div class="header">
+        <div class="header-content">
+            <div class="logo-container">
+                <img src="logo.png" alt="Lake Illawong Logo" class="logo-image">
+            </div>
+            <div class="header-text">
+                <div class="header-title">&#128196; Zone Reports</div>
+                <div class="header-subtitle">On-Demand Report Generation</div>
+            </div>
+        </div>
+        <div class="header-divider"></div>
+    </div>
+
+    <button class="btn-back-glass" onclick="window.location.href='ZoneRepPortalTheme.html'">&#8592; Back to Portal</button>
+
+    <div class="layout">
+
+        <!-- ── CATALOGUE ─────────────────────────────── -->
+        <div class="glass-panel catalogue">
+            <div class="menu-title">Report Catalogue</div>
+
+            <div class="data-status" id="dataStatus">
+                <span class="status-dot loading"></span>
+                <span id="dataStatusText">Loading data...</span>
+            </div>
+
+            <div class="menu-title">Location</div>
+            <select id="locationFilter" class="glass-select" style="width:100%;margin-bottom:16px;" onchange="setLocationFilter(this.value)">
+                <option value="all">All locations</option>
+                <option value="units">Units only</option>
+                <option value="common">Clubhouse &amp; Common Areas only</option>
+            </select>
+
+            <div class="report-item active" onclick="selectReport('unit-history')" id="cat-unit-history">
+                <span class="report-icon">🏠</span>Unit Problem History
+            </div>
+            <div class="report-item" onclick="selectReport('open-problems')" id="cat-open-problems">
+                <span class="report-icon">🔓</span>Open Problems
+            </div>
+            <div class="report-item" onclick="selectReport('backlog-aging')" id="cat-backlog-aging">
+                <span class="report-icon">⏳</span>Backlog Aging
+            </div>
+
+            <div class="menu-divider"></div>
+
+            <div class="report-item" onclick="selectReport('trends')" id="cat-trends">
+                <span class="report-icon">📊</span>Trends
+            </div>
+            <div class="report-item" onclick="selectReport('mom-completed')" id="cat-mom-completed">
+                <span class="report-icon">📉</span>Month-on-Month Completed
+            </div>
+            <div class="report-item" onclick="selectReport('priorities')" id="cat-priorities">
+                <span class="report-icon">🚦</span>Priorities
+            </div>
+
+            <div class="menu-divider"></div>
+
+            <div class="report-item" onclick="selectReport('top-units')" id="cat-top-units">
+                <span class="report-icon">🏘️</span>Top Units
+            </div>
+            <div class="report-item" onclick="selectReport('by-zone')" id="cat-by-zone">
+                <span class="report-icon">🗺️</span>By Zone
+            </div>
+            <div class="report-item" onclick="selectReport('keyword-search')" id="cat-keyword-search">
+                <span class="report-icon">🔍</span>Keyword Search
+            </div>
+
+            <div class="menu-divider"></div>
+
+            <div class="report-item" onclick="selectReport('programmed-works')" id="cat-programmed-works">
+                <span class="report-icon">📋</span>Programmed Works
+            </div>
+        </div>
+
+        <!-- ── REPORT PANEL ───────────────────────────── -->
+        <div class="glass-panel report-panel" id="reportPanel">
+            <div class="empty-state">
+                <div class="empty-state-icon">📊</div>
+                <div class="empty-state-title">Select a Report</div>
+                <div class="empty-state-description">Choose a report from the catalogue on the left. Data loads once and is cached for the session — subsequent reports are instant.</div>
+            </div>
+        </div>
+
+    </div>
+</div>
+
+<script>
+// =====================================================================
+// CONFIGURATION
+// =====================================================================
+const API_URL = 'https://script.google.com/macros/s/AKfycbzEWNgrtuamJxLUEo_dWCm9-WxoD-zDejn6LKwV3Vt8yCHv0CArlBVtzj1ad_JM0A6N/exec';
+
+// Dropdown options (Priority, Assigned To) are sourced from MaintenanceModule's
+// backend rather than duplicated here -- it already reads the Dropdowns sheet
+// and is the canonical source other modules use for these lists.
+const DROPDOWN_API_URL = 'https://script.google.com/macros/s/AKfycbxtdMfxB5b1F5K401X0lJxnK2-DGkiG2zYZNukJvAHx0K1AqgPTMIdiunwS3etm0FOL/exec';
+let dropdownOptions = { priorities: [], assignedTo: [] };
+
+// =====================================================================
+// DATA CACHE
+// =====================================================================
+let currentData    = [];    // FaultLog records — Programmed excluded
+let legacyData     = [];    // LegacyLog records — Programmed excluded — loaded on demand
+let allData        = [];    // currentData alone until legacy loads, then currentData+legacyData
+let programmedData = [];    // Programmed + Programmed-Completed (current only)
+
+// Location filter (V1.2.0) -- one setting for every report. The three raw pools
+// below hold everything as loaded; currentData/legacyData/allData/
+// programmedData above are always the filtered view of them, rebuilt by
+// applyLocationFilter(), so no individual report needed to change.
+let rawCurrentAll    = [];
+let rawLegacyAll     = [];
+let rawProgrammedAll = [];
+let locationFilter   = 'all';   // 'all' | 'units' | 'common' -- default as before
+
+// Clubhouse and Common Areas are the two non-residential locations
+// (same two values CommonAreasQueue filters on).
+function isClubOrCommon(p) {
+    return /^(clubhouse|common areas?)$/i.test(String((p && p.unitNumber) || '').trim());
+}
+function locationKeep(p) {
+    if (locationFilter === 'all') return true;
+    return locationFilter === 'units' ? !isClubOrCommon(p) : isClubOrCommon(p);
+}
+function applyLocationFilter() {
+    currentData    = rawCurrentAll.filter(locationKeep);
+    legacyData     = rawLegacyAll.filter(locationKeep);
+    programmedData = rawProgrammedAll.filter(locationKeep);
+    allData        = [...currentData, ...legacyData];
+}
+function locationLabel() {
+    return locationFilter === 'units' ? 'Units only'
+         : locationFilter === 'common' ? 'Clubhouse & Common Areas only'
+         : 'All locations';
+}
+function setLocationFilter(v) {
+    locationFilter = v;
+    if (!dataLoaded) return;
+    applyLocationFilter();
+    runCurrentReport();
+}
+// Shown at the top of every report while a filter is active, so a filtered
+// screen can't be mistaken for the full picture; exported PDFs say it in
+// their footer.
+function locationNoteHtml() {
+    if (locationFilter === 'all') return '';
+    const what = locationFilter === 'units'
+        ? 'Units only &mdash; Clubhouse and Common Areas are excluded.'
+        : 'Clubhouse &amp; Common Areas only &mdash; residential units are excluded.';
+    return `<div style="background:var(--glass-bg);border:1px solid var(--glass-border);border-radius:2px;padding:8px 12px;margin-bottom:16px;font-size:0.8rem;color:var(--glass-text-muted);">&#128205; Location filter active: ${what} Change it in the sidebar.</div>`;
+}
+function pdfLocationNote() {
+    return locationFilter === 'all' ? '' : '  |  Locations: ' + locationLabel();
+}
+let dataLoaded     = false; // true once CURRENT data has loaded (see legacyDataLoaded for legacy)
+let legacyDataLoaded = false;
+let legacyLoadPromise = null;
+let activeReport   = null;
+let activeChart    = null;
+
+function isProgrammed(p) {
+    const s = (p.problemStatus || '').toLowerCase();
+    return s === 'programmed' || s === 'programmed-completed';
+}
+
+// =====================================================================
+// PDF LIBRARY LAZY LOAD (v1.0.7)
+// =====================================================================
+// jsPDF is only needed when a report is actually exported, not to open the
+// module -- loading it up front was adding ~14s of stalled network wait to
+// every page open (confirmed via Network waterfall). Injected on first
+// export click instead; cached in-browser and on subsequent calls resolves
+// immediately since window.jspdf already exists.
+let pdfLibPromise = null;
+function loadPdfLib() {
+    if (window.jspdf) return Promise.resolve();
+    if (pdfLibPromise) return pdfLibPromise;
+    pdfLibPromise = new Promise((resolve, reject) => {
+        const script = document.createElement('script');
+        script.src = 'https://unpkg.com/jspdf@4.2.1/dist/jspdf.umd.min.js';
+        script.onload = () => resolve();
+        script.onerror = () => { pdfLibPromise = null; reject(new Error('Failed to load jsPDF')); };
+        document.body.appendChild(script);
+    });
+    return pdfLibPromise;
+}
+
+// Wraps a Category cell's text to fit its PDF column width (v1.0.11) --
+// every report's PDF table drew Category with a single non-wrapping
+// pdf.text() call, so any category name too long for its column overflowed
+// straight into the neighbouring Description column instead of wrapping.
+// Used by all five report PDF exports that have a Category column.
+function pdfCategoryLines(pdf, category, colWidthMm) {
+    return pdf.splitTextToSize(String(category || '—'), colWidthMm - 2);
+}
+
+// =====================================================================
+// DATA LOADING (via shared ApiClient.js, v1.1.0)
+// =====================================================================
+// All API calls go through ApiClient.call(baseUrl, action, params), which
+// owns the JSONP transport: 30s timeout, 3 retries on reads, settled-guard,
+// no-op callback cleanup. The private makeRequest() that used to live here
+// is gone. lean=1 requests Explorer V1.3's stripped-down payload on
+// getFaultLogData/getLegacyLogData (safe here, this file doesn't reference
+// any field lean mode omits). Callers still check response.success
+// themselves -- the client only handles transport.
+
+// Fetches Priority and Assigned To lists from the Dropdowns sheet via
+// MaintenanceModule's backend. Falls back to the same defaults
+// MaintenanceModule itself falls back to, so behaviour degrades the same
+// way in both places if the sheet is ever empty or the call fails.
+async function fetchDropdownOptions() {
+    try {
+        const response = await ApiClient.call(DROPDOWN_API_URL, 'getDropdownOptions');
+        if (response && response.success && response.data) {
+            dropdownOptions = {
+                priorities: (response.data.priorities && response.data.priorities.length)
+                    ? response.data.priorities : ['Low', 'Medium', 'High', 'Urgent'],
+                assignedTo: (response.data.assignedTo && response.data.assignedTo.length)
+                    ? response.data.assignedTo : ['Ben', 'David', 'Jade', 'Residents Committee']
+            };
+            return;
+        }
+    } catch (err) {
+        console.warn('Dropdown options fetch failed, using fallback values:', err);
+    }
+    dropdownOptions = {
+        priorities: ['Low', 'Medium', 'High', 'Urgent'],
+        assignedTo: ['Ben', 'David', 'Jade', 'Residents Committee']
+    };
+}
+
+async function loadAllData() {
+    setDataStatus('loading', 'Loading FaultLog...');
+    try {
+        // Current data only on first paint; legacy loads on demand -- same
+        // pattern DesktopExplorer already uses, and ReportsHub V1.1.19.
+        // Previously this function waited on getFaultLogData +
+        // getLegacyLogData + getDropdownOptions all three before any
+        // report could run, so one slow/blocked leg held up the whole
+        // page regardless of which dataset a report actually needed.
+        // fetchDropdownOptions() already has hardcoded fallback values if
+        // it fails, so it's fire-and-forget here too -- nothing should
+        // wait on it either.
+        fetchDropdownOptions();
+
+        const cr = await ApiClient.call(API_URL, 'getFaultLogData', { lean: 1 });
+        const rawCurrent = (cr && cr.success) ? (cr.data || []) : [];
+
+        // Split programmed works out into their own pool
+        rawProgrammedAll = rawCurrent.filter(isProgrammed);
+        rawCurrentAll    = rawCurrent.filter(p => !isProgrammed(p));
+        dataLoaded       = true;
+        applyLocationFilter();  // legacy folded in once ensureLegacyData() resolves
+
+        // Status always reports what was loaded, not what the Location filter shows
+        setDataStatus('loaded',
+            `&#10003; ${rawCurrentAll.length} current + ${rawProgrammedAll.length} programmed loaded &middot; legacy loads on request`);
+
+        // Auto-run the default report
+        runCurrentReport();
+
+    } catch (err) {
+        setDataStatus('error', '&#9888; Failed to load data. Check connection.');
+        console.error('ZoneRepReports load error:', err);
+    }
+}
+
+// Fetches LegacyLog once, on demand -- the first time a report's Dataset
+// selector is switched to "Current + Legacy" or "Legacy only". A call
+// while one is already in flight reuses the same promise so several
+// reports switching around the same time don't fire duplicate requests.
+// Drives the sidebar status directly, so it stays an accurate reflection
+// of what's actually loaded rather than freezing at whatever it said
+// right after the initial load.
+async function ensureLegacyData() {
+    if (legacyDataLoaded) return;
+    if (legacyLoadPromise) return legacyLoadPromise;
+    setDataStatus('loading', 'Loading legacy data...');
+    legacyLoadPromise = (async () => {
+        try {
+            const lr = await ApiClient.call(API_URL, 'getLegacyLogData', { lean: 1 });
+            const rawLegacy = (lr && lr.success) ? (lr.data || []) : [];
+            rawLegacyAll = rawLegacy.filter(p => !isProgrammed(p));
+            legacyDataLoaded = true;
+            applyLocationFilter();
+            setDataStatus('loaded',
+                `&#10003; ${rawCurrentAll.length} current + ${rawLegacyAll.length} legacy + ${rawProgrammedAll.length} programmed loaded`);
+        } catch (err) {
+            setDataStatus('loaded',
+                `&#10003; ${rawCurrentAll.length} current + ${rawProgrammedAll.length} programmed loaded &middot; legacy unavailable`);
+            throw err;
+        }
+    })();
+    try {
+        await legacyLoadPromise;
+    } finally {
+        legacyLoadPromise = null;
+    }
+}
+
+// Shared guard for the report run-functions whose Dataset selector can
+// request legacy data ("all"/"legacy"). Shows a brief loading state and
+// re-invokes the caller once legacy has arrived. Returns true if the
+// caller should stop now (fetch under way) -- false means proceed
+// immediately ("current" selected, or legacy is already loaded).
+// Legacy records all predate this system going live, so a Dataset choice
+// that includes legacy paired with anything but "All time" almost always
+// shows a near-empty result with no obvious reason why -- Tony hit this
+// exact confusion on Top Units (Period still "Last 12 months" after
+// switching Dataset). Forcing Period back to "All time" the moment
+// Dataset stops being "Current only" removes the trap without removing
+// the ability to narrow it back down afterwards -- that's a deliberate
+// choice at that point, not a silent one.
+function syncPeriodThenRun(datasetElId, monthsElId, runFn) {
+    const datasetEl = document.getElementById(datasetElId);
+    const monthsEl = document.getElementById(monthsElId);
+    if (datasetEl && monthsEl && datasetEl.value !== 'current' && monthsEl.value !== 'all') {
+        monthsEl.value = 'all';
+        if (monthsElId === 'zoneMonths') toggleZoneCustomRange();
+    }
+    runFn();
+}
+
+function needsLegacyWait(dataset, resultsElId, rerunFn) {
+    if (dataset === 'current' || legacyDataLoaded) return false;
+    const el = document.getElementById(resultsElId);
+    if (el) {
+        el.innerHTML = `<div class="empty-state"><div class="loading-spinner"></div>
+            <div class="empty-state-title">Loading legacy data...</div>
+            <div class="empty-state-description">Historical records are fetched the first time they're needed.</div></div>`;
+    }
+    ensureLegacyData().then(rerunFn).catch(() => {
+        const el2 = document.getElementById(resultsElId);
+        if (el2) el2.innerHTML = `<div class="empty-state"><div class="empty-state-title">&#9888; Legacy data unavailable</div>
+            <div class="empty-state-description">Could not load legacy records — try again, or switch Dataset to "Current only".</div></div>`;
+    });
+    return true;
+}
+
+function setDataStatus(state, text) {
+    const container = document.getElementById('dataStatus');
+    const dot  = document.querySelector('.status-dot');
+    const span = document.getElementById('dataStatusText');
+    dot.className  = 'status-dot ' + state;
+    span.innerHTML = text;
+    if (container) {
+        container.classList.toggle('is-loading', state === 'loading');
+        container.classList.toggle('is-error', state === 'error');
+    }
+}
+
+// =====================================================================
+// CATALOGUE NAVIGATION
+// =====================================================================
+let currentReportId = 'unit-history';
+
+function selectReport(reportId) {
+    // Update catalogue active state
+    document.querySelectorAll('.report-item').forEach(el => el.classList.remove('active'));
+    document.getElementById('cat-' + reportId).classList.add('active');
+    currentReportId = reportId;
+
+    if (!dataLoaded) {
+        showPanel(`
+            <div class="empty-state">
+                <div class="loading-spinner"></div>
+                <div class="empty-state-title">Loading data...</div>
+                <div class="empty-state-description">Please wait while records are fetched.</div>
+            </div>`);
+        return;
+    }
+    runCurrentReport();
+}
+
+function runCurrentReport() {
+    // Destroy any existing chart
+    if (activeChart) { activeChart.destroy(); activeChart = null; }
+
+    switch (currentReportId) {
+        case 'unit-history':      renderUnitHistoryForm();   break;
+        case 'open-problems':     renderOpenProblems();       break;
+        case 'backlog-aging':     renderBacklogAging();       break;
+        case 'trends':            renderTrends();             break;
+        case 'mom-completed':     renderMoMCompleted();       break;
+        case 'priorities':        renderPriorities();         break;
+        case 'top-units':         renderTopUnits();           break;
+        case 'by-zone':           renderByZone();             break;
+        case 'keyword-search':    renderKeywordForm();        break;
+        case 'programmed-works':  renderProgrammedWorks();    break;
+    }
+}
+
+function showPanel(html) {
+    document.getElementById('reportPanel').innerHTML = locationNoteHtml() + html;
+}
+
+// =====================================================================
+// HELPERS
+// =====================================================================
+function fmt(dateStr) {
+    if (!dateStr) return '—';
+    const d = new Date(dateStr);
+    if (isNaN(d)) return dateStr;
+    return d.toLocaleDateString('en-AU', { day: '2-digit', month: 'short', year: 'numeric' });
+}
+
+function statusBadge(s) {
+    if (!s) return '';
+    const map = {
+        'completed':   'badge-completed',
+        'reported':    'badge-open',
+        'in progress': 'badge-inprogress',
+        'assigned':    'badge-inprogress',
+        'cancelled':   'badge-cancelled'
+    };
+    const cls = map[s.toLowerCase()] || 'badge-open';
+    return `<span class="badge ${cls}">${s}</span>`;
+}
+
+function priorityBadge(p) {
+    if (!p) return '—';
+    const map = { 'urgent': 'badge-urgent', 'high': 'badge-high', 'medium': 'badge-medium', 'low': 'badge-low' };
+    const cls = map[p.toLowerCase()] || '';
+    return `<span class="badge ${cls}">${p}</span>`;
+}
+
+function monthLabel(dateStr) {
+    const d = new Date(dateStr);
+    return isNaN(d) ? null : d.toLocaleDateString('en-AU', { month: 'short', year: 'numeric' });
+}
+
+function normaliseUnit(u) {
+    return (u || '').toString().toUpperCase().replace(/^UNIT\s*/i, '').trim();
+}
+
+function isCompleted(p) { return (p.problemStatus || '').toLowerCase() === 'completed'; }
+function isOpen(p) { return !isCompleted(p) && (p.problemStatus || '').toLowerCase() !== 'cancelled'; }
+
+// =====================================================================
+// REPORT 1 — UNIT PROBLEM HISTORY
+// =====================================================================
+function renderUnitHistoryForm() {
+    showPanel(`
+        <div class="report-heading">🏠 Unit Problem History</div>
+        <div class="report-subheading">Full problem history for a single unit across current and legacy records.</div>
+        <div class="filter-row">
+            <div class="filter-group">
+                <span class="filter-label">Unit</span>
+                <input type="text" id="uhUnit" class="glass-input" placeholder="e.g. 34" style="width:100px;"
+                    onkeydown="if(event.key==='Enter') runUnitHistory()">
+            </div>
+            <div class="filter-group">
+                <span class="filter-label">Dataset</span>
+                <select id="uhDataset" class="glass-select">
+                    <option value="all">Current + Legacy</option>
+                    <option value="current">Current only</option>
+                    <option value="legacy">Legacy only</option>
+                </select>
+            </div>
+            <button class="btn-primary" onclick="runUnitHistory()">Run Report</button>
+            <button class="glass-btn" id="uhPdfBtn" onclick="exportUnitHistoryPDF()" style="display:none;">&#8595; PDF</button>
+        </div>
+        <div class="results-area" id="uhResults">
+            <div class="empty-state">
+                <div class="empty-state-icon">🏠</div>
+                <div class="empty-state-description">Enter a unit number and click Run Report.</div>
+            </div>
+        </div>`);
+}
+
+let uhData = [];
+
+function runUnitHistory() {
+    const unit    = document.getElementById('uhUnit').value.trim();
+    const dataset = document.getElementById('uhDataset').value;
+    if (!unit) { alert('Please enter a unit number.'); return; }
+    if (!dataLoaded) { alert('Data is still loading — please wait a moment and try again.'); return; }
+    if (needsLegacyWait(dataset, 'uhResults', runUnitHistory)) return;
+
+    const search = normaliseUnit(unit);
+    const pool   = dataset === 'current' ? (currentData || [])
+                 : dataset === 'legacy'  ? (legacyData  || [])
+                 : (allData || []);
+
+    uhData = pool.filter(p => normaliseUnit(p.unitNumber) === search)
+                 .sort((a,b) => new Date(b.timestamp) - new Date(a.timestamp));
+
+    const el = document.getElementById('uhResults');
+
+    if (!uhData.length) {
+        el.innerHTML = `<div class="empty-state"><div class="empty-state-icon">🔍</div>
+            <div class="empty-state-title">No Records Found</div>
+            <div class="empty-state-description">Unit ${unit} has no problems recorded in the selected dataset.</div></div>`;
+        document.getElementById('uhPdfBtn').style.display = 'none';
+        return;
+    }
+
+    const open      = uhData.filter(isOpen).length;
+    const completed = uhData.filter(isCompleted).length;
+    const resName   = uhData[0].unitPrimaryName || '—';
+
+    el.innerHTML = `
+        <div class="stats-row">
+            <div class="stat-card"><div class="stat-value">${uhData.length}</div><div class="stat-label">Total</div></div>
+            <div class="stat-card"><div class="stat-value">${open}</div><div class="stat-label">Open</div></div>
+            <div class="stat-card"><div class="stat-value">${completed}</div><div class="stat-label">Completed</div></div>
+        </div>
+        <div class="table-container">
+            <table class="data-table">
+                <thead><tr>
+                    <th>Date</th><th>ID</th><th>Category</th><th>Description</th>
+                    <th>Priority</th><th>Status</th><th>Assigned To</th><th></th>
+                </tr></thead>
+                <tbody>
+                    ${uhData.map((p, idx) => `<tr class="exp-row" id="uhRow${idx}" onclick="toggleUhDetail(${idx})">
+                        <td style="white-space:nowrap">${fmt(p.timestamp)}</td>
+                        <td style="white-space:nowrap;font-size:0.75rem;color:#6b7280">${p.internalId || '—'}</td>
+                        <td>${p.category || '—'}${p.subCategory ? '<br><span style="font-size:0.75rem;color:#6b7280">'+p.subCategory+'</span>' : ''}</td>
+                        <td>${p.problemDescription || '—'}</td>
+                        <td>${priorityBadge(p.problemPriority)}</td>
+                        <td>${statusBadge(p.problemStatus)}</td>
+                        <td>${p.assignedTo || '—'}</td>
+                        <td class="exp-chev" id="uhChev${idx}">&#9662;</td>
+                    </tr>
+                    <tr id="uhDetail${idx}" style="display:none;">
+                        <td colspan="8" class="exp-detail-cell">
+                            <div class="exp-detail-label">Resolution notes</div>
+                            <div class="exp-detail-text">${p.comments || 'No notes recorded.'}</div>
+                            ${(p.completionDate && isCompleted(p)) ? `<div class="exp-detail-meta">Completed ${fmt(p.completionDate)}${p.assignedTo ? ' &middot; ' + p.assignedTo : ''}</div>` : ''}
+                        </td>
+                    </tr>`).join('')}
+                </tbody>
+            </table>
+        </div>`;
+
+    document.getElementById('uhPdfBtn').style.display = '';
+}
+
+// Toggles the resolution-notes detail row beneath a clicked table row.
+// Row index (not internalId) is the key -- simpler and always unique
+// within a single render, since legacy internalId (LEGACY-n) and current
+// internalId formats differ and aren't guaranteed distinct across pools.
+function toggleUhDetail(idx) {
+    const row  = document.getElementById('uhRow' + idx);
+    const detail = document.getElementById('uhDetail' + idx);
+    const isOpen = detail.style.display !== 'none';
+    detail.style.display = isOpen ? 'none' : 'table-row';
+    row.classList.toggle('expanded', !isOpen);
+}
+
+async function exportUnitHistoryPDF() {
+    if (!uhData.length) return;
+    const unit    = document.getElementById('uhUnit').value.trim();
+    const resName = uhData[0].unitPrimaryName || '—';
+    await loadPdfLib();
+    const { jsPDF } = window.jspdf;
+    const pdf = new jsPDF('l', 'mm', 'a4');
+    const pw  = pdf.internal.pageSize.getWidth();
+    const ph  = pdf.internal.pageSize.getHeight();
+    let y = 15;
+
+    // Header
+    pdf.setFillColor(30, 64, 175);
+    pdf.rect(0, 0, pw, 28, 'F');
+    pdf.setTextColor(255,255,255);
+    pdf.setFontSize(14); pdf.setFont('helvetica','bold');
+    pdf.text('Lake Illawong Residential Village — Problem History Report', pw/2, 12, {align:'center'});
+    pdf.setFontSize(10); pdf.setFont('helvetica','normal');
+    pdf.text(`Unit ${unit}  |  ${resName}  |  Generated: ${new Date().toLocaleDateString('en-AU')}`, pw/2, 21, {align:'center'});
+
+    y = 36;
+    // Stats
+    const open = uhData.filter(isOpen).length;
+    const comp = uhData.filter(isCompleted).length;
+    pdf.setTextColor(30,41,59); pdf.setFontSize(9); pdf.setFont('helvetica','bold');
+    pdf.text(`Total: ${uhData.length}   Open: ${open}   Completed: ${comp}`, 14, y);
+    y += 8;
+
+    // Table header
+    const cols = ['Date','ID','Category','Sub-Cat','Description','Priority','Status','Assigned To'];
+    const widths = [22,28,25,22,70,20,24,26];
+    pdf.setFillColor(30,64,175);
+    pdf.rect(14, y, pw-28, 7, 'F');
+    pdf.setTextColor(255,255,255); pdf.setFontSize(7); pdf.setFont('helvetica','bold');
+    let x = 14;
+    cols.forEach((c,i) => { pdf.text(c, x+1, y+5); x += widths[i]; });
+    y += 7;
+
+    // Table rows. Resolution notes (v1.0.7) print as a wrapped italic line
+    // under any record that has comments -- paper has room the on-screen
+    // table doesn't, so no click-to-expand needed here, just an extra line
+    // per row. Row height is computed per-record so long notes don't
+    // overlap the next row or get cut off at a page boundary.
+    pdf.setFont('helvetica','normal'); pdf.setTextColor(55,65,81);
+    uhData.forEach((p, idx) => {
+        const hasNote = !!(p.comments && String(p.comments).trim());
+        const noteLines = hasNote ? pdf.splitTextToSize('Resolution: ' + String(p.comments).trim(), pw - 34) : [];
+        // Completion meta (v1.0.12) -- matches the on-screen expandable row,
+        // which always shows "Completed <date> · <person>" for completed
+        // records regardless of whether there's a note. The PDF previously
+        // only drew anything extra when hasNote was true, and even then
+        // never printed the completion date at all.
+        const showMeta = isCompleted(p) && !!p.completionDate;
+        const metaText = showMeta ? `Completed ${fmt(p.completionDate)}${p.assignedTo ? ' \u00b7 ' + p.assignedTo : ''}` : '';
+        const catLines = pdfCategoryLines(pdf, p.category, widths[2]);
+        const catHeight = Math.max(6, catLines.length * 3.2 + 2);
+        const noteBlockHeight = hasNote ? (noteLines.length * 3.2 + 2) : 0;
+        const metaBlockHeight = showMeta ? 4 : 0;
+        const rowHeight = catHeight + noteBlockHeight + metaBlockHeight;
+
+        if (y + rowHeight > ph - 20) { pdf.addPage(); y = 15; }
+
+        pdf.setFillColor(idx % 2 === 0 ? 248 : 255, idx % 2 === 0 ? 250 : 255, idx % 2 === 0 ? 252 : 255);
+        pdf.rect(14, y, pw-28, rowHeight, 'F');
+        x = 14;
+        const row = [
+            fmt(p.timestamp), p.internalId||'—', null, p.subCategory||'—',
+            (p.problemDescription||'—').substring(0,55), p.problemPriority||'—',
+            p.problemStatus||'—', p.assignedTo||'—'
+        ];
+        pdf.setFont('helvetica','normal'); pdf.setTextColor(55,65,81);
+        row.forEach((v,i) => {
+            pdf.setFontSize(7);
+            if (i === 2) pdf.text(catLines, x+1, y+4.2, { lineHeightFactor: 1.1 });
+            else pdf.text(String(v), x+1, y+4.2);
+            x += widths[i];
+        });
+
+        let extraY = y + catHeight + 3;
+        if (hasNote) {
+            pdf.setFontSize(6.5); pdf.setFont('helvetica','italic'); pdf.setTextColor(100,116,139);
+            pdf.text(noteLines, 15, extraY, { lineHeightFactor: 1.15 });
+            pdf.setFont('helvetica','normal'); pdf.setTextColor(55,65,81);
+            extraY += noteBlockHeight;
+        }
+        if (showMeta) {
+            pdf.setFontSize(6); pdf.setFont('helvetica','normal'); pdf.setTextColor(150,150,150);
+            pdf.text(metaText, 15, extraY);
+            pdf.setTextColor(55,65,81);
+        }
+
+        y += rowHeight;
+    });
+
+    // Footer
+    pdf.setFontSize(7); pdf.setTextColor(150,150,150);
+    pdf.text(`Lake Illawong Management Central System — Confidential`, pw/2, ph-5, {align:'center'});
+
+    pdf.save(`Unit_${unit}_Problem_History_${new Date().toISOString().slice(0,10)}.pdf`);
+}
+
+// =====================================================================
+// REPORT 2 — OPEN PROBLEMS
+// =====================================================================
+function renderOpenProblems() {
+    const zones      = [...new Set(currentData.map(p=>p.zone).filter(Boolean))].sort();
+    const categories = [...new Set(currentData.map(p=>p.category).filter(Boolean))].sort();
+    const people     = dropdownOptions.assignedTo; // sourced from Dropdowns sheet via MaintenanceModule backend
+
+    showPanel(`
+        <div class="report-heading">🔓 Open Problems</div>
+        <div class="report-subheading">All currently open problems from the active FaultLog, filterable by zone, category, priority and assigned person.</div>
+        <div class="filter-row">
+            <div class="filter-group">
+                <span class="filter-label">Zone</span>
+                <select id="opZone" class="glass-select">
+                    <option value="all">All Zones</option>
+                    ${zones.map(z=>`<option value="${z}">${z}</option>`).join('')}
+                </select>
+            </div>
+            <div class="filter-group">
+                <span class="filter-label">Category</span>
+                <select id="opCategory" class="glass-select">
+                    <option value="all">All Categories</option>
+                    ${categories.map(c=>`<option value="${c}">${c}</option>`).join('')}
+                </select>
+            </div>
+            <div class="filter-group">
+                <span class="filter-label">Priority</span>
+                <select id="opPriority" class="glass-select">
+                    <option value="all">All Priorities</option>
+                    ${dropdownOptions.priorities.map(p=>`<option value="${p}">${p}</option>`).join('')}
+                </select>
+            </div>
+            <div class="filter-group">
+                <span class="filter-label">Assigned To</span>
+                <select id="opPerson" class="glass-select">
+                    <option value="all">Anyone</option>
+                    <option value="unassigned">Unassigned</option>
+                    ${people.map(p=>`<option value="${p}">${p}</option>`).join('')}
+                </select>
+            </div>
+            <button class="btn-primary" onclick="runOpenProblems()">Run Report</button>
+            <button class="glass-btn" id="opSortBtn" onclick="toggleOpSort()">${opSortNewestFirst ? '&#128197; Newest First' : '&#128197; Oldest First'}</button>
+            <button class="glass-btn" id="opPdfBtn" onclick="exportOpenPDF()" style="display:none;">&#8595; PDF</button>
+        </div>
+        <div class="results-area" id="opResults">
+            <div class="empty-state"><div class="empty-state-icon">🔓</div>
+            <div class="empty-state-description">Set filters and click Run Report.</div></div>
+        </div>`);
+}
+
+let opData = [];
+let opSortNewestFirst = false;   // v1.1.1 -- default Oldest First, as before
+
+const OP_PRIORITY_RANK = { urgent: 0, high: 1, medium: 2, low: 3 };
+function opPriorityRank(p) {
+    const r = OP_PRIORITY_RANK[(p || '').toString().trim().toLowerCase()];
+    return r === undefined ? 4 : r;
+}
+function opTime(ts) {
+    const t = new Date(ts).getTime();
+    return isNaN(t) ? 0 : t;
+}
+
+// Oldest First / Newest First toggle (v1.1.1) -- same idea as
+// Maintenance Module's sort button; button text shows the current order.
+function toggleOpSort() {
+    opSortNewestFirst = !opSortNewestFirst;
+    const btn = document.getElementById('opSortBtn');
+    if (btn) btn.innerHTML = opSortNewestFirst ? '&#128197; Newest First' : '&#128197; Oldest First';
+    runOpenProblems();
+}
+
+function runOpenProblems() {
+    if (!dataLoaded) return;
+    const zone     = document.getElementById('opZone').value;
+    const category = document.getElementById('opCategory').value;
+    const priority = document.getElementById('opPriority').value;
+    const person   = document.getElementById('opPerson').value;
+
+    opData = currentData.filter(p => {
+        if (!isOpen(p)) return false;
+        if (zone !== 'all' && p.zone !== zone) return false;
+        if (category !== 'all' && (p.category||'') !== category) return false;
+        if (priority !== 'all' && (p.problemPriority||'') !== priority) return false;
+        if (person === 'unassigned' && p.assignedTo) return false;
+        if (person !== 'all' && person !== 'unassigned' && p.assignedTo !== person) return false;
+        return true;
+    }).sort((a,b) => {
+        // Priority first: Urgent, High, Medium, Low, anything else last
+        // (v1.1.1 -- the old (po[x]||3) lookup treated High's 0 as falsy
+        // and had no Urgent entry). Within a priority, date order follows
+        // the Oldest/Newest toggle.
+        const pa = opPriorityRank(a.problemPriority);
+        const pb = opPriorityRank(b.problemPriority);
+        if (pa !== pb) return pa - pb;
+        const ta = opTime(a.timestamp);
+        const tb = opTime(b.timestamp);
+        return opSortNewestFirst ? tb - ta : ta - tb;
+    });
+
+    const el = document.getElementById('opResults');
+    if (!opData.length) {
+        el.innerHTML = `<div class="empty-state"><div class="empty-state-icon">✅</div>
+            <div class="empty-state-title">No Open Problems</div>
+            <div class="empty-state-description">No problems match the selected filters.</div></div>`;
+        document.getElementById('opPdfBtn').style.display = 'none';
+        return;
+    }
+
+    const unasgn = opData.filter(p=>!p.assignedTo).length;
+
+    el.innerHTML = `
+        <div class="stats-row">
+            <div class="stat-card"><div class="stat-value">${opData.length}</div><div class="stat-label">Open</div></div>
+            <div class="stat-card"><div class="stat-value">${unasgn}</div><div class="stat-label">Unassigned</div></div>
+        </div>
+        <div class="table-container"><table class="data-table">
+            <thead><tr><th>Reported</th><th>Unit</th><th>Zone</th><th>Category</th><th>Description</th><th>Priority</th><th>Status</th><th>Assigned To</th><th></th></tr></thead>
+            <tbody>
+                ${opData.map((p, idx) => `<tr class="exp-row" id="opRow${idx}" onclick="toggleOpDetail(${idx})">
+                    <td style="white-space:nowrap">${fmt(p.timestamp)}</td>
+                    <td>${p.unitNumber||'—'}</td>
+                    <td>${p.zone||'—'}</td>
+                    <td>${p.category||'—'}</td>
+                    <td>${p.problemDescription||'—'}</td>
+                    <td>${priorityBadge(p.problemPriority)}</td>
+                    <td>${statusBadge(p.problemStatus)}</td>
+                    <td>${p.assignedTo||'Unassigned'}</td>
+                    <td class="exp-chev" id="opChev${idx}">&#9662;</td>
+                </tr>
+                <tr id="opDetail${idx}" style="display:none;">
+                    <td colspan="9" class="exp-detail-cell">
+                        <div class="exp-detail-label">Progress notes</div>
+                        <div class="exp-detail-text">${p.comments || 'No notes recorded.'}</div>
+                    </td>
+                </tr>`).join('')}
+            </tbody>
+        </table></div>`;
+    document.getElementById('opPdfBtn').style.display = '';
+}
+
+// Same expand pattern as Unit Problem History's toggleUhDetail -- own id
+// namespace (opRow/opDetail) so the two reports' expand states don't clash.
+function toggleOpDetail(idx) {
+    const row  = document.getElementById('opRow' + idx);
+    const detail = document.getElementById('opDetail' + idx);
+    const isOpenRow = detail.style.display !== 'none';
+    detail.style.display = isOpenRow ? 'none' : 'table-row';
+    row.classList.toggle('expanded', !isOpenRow);
+}
+
+async function exportOpenPDF() {
+    if (!opData.length) return;
+    await loadPdfLib();
+    const { jsPDF } = window.jspdf;
+    const pdf = new jsPDF('l','mm','a4');
+    const pw = pdf.internal.pageSize.getWidth();
+    const ph = pdf.internal.pageSize.getHeight();
+
+    pdf.setFillColor(30,64,175); pdf.rect(0,0,pw,28,'F');
+    pdf.setTextColor(255,255,255);
+    pdf.setFontSize(14); pdf.setFont('helvetica','bold');
+    pdf.text('Lake Illawong — Open Problems Report', pw/2, 12, {align:'center'});
+    pdf.setFontSize(10); pdf.setFont('helvetica','normal');
+    pdf.text(`Generated: ${new Date().toLocaleDateString('en-AU')}  |  ${opData.length} records`, pw/2, 21, {align:'center'});
+
+    let y = 36;
+    const cols   = ['Reported','Unit','Zone','Category','Description','Priority','Status','Assigned To'];
+    const widths = [22,16,22,28,72,20,22,26];
+
+    pdf.setFillColor(30,64,175); pdf.rect(14,y,pw-28,7,'F');
+    pdf.setTextColor(255,255,255); pdf.setFontSize(7); pdf.setFont('helvetica','bold');
+    let x=14; cols.forEach((c,i)=>{ pdf.text(c,x+1,y+5); x+=widths[i]; }); y+=7;
+
+    pdf.setFont('helvetica','normal'); pdf.setTextColor(55,65,81);
+    opData.forEach((p,idx)=>{
+        const hasNote = !!(p.comments && String(p.comments).trim());
+        const noteLines = hasNote ? pdf.splitTextToSize('Progress: ' + String(p.comments).trim(), pw - 34) : [];
+        const catLines = pdfCategoryLines(pdf, p.category, widths[3]);
+        const catHeight = Math.max(6, catLines.length * 3.2 + 2);
+        const rowHeight = catHeight + (hasNote ? (noteLines.length * 3.2 + 2) : 0);
+
+        if (y + rowHeight > ph-20) { pdf.addPage(); y=15; }
+        pdf.setFillColor(idx%2===0?248:255, idx%2===0?250:255, idx%2===0?252:255);
+        pdf.rect(14,y,pw-28,rowHeight,'F'); x=14;
+        pdf.setFont('helvetica','normal'); pdf.setTextColor(55,65,81);
+        [fmt(p.timestamp),p.unitNumber||'—',p.zone||'—',null,
+         (p.problemDescription||'').substring(0,60),p.problemPriority||'—',
+         p.problemStatus||'—',p.assignedTo||'Unassigned'
+        ].forEach((v,i)=>{
+            pdf.setFontSize(7);
+            if (i === 3) pdf.text(catLines, x+1, y+4.2, { lineHeightFactor: 1.1 });
+            else pdf.text(String(v), x+1, y+4.2);
+            x+=widths[i];
+        });
+
+        if (hasNote) {
+            pdf.setFontSize(6.5); pdf.setFont('helvetica','italic'); pdf.setTextColor(100,116,139);
+            pdf.text(noteLines, 15, y + catHeight + 3, { lineHeightFactor: 1.15 });
+            pdf.setFont('helvetica','normal'); pdf.setTextColor(55,65,81);
+        }
+
+        y += rowHeight;
+    });
+    pdf.setFontSize(7); pdf.setTextColor(150,150,150);
+    pdf.text('Lake Illawong Management Central System — Confidential' + pdfLocationNote(), pw/2, ph-5, {align:'center'});
+    pdf.save(`Open_Problems_${new Date().toISOString().slice(0,10)}.pdf`);
+}
+
+// =====================================================================
+// REPORT — BACKLOG AGING (raised by Tony, Aug 2026 -- the Board has no
+// way to see HOW LONG problems have been open, only counts and status.
+// A 269-day-old Medium priority item and a 187-day-old High priority item
+// prompted this: existing reports show "7 open" per zone with no sense
+// that one of those 7 has been open since Christmas. No formal
+// resolution target exists in this system, so this report deliberately
+// doesn't claim one -- it shows the raw distribution and states plainly
+// that no target exists, which is a stronger case for establishing one
+// than quietly asserting an arbitrary line as if it were policy.
+// =====================================================================
+function renderBacklogAging() {
+    const zones = [...new Set(currentData.map(p=>p.zone).filter(Boolean))].sort();
+
+    showPanel(`
+        <div class="report-heading">⏳ Backlog Aging</div>
+        <div class="report-subheading">How long currently open problems have actually been open (current data only). No formal resolution target exists in this system -- this shows the raw distribution as it stands, not performance against a target that was never set.</div>
+        <div class="filter-row">
+            <div class="filter-group">
+                <span class="filter-label">Zone</span>
+                <select id="baZone" class="glass-select" onchange="runBacklogAging()">
+                    <option value="all">All Zones</option>
+                    ${zones.map(z=>`<option value="${z}">${z}</option>`).join('')}
+                </select>
+            </div>
+            <div class="filter-group">
+                <span class="filter-label">Minimum Days Open</span>
+                <select id="baMinDays" class="glass-select" onchange="runBacklogAging()">
+                    <option value="0">Show all open</option>
+                    <option value="30">30+ days</option>
+                    <option value="60" selected>60+ days</option>
+                    <option value="120">120+ days</option>
+                    <option value="240">240+ days</option>
+                </select>
+            </div>
+            <button class="glass-btn" onclick="exportBacklogAgingPDF()">&#8595; PDF</button>
+        </div>
+        <div class="results-area" id="baResults"></div>`);
+
+    runBacklogAging();
+}
+
+let backlogAgingData = {};
+
+function runBacklogAging() {
+    if (!dataLoaded) return;
+    const zone    = document.getElementById('baZone').value;
+    const minDays = parseInt(document.getElementById('baMinDays').value);
+
+    // Current data only, never legacy -- legacy timestamps predate proper
+    // digitisation and legacy status is always "Unknown" rather than a
+    // genuine still-open signal, so "days open" wouldn't mean the same
+    // thing for those records. Same dataset choice Priorities' Snapshot
+    // and Open Problems already make.
+    let openPool = currentData.filter(isOpen);
+    if (zone !== 'all') openPool = openPool.filter(p => p.zone === zone);
+
+    const now = new Date();
+    const withAge = openPool.map(p => {
+        const reported = new Date(p.timestamp);
+        const days = isNaN(reported) ? null : Math.floor((now - reported) / 86400000);
+        return Object.assign({}, p, { daysOpen: days });
+    }).filter(p => p.daysOpen !== null);
+
+    // Minimum Days Open now reshapes the whole report, not just the table
+    // below it (v1.1.14 -- flagged by Tony: the chart looked identical no
+    // matter what was selected, which made the filter feel pointless).
+    // Everything -- chart, stats, table -- is computed from the same
+    // threshold-filtered set below.
+    const allOpenCount = openPool.length;
+    const filtered = withAge.filter(p => p.daysOpen >= minDays);
+
+    // Age buckets -- ProblemQueue's existing 30/60 day boundaries reused
+    // rather than inventing new ones (already established in the system,
+    // even if currently unenforced there), extended past 60 so the
+    // genuinely extreme tail (240+) can't hide inside a single "60+"
+    // bucket the way it does in ProblemQueue today. Buckets entirely
+    // below the selected threshold are dropped from the chart rather
+    // than shown as empty bars -- this is what makes the chart visibly
+    // change per selection instead of always showing the same 5 bars.
+    const allBuckets = [
+        { label: '0-29 days',    min: 0,   max: 29,       color: '#10b981' },
+        { label: '30-59 days',   min: 30,  max: 59,       color: '#f59e0b' },
+        { label: '60-119 days',  min: 60,  max: 119,      color: '#f97316' },
+        { label: '120-239 days', min: 120, max: 239,      color: '#ef4444' },
+        { label: '240+ days',    min: 240, max: Infinity, color: '#b91c1c' }
+    ];
+    const buckets = allBuckets.filter(b => b.min >= minDays);
+    buckets.forEach(b => { b.count = filtered.filter(p => p.daysOpen >= b.min && p.daysOpen <= b.max).length; });
+
+    const total = filtered.length;
+    const percentOfAll = allOpenCount ? Math.round(total/allOpenCount*100) : 0;
+    const sortedDays = filtered.map(p=>p.daysOpen).sort((a,b)=>a-b);
+    const median = sortedDays.length
+        ? (sortedDays.length % 2 ? sortedDays[(sortedDays.length-1)/2]
+           : Math.round((sortedDays[sortedDays.length/2 - 1] + sortedDays[sortedDays.length/2]) / 2))
+        : 0;
+    const oldest = sortedDays.length ? sortedDays[sortedDays.length-1] : 0;
+    const over240 = filtered.filter(p => p.daysOpen >= 240).length;
+
+    const table = [...filtered].sort((a,b)=>b.daysOpen-a.daysOpen);
+    const totalLabel = minDays === 0 ? 'Total Open' : `Open \u2265${minDays}d`;
+    backlogAgingData = { zone, minDays, totalLabel, total, allOpenCount, percentOfAll, median, oldest, over240, table };
+
+    const el = document.getElementById('baResults');
+    if (!total) {
+        el.innerHTML = `<div class="empty-state"><div class="empty-state-icon">✅</div>
+            <div class="empty-state-title">No Matching Problems</div>
+            <div class="empty-state-description">Nothing open meets the selected threshold.</div></div>`;
+        return;
+    }
+
+    el.innerHTML = `
+        <div class="stats-row">
+            <div class="stat-card"><div class="stat-value">${total}</div><div class="stat-label">${totalLabel}</div></div>
+            <div class="stat-card"><div class="stat-value">${percentOfAll}%</div><div class="stat-label">% of All Open</div></div>
+            <div class="stat-card"><div class="stat-value">${median}</div><div class="stat-label">Median Days Open</div></div>
+            <div class="stat-card"><div class="stat-value">${oldest}</div><div class="stat-label">Oldest (Days)</div></div>
+            <div class="stat-card" style="background:rgba(239,68,68,0.22);border-color:rgba(239,68,68,0.55);">
+                <div class="stat-value" style="color:#fca5a5;">${over240}</div>
+                <div class="stat-label" style="color:#fca5a5;">Open 240+ Days</div>
+            </div>
+        </div>
+        <div class="white-panel chart-wrap">
+            <div class="chart-title">Open Problems by Age${minDays > 0 ? ` (\u2265${minDays} days)` : ''}</div>
+            <canvas id="baChart" height="110"></canvas>
+        </div>
+        <div class="table-container" style="margin-top:16px;">
+            <div style="padding:10px 4px;font-size:0.85rem;color:#6b7280;">Longest Outstanding (${table.length} shown)</div>
+            <table class="data-table">
+            <thead><tr><th>Days Open</th><th>Unit</th><th>Description</th><th>Category</th><th>Zone</th><th>Priority</th><th>Assigned To</th></tr></thead>
+            <tbody>
+                ${table.map(p=>`<tr>
+                    <td><strong style="${p.daysOpen>=240?'color:#b91c1c;':''}">${p.daysOpen}</strong></td>
+                    <td>${p.unitNumber||'—'}</td>
+                    <td>${p.problemDescription||'—'}</td>
+                    <td>${p.category||'—'}</td>
+                    <td>${p.zone||'—'}</td>
+                    <td>${priorityBadge(p.problemPriority)}</td>
+                    <td>${p.assignedTo||'Unassigned'}</td>
+                </tr>`).join('')}
+            </tbody>
+        </table></div>`;
+
+    if (activeChart) { activeChart.destroy(); activeChart = null; }
+    const ctx = document.getElementById('baChart').getContext('2d');
+    activeChart = new Chart(ctx, {
+        type: 'bar',
+        data: {
+            labels: buckets.map(b=>b.label),
+            datasets: [{
+                label: 'Open Problems',
+                data: buckets.map(b=>b.count),
+                backgroundColor: buckets.map(b=>b.color),
+                borderRadius: 3
+            }]
+        },
+        options: {
+            responsive: true, plugins: { legend: { display: false } },
+            scales: { y: { beginAtZero: true, ticks: { stepSize: 1 } } }
+        }
+    });
+}
+
+async function exportBacklogAgingPDF() {
+    const chartCanvas = document.getElementById('baChart');
+    if (!chartCanvas) return;
+    await loadPdfLib();
+    const { jsPDF } = window.jspdf;
+    const pdf = new jsPDF('l','mm','a4');
+    const pw  = pdf.internal.pageSize.getWidth();
+    const ph  = pdf.internal.pageSize.getHeight();
+
+    const { zone, minDays, total, percentOfAll, median, oldest, over240, table } = backlogAgingData;
+    // Separate ASCII-safe label for the PDF -- totalLabel (used on screen)
+    // contains "≥", which jsPDF's built-in helvetica font can't render and
+    // was showing up as garbled text.
+    const totalLabelPdf = minDays === 0 ? 'Total Open' : `Open >=${minDays}d`;
+
+    pdf.setFillColor(30,64,175); pdf.rect(0,0,pw,28,'F');
+    pdf.setTextColor(255,255,255);
+    pdf.setFontSize(14); pdf.setFont('helvetica','bold');
+    pdf.text('Lake Illawong — Backlog Aging', pw/2, 12, {align:'center'});
+    pdf.setFontSize(9); pdf.setFont('helvetica','normal');
+    pdf.text(`${zone === 'all' ? 'All Zones' : 'Zone ' + zone}${minDays > 0 ? '  |  >=' + minDays + ' days' : ''}  |  Generated: ${new Date().toLocaleDateString('en-AU')}  |  No formal resolution target exists`, pw/2, 21, {align:'center'});
+
+    let y = 34;
+    pdf.setTextColor(55,65,81); pdf.setFontSize(10); pdf.setFont('helvetica','bold');
+    pdf.text(`${totalLabelPdf}: ${total} (${percentOfAll}% of all open)    Median Days Open: ${median}    Oldest: ${oldest} days    Open 240+ Days: ${over240}`, pw/2, y, {align:'center'});
+    y += 8;
+
+    const chartImg = chartCanvas.toDataURL('image/png');
+    pdf.addImage(chartImg, 'PNG', 14, y, pw-28, 70);
+    y += 78;
+
+    const widths = [22, 20, 78, 28, 18, 20, 30];
+    pdf.setFillColor(30,64,175); pdf.rect(14,y,pw-28,7,'F');
+    pdf.setTextColor(255,255,255); pdf.setFontSize(8); pdf.setFont('helvetica','bold');
+    let x = 14;
+    ['Days Open','Unit','Description','Category','Zone','Priority','Assigned To'].forEach((h,i)=>{ pdf.text(h, x+1, y+5); x+=widths[i]; });
+    y += 7;
+
+    pdf.setFont('helvetica','normal'); pdf.setTextColor(55,65,81);
+    table.forEach((p,i)=>{
+        // Description, Category, Assigned To wrap to fit their columns
+        // (v1.1.15) -- previously Description was hard-truncated at 60
+        // chars mid-word/mid-sentence, and Category had the same
+        // non-wrapping overflow issue already fixed on every other report
+        // PDF in this system, just never applied here since this report
+        // was built fresh. Days Open/Unit/Zone/Priority stay single-line
+        // -- always short, fixed-format values, genuinely never at risk.
+        const descLines = pdfCategoryLines(pdf, p.problemDescription, widths[2]);
+        const catLines  = pdfCategoryLines(pdf, p.category, widths[3]);
+        const asgLines  = pdfCategoryLines(pdf, p.assignedTo || 'Unassigned', widths[6]);
+        const maxLines  = Math.max(descLines.length, catLines.length, asgLines.length, 1);
+        const rowHeight = Math.max(6, maxLines * 3.2 + 2);
+
+        if (y + rowHeight > ph-15) { pdf.addPage(); y=15; }
+        pdf.setFillColor(i%2===0?248:255, i%2===0?250:255, i%2===0?252:255);
+        pdf.rect(14,y,pw-28,rowHeight,'F'); pdf.setFontSize(7);
+        x = 14;
+        pdf.setFont('helvetica','normal'); pdf.setTextColor(55,65,81);
+
+        const isOverdue = p.daysOpen>=240;
+        if (isOverdue) { pdf.setTextColor(127,29,29); pdf.setFont('helvetica','bold'); }
+        pdf.text(String(p.daysOpen), x+1, y+4.2);
+        if (isOverdue) { pdf.setTextColor(55,65,81); pdf.setFont('helvetica','normal'); }
+        x += widths[0];
+
+        pdf.text(p.unitNumber||'—', x+1, y+4.2); x += widths[1];
+        pdf.text(descLines, x+1, y+4.2, { lineHeightFactor: 1.1 }); x += widths[2];
+        pdf.text(catLines, x+1, y+4.2, { lineHeightFactor: 1.1 }); x += widths[3];
+        pdf.text(p.zone||'—', x+1, y+4.2); x += widths[4];
+        pdf.text(p.problemPriority||'—', x+1, y+4.2); x += widths[5];
+        pdf.text(asgLines, x+1, y+4.2, { lineHeightFactor: 1.1 }); x += widths[6];
+
+        y += rowHeight;
+    });
+
+    pdf.setFontSize(7); pdf.setTextColor(150,150,150);
+    pdf.text('Lake Illawong Management Central System — Confidential' + pdfLocationNote(), pw/2, ph-5, {align:'center'});
+    pdf.save(`Backlog_Aging_${zone==='all'?'AllZones':'Zone'+zone}_${minDays>0?minDays+'plus_days_':''}${new Date().toISOString().slice(0,10)}.pdf`);
+}
+
+// =====================================================================
+// REPORT 3 & 4 — MONTH-ON-MONTH (shared renderer, mode param)
+// =====================================================================
+// Only the Completed wrapper is wired to the catalogue -- Reported (raw
+// volume, not resolution) was deliberately left out for the Zone Rep
+// audience; see V1.0.14 changelog. renderMoM(mode) itself stays generic
+// since exportMoMPDF(mode) and the shared rendering logic need it.
+function renderMoMCompleted() { renderMoM('completed'); }
+
+function renderMoM(mode) {
+    const title = mode === 'reported' ? 'Month-on-Month Problems Reported' : 'Month-on-Month Problems Completed';
+    const icon  = mode === 'reported' ? '📈' : '📉';
+    const desc  = mode === 'reported'
+        ? 'Number of problems reported per month, optionally filtered to your zone.'
+        : 'Number of problems completed per month, optionally filtered to your zone.';
+
+    // Zone filter (v1.0.15) -- a system-wide trend line tells a Zone Rep
+    // nothing about their own patch. Preserve the selected zone across
+    // Dataset/Months changes (they call runMoM directly, not a full
+    // re-render, so momZone survives in the DOM regardless).
+    const zones = [...new Set(allData.map(p=>p.zone).filter(Boolean))].sort();
+
+    showPanel(`
+        <div class="report-heading">${icon} ${title}</div>
+        <div class="report-subheading">${desc}</div>
+        <div class="filter-row">
+            <div class="filter-group">
+                <span class="filter-label">Zone</span>
+                <select id="momZone" class="glass-select" onchange="runMoM('${mode}')">
+                    <option value="all">All Zones</option>
+                    ${zones.map(z=>`<option value="${z}">${z}</option>`).join('')}
+                </select>
+            </div>
+            <div class="filter-group">
+                <span class="filter-label">Dataset</span>
+                <select id="momDataset" class="glass-select" onchange="syncPeriodThenRun('momDataset','momMonths', () => runMoM('${mode}'))">
+                    <option value="current" selected>Current only</option>
+                    <option value="all">Current + Legacy</option>
+                    <option value="legacy">Legacy only</option>
+                </select>
+            </div>
+            <div class="filter-group">
+                <span class="filter-label">Months</span>
+                <select id="momMonths" class="glass-select" onchange="runMoM('${mode}')">
+                    <option value="12">Last 12 months</option>
+                    <option value="24">Last 24 months</option>
+                    <option value="all">All time</option>
+                </select>
+            </div>
+            <button class="glass-btn" onclick="exportMoMPDF('${mode}')">&#8595; PDF</button>
+        </div>
+        <div class="results-area" id="momResults"></div>`);
+
+    runMoM(mode);
+}
+
+let momChartData = {};
+
+function runMoM(mode) {
+    if (!dataLoaded) return;
+    const zone    = document.getElementById('momZone').value;
+    const dataset = document.getElementById('momDataset').value;
+    const months  = document.getElementById('momMonths').value;
+    if (needsLegacyWait(dataset, 'momResults', () => runMoM(mode))) return;
+    let pool      = dataset === 'current' ? currentData
+                   : dataset === 'legacy'  ? legacyData
+                   : allData;
+    if (zone !== 'all') pool = pool.filter(p => p.zone === zone);
+
+    // Build monthly counts
+    const counts = {};
+    pool.forEach(p => {
+        let dateStr = mode === 'reported' ? p.timestamp
+                    : (isCompleted(p) ? p.completionDate : null);
+        if (!dateStr) return;
+        const d = new Date(dateStr);
+        if (isNaN(d)) return;
+        const key = `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}`;
+        counts[key] = (counts[key]||0) + 1;
+    });
+
+    // V1.4.0: include months with nothing in them (shown as zero)
+    let keys = monthKeysSince(dataset === 'current' ? currentData : dataset === 'legacy' ? legacyData : allData,
+                              p => p.timestamp);
+    if (!Object.keys(counts).length) keys = [];
+    if (months !== 'all') {
+        const cutoff = new Date();
+        cutoff.setMonth(cutoff.getMonth() - parseInt(months));
+        keys = keys.filter(k => new Date(k+'-01') >= cutoff);
+    }
+
+    const labels = keys.map(k => {
+        const [y,m] = k.split('-');
+        return new Date(y, m-1).toLocaleDateString('en-AU',{month:'short',year:'numeric'});
+    });
+    const values = keys.map(k => counts[k] || 0);
+    momChartData = { labels, values, mode, keys, counts };
+
+    const total = values.reduce((a,b)=>a+b,0);
+    const avg   = keys.length ? Math.round(total/keys.length) : 0;
+    const peak  = Math.max(...values, 0);
+    const peakMonth = labels[values.indexOf(peak)] || '—';
+
+    const el = document.getElementById('momResults');
+    el.innerHTML = `
+        <div class="stats-row">
+            <div class="stat-card"><div class="stat-value">${total}</div><div class="stat-label">Total</div></div>
+            <div class="stat-card"><div class="stat-value">${avg}</div><div class="stat-label">Monthly Avg</div></div>
+            <div class="stat-card"><div class="stat-value">${peak}</div><div class="stat-label">Peak Month</div></div>
+            <div class="stat-card"><div class="stat-value" style="font-size:1rem;">${peakMonth}</div><div class="stat-label">Peak Period</div></div>
+        </div>
+        <div class="white-panel chart-wrap">
+            <div class="chart-title">${mode === 'reported' ? 'Problems Reported' : 'Problems Completed'} by Month</div>
+            <canvas id="momChart" height="120"></canvas>
+        </div>
+        <div class="table-container" style="margin-top:16px;"><table class="data-table">
+            <thead><tr><th>Month</th><th>Count</th></tr></thead>
+            <tbody>
+                ${keys.map((k,i)=>`<tr>
+                    <td>${labels[i]}</td>
+                    <td><strong>${values[i]}</strong></td>
+                </tr>`).reverse().join('')}
+            </tbody>
+        </table></div>`;
+
+    // Chart
+    if (activeChart) { activeChart.destroy(); activeChart = null; }
+    const ctx = document.getElementById('momChart').getContext('2d');
+    // Line, not bar. Curved from V1.4.0, same line settings as the Executive
+    // Dashboard's 6-Month Trend Analysis.
+    const momColor = mode === 'reported' ? 'rgba(59,130,246,1)' : 'rgba(16,185,129,1)';
+    activeChart = new Chart(ctx, {
+        type: 'line',
+        data: {
+            labels,
+            datasets: [{
+                label: mode === 'reported' ? 'Reported' : 'Completed',
+                data: values,
+                borderColor: momColor,
+                backgroundColor: momColor.replace(',1)', ',0.1)'),
+                borderWidth: 3, fill: true, tension: 0.4
+            }]
+        },
+        options: {
+            responsive: true, plugins: { legend: { display: false } },
+            scales: { y: { beginAtZero: true, ticks: { stepSize: 1 } } }
+        }
+    });
+}
+
+async function exportMoMPDF(mode) {
+    const chartCanvas = document.getElementById('momChart');
+    if (!chartCanvas) return;
+    await loadPdfLib();
+    const { jsPDF } = window.jspdf;
+    const pdf = new jsPDF('l','mm','a4');
+    const pw  = pdf.internal.pageSize.getWidth();
+    const ph  = pdf.internal.pageSize.getHeight();
+
+    pdf.setFillColor(30,64,175); pdf.rect(0,0,pw,28,'F');
+    pdf.setTextColor(255,255,255);
+    pdf.setFontSize(14); pdf.setFont('helvetica','bold');
+    const title = mode==='reported' ? 'Month-on-Month Problems Reported' : 'Month-on-Month Problems Completed';
+    pdf.text(`Lake Illawong — ${title}`, pw/2, 12, {align:'center'});
+    pdf.setFontSize(10); pdf.setFont('helvetica','normal');
+    const zoneLabel = document.getElementById('momZone').value;
+    pdf.text(`${zoneLabel === 'all' ? 'All Zones' : 'Zone ' + zoneLabel}  |  Generated: ${new Date().toLocaleDateString('en-AU')}`, pw/2, 21, {align:'center'});
+
+    // Embed chart
+    const chartImg = chartCanvas.toDataURL('image/png');
+    pdf.addImage(chartImg, 'PNG', 14, 34, pw-28, 90);
+
+    // Table
+    let y = 134;
+    const { labels, values, keys } = momChartData;
+    pdf.setFillColor(30,64,175); pdf.rect(14,y,60,7,'F');
+    pdf.setTextColor(255,255,255); pdf.setFontSize(8); pdf.setFont('helvetica','bold');
+    pdf.text('Month', 16, y+5); pdf.text('Count', 46, y+5); y+=7;
+    pdf.setFont('helvetica','normal'); pdf.setTextColor(55,65,81);
+    [...keys].reverse().forEach((k,i)=>{
+        if (y > ph-15) { pdf.addPage(); y=15; }
+        pdf.setFillColor(i%2===0?248:255, i%2===0?250:255, i%2===0?252:255);
+        pdf.rect(14,y,60,6,'F');
+        pdf.setFontSize(8);
+        pdf.text(labels[labels.length-1-i], 16, y+4.2);
+        pdf.text(String(values[values.length-1-i]), 46, y+4.2);
+        y+=6;
+    });
+    pdf.setFontSize(7); pdf.setTextColor(150,150,150);
+    pdf.text('Lake Illawong Management Central System — Confidential' + pdfLocationNote(), pw/2, ph-5, {align:'center'});
+    pdf.save(`MoM_${mode}_${zoneLabel === 'all' ? 'AllZones' : 'Zone' + zoneLabel}_${new Date().toISOString().slice(0,10)}.pdf`);
+}
+
+
+// =====================================================================
+// REPORT — PRIORITIES (raised by Tony, Aug 2026 -- companion to the two
+// Month-on-Month reports above, plus a currently-open snapshot. Intended
+// use: selected reports generated and emailed to the Board on a schedule
+// (not yet built -- that's a separate, future automation piece; this
+// report is the first building block for it).
+// =====================================================================
+const PRIORITY_ORDER  = ['Urgent','High','Medium','Low'];
+const PRIORITY_COLORS = { Urgent:'#7c3aed', High:'#ef4444', Medium:'#f59e0b', Low:'#10b981' };
+
+function renderPriorities() {
+    // Preserve the selected view/zone/priority across re-renders (the View
+    // selector itself triggers a full re-render since Reported/Completed
+    // need a Dataset+Months+Priority filter row that the Snapshot view
+    // doesn't).
+    const existingView     = document.getElementById('prView');
+    const existingZone     = document.getElementById('prZone');
+    const existingPriority = document.getElementById('prPriorityFilter');
+    const view     = existingView ? existingView.value : 'reported';
+    const zone     = existingZone ? existingZone.value : 'all';
+    const priority = existingPriority ? existingPriority.value : 'all';
+    const isSnapshot = view === 'open';
+
+    // Zone filter (v1.0.15) -- a system-wide priority chart tells a Zone
+    // Rep nothing about their own patch. Applies to all three views, so
+    // it sits above the view-conditional filters rather than inside them.
+    const zones = [...new Set(allData.map(p=>p.zone).filter(Boolean))].sort();
+
+    // Priority filter (v1.0.17) -- all priorities on one trend chart at
+    // once was messy whether stacked bar or overlapping lines. Pick one
+    // priority (or "All Priorities" combined) and show it as a single,
+    // clean bar-per-month. Only applies to the two trend views -- the
+    // Snapshot already compares priorities side by side at a single point
+    // in time, which is exactly what that bar chart is for.
+    const priorityOptions = PRIORITY_ORDER.filter(pr => allData.some(p => (p.problemPriority||'').trim() === pr))
+        .concat([...new Set(allData.map(p=>(p.problemPriority||'').trim()).filter(Boolean))]
+            .filter(pr => !PRIORITY_ORDER.includes(pr)).sort());
+
+    const desc = isSnapshot
+        ? 'Currently open problems (current data only), broken down by priority.'
+        : `Number of problems ${view === 'reported' ? 'reported' : 'completed'} per month${priority === 'all' ? ', all priorities combined' : ' — ' + priority + ' priority'}.`;
+
+    showPanel(`
+        <div class="report-heading">🚦 Priorities</div>
+        <div class="report-subheading">${desc}</div>
+        <div class="filter-row">
+            <div class="filter-group">
+                <span class="filter-label">View</span>
+                <select id="prView" class="glass-select" onchange="renderPriorities()">
+                    <option value="reported" ${view==='reported'?'selected':''}>Reported Trend</option>
+                    <option value="completed" ${view==='completed'?'selected':''}>Completed Trend</option>
+                    <option value="open" ${view==='open'?'selected':''}>Currently Open (Snapshot)</option>
+                </select>
+            </div>
+            <div class="filter-group">
+                <span class="filter-label">Zone</span>
+                <select id="prZone" class="glass-select" onchange="runPriorities()">
+                    <option value="all" ${zone==='all'?'selected':''}>All Zones</option>
+                    ${zones.map(z=>`<option value="${z}" ${zone===z?'selected':''}>${z}</option>`).join('')}
+                </select>
+            </div>
+            ${isSnapshot ? '' : `
+            <div class="filter-group">
+                <span class="filter-label">Priority</span>
+                <select id="prPriorityFilter" class="glass-select" onchange="runPriorities()">
+                    <option value="all" ${priority==='all'?'selected':''}>All Priorities</option>
+                    ${priorityOptions.map(pr=>`<option value="${pr}" ${priority===pr?'selected':''}>${pr}</option>`).join('')}
+                </select>
+            </div>
+            <div class="filter-group">
+                <span class="filter-label">Dataset</span>
+                <select id="prDataset" class="glass-select" onchange="syncPeriodThenRun('prDataset','prMonths', runPriorities)">
+                    <option value="current" selected>Current only</option>
+                    <option value="all">Current + Legacy</option>
+                    <option value="legacy">Legacy only</option>
+                </select>
+            </div>
+            <div class="filter-group">
+                <span class="filter-label">Months</span>
+                <select id="prMonths" class="glass-select" onchange="runPriorities()">
+                    <option value="12">Last 12 months</option>
+                    <option value="24">Last 24 months</option>
+                    <option value="all">All time</option>
+                </select>
+            </div>`}
+            <button class="glass-btn" onclick="exportPrioritiesPDF()">&#8595; PDF</button>
+        </div>
+        <div class="results-area" id="prResults"></div>`);
+
+    runPriorities();
+}
+
+let priorityChartData = {};
+
+function runPriorities() {
+    if (!dataLoaded) return;
+    const view = document.getElementById('prView').value;
+    if (view === 'open') runPrioritiesSnapshot();
+    else runPrioritiesTrend(view);
+}
+
+function runPrioritiesTrend(view) {
+    const zone     = document.getElementById('prZone').value;
+    const dataset  = document.getElementById('prDataset').value;
+    const months   = document.getElementById('prMonths').value;
+    const priority = document.getElementById('prPriorityFilter').value;
+    if (needsLegacyWait(dataset, 'prResults', () => runPrioritiesTrend(view))) return;
+    let pool = dataset === 'current' ? currentData
+             : dataset === 'legacy'  ? legacyData
+             : allData;
+    if (zone !== 'all') pool = pool.filter(p => p.zone === zone);
+
+    // Single series -- either one selected priority, or all combined
+    // (v1.0.17). Showing every priority at once, whether as a stacked bar
+    // or overlapping lines, was too cluttered to actually read. Filter
+    // down to what's being asked for, then it's just a clean count per
+    // month, same shape as Month-on-Month.
+    const monthly = {};
+    pool.forEach(p => {
+        const dateStr = view === 'reported' ? p.timestamp : (isCompleted(p) ? p.completionDate : null);
+        if (!dateStr) return;
+        const d = new Date(dateStr);
+        if (isNaN(d)) return;
+        const pr = (p.problemPriority || 'Unspecified').trim();
+        if (priority !== 'all' && pr !== priority) return;
+        const key = `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}`;
+        monthly[key] = (monthly[key]||0) + 1;
+    });
+
+    // V1.4.0: include months with nothing in them (shown as zero)
+    let keys = monthKeysSince(dataset === 'current' ? currentData : dataset === 'legacy' ? legacyData : allData,
+                              p => p.timestamp);
+    if (!Object.keys(monthly).length) keys = [];
+    if (months !== 'all') {
+        const cutoff = new Date();
+        cutoff.setMonth(cutoff.getMonth() - parseInt(months));
+        keys = keys.filter(k => new Date(k+'-01') >= cutoff);
+    }
+
+    const labels = keys.map(k => {
+        const [y,m] = k.split('-');
+        return new Date(y, m-1).toLocaleDateString('en-AU',{month:'short',year:'numeric'});
+    });
+    const values = keys.map(k => monthly[k] || 0);
+
+    priorityChartData = { view, zone, priority, labels, keys, values };
+
+    const total = values.reduce((a,b)=>a+b,0);
+    const avg   = keys.length ? Math.round(total/keys.length) : 0;
+    const peak  = Math.max(...values, 0);
+    const peakMonth = labels[values.indexOf(peak)] || '—';
+    const color = priority === 'all' ? '#3b82f6' : (PRIORITY_COLORS[priority] || '#9ca3af');
+
+    const el = document.getElementById('prResults');
+    el.innerHTML = `
+        <div class="stats-row">
+            <div class="stat-card"><div class="stat-value">${total}</div><div class="stat-label">Total</div></div>
+            <div class="stat-card"><div class="stat-value">${avg}</div><div class="stat-label">Monthly Avg</div></div>
+            <div class="stat-card"><div class="stat-value">${peak}</div><div class="stat-label">Peak Month</div></div>
+            <div class="stat-card"><div class="stat-value" style="font-size:1rem;">${peakMonth}</div><div class="stat-label">Peak Period</div></div>
+        </div>
+        <div class="white-panel chart-wrap">
+            <div class="chart-title">${view === 'reported' ? 'Problems Reported' : 'Problems Completed'} by Month${priority === 'all' ? ' — All Priorities' : ' — ' + priority}</div>
+            <canvas id="prChart" height="120"></canvas>
+        </div>
+        <div class="table-container" style="margin-top:16px;"><table class="data-table">
+            <thead><tr><th>Month</th><th>Count</th></tr></thead>
+            <tbody>
+                ${keys.map((k,i)=>`<tr>
+                    <td>${labels[i]}</td>
+                    <td><strong>${values[i]}</strong></td>
+                </tr>`).reverse().join('')}
+            </tbody>
+        </table></div>`;
+
+    if (activeChart) { activeChart.destroy(); activeChart = null; }
+    const ctx = document.getElementById('prChart').getContext('2d');
+    activeChart = new Chart(ctx, {
+        type: 'bar',
+        data: {
+            labels,
+            datasets: [{
+                label: priority === 'all' ? 'All Priorities' : priority,
+                data: values,
+                backgroundColor: color, borderRadius: 3
+            }]
+        },
+        options: {
+            responsive: true, plugins: { legend: { display: false } },
+            scales: { y: { beginAtZero: true, ticks: { stepSize: 1 } } }
+        }
+    });
+}
+
+function runPrioritiesSnapshot() {
+    // Always current data only, never legacy -- legacy records are all
+    // status "Unknown" (can't verify from the old paper log), so counting
+    // them as part of "currently open" workload would badly overstate
+    // what's actually outstanding today. Same dataset choice Open
+    // Problems already makes.
+    const zone = document.getElementById('prZone').value;
+    let openPool = currentData.filter(isOpen);
+    if (zone !== 'all') openPool = openPool.filter(p => p.zone === zone);
+
+    const counts = {};
+    openPool.forEach(p => {
+        const pr = (p.problemPriority || 'Unspecified').trim();
+        counts[pr] = (counts[pr]||0) + 1;
+    });
+
+    const priorities = PRIORITY_ORDER.filter(pr => counts[pr])
+        .concat(Object.keys(counts).filter(pr => !PRIORITY_ORDER.includes(pr)).sort());
+
+    const total = openPool.length;
+    priorityChartData = { view: 'open', zone, priorities, counts, total };
+
+    const el = document.getElementById('prResults');
+    el.innerHTML = `
+        <div class="stats-row">
+            <div class="stat-card"><div class="stat-value">${total}</div><div class="stat-label">Currently Open</div></div>
+            ${priorities.map(pr => `<div class="stat-card"><div class="stat-value">${counts[pr]}</div><div class="stat-label">${pr}</div></div>`).join('')}
+        </div>
+        <div class="white-panel chart-wrap">
+            <div class="chart-title">Currently Open Problems by Priority</div>
+            <canvas id="prChart" height="120"></canvas>
+        </div>
+        <div class="table-container" style="margin-top:16px;"><table class="data-table">
+            <thead><tr><th>Priority</th><th>Count</th><th>% of Open</th></tr></thead>
+            <tbody>
+                ${priorities.map(pr=>`<tr>
+                    <td><strong>${pr}</strong></td>
+                    <td>${counts[pr]}</td>
+                    <td>${total ? Math.round(counts[pr]/total*100) : 0}%</td>
+                </tr>`).join('')}
+            </tbody>
+        </table></div>`;
+
+    if (activeChart) { activeChart.destroy(); activeChart = null; }
+    const ctx = document.getElementById('prChart').getContext('2d');
+    activeChart = new Chart(ctx, {
+        type: 'bar',
+        data: {
+            labels: priorities,
+            datasets: [{
+                label: 'Currently Open',
+                data: priorities.map(pr=>counts[pr]),
+                backgroundColor: priorities.map(pr=>PRIORITY_COLORS[pr]||'#9ca3af'),
+                borderRadius: 3
+            }]
+        },
+        options: {
+            responsive: true,
+            plugins: { legend: { display: false } },
+            scales: { y: { beginAtZero: true, ticks: { stepSize: 1 } } }
+        }
+    });
+}
+
+async function exportPrioritiesPDF() {
+    const chartCanvas = document.getElementById('prChart');
+    if (!chartCanvas) return;
+    await loadPdfLib();
+    const { jsPDF } = window.jspdf;
+    const pdf = new jsPDF('l','mm','a4');
+    const pw  = pdf.internal.pageSize.getWidth();
+    const ph  = pdf.internal.pageSize.getHeight();
+
+    const { view, zone, priority } = priorityChartData;
+    const baseTitle = view === 'open' ? 'Currently Open Problems by Priority'
+                : view === 'reported' ? 'Month-on-Month Reported'
+                : 'Month-on-Month Completed';
+    const title = (view !== 'open')
+        ? `${baseTitle} \u2014 ${priority === 'all' ? 'All Priorities' : priority}`
+        : baseTitle;
+
+    pdf.setFillColor(30,64,175); pdf.rect(0,0,pw,28,'F');
+    pdf.setTextColor(255,255,255);
+    pdf.setFontSize(13); pdf.setFont('helvetica','bold');
+    pdf.text(`Lake Illawong — ${title}`, pw/2, 12, {align:'center'});
+    pdf.setFontSize(9); pdf.setFont('helvetica','normal');
+    pdf.text(`${zone === 'all' ? 'All Zones' : 'Zone ' + zone}  |  Generated: ${new Date().toLocaleDateString('en-AU')}`, pw/2, 21, {align:'center'});
+
+    const chartImg = chartCanvas.toDataURL('image/png');
+    pdf.addImage(chartImg, 'PNG', 14, 34, pw-28, 80);
+
+    let y = 122;
+
+    if (view === 'open') {
+        const { priorities, counts, total } = priorityChartData;
+        pdf.setFillColor(30,64,175); pdf.rect(14,y,pw-28,7,'F');
+        pdf.setTextColor(255,255,255); pdf.setFontSize(8); pdf.setFont('helvetica','bold');
+        pdf.text('Priority',16,y+5); pdf.text('Count',90,y+5); pdf.text('% of Open',140,y+5); y+=7;
+        pdf.setFont('helvetica','normal'); pdf.setTextColor(55,65,81);
+        priorities.forEach((pr,i)=>{
+            if (y>ph-15) { pdf.addPage(); y=15; }
+            pdf.setFillColor(i%2===0?248:255,i%2===0?250:255,i%2===0?252:255);
+            pdf.rect(14,y,pw-28,6,'F'); pdf.setFontSize(8);
+            pdf.text(pr,16,y+4.2); pdf.text(String(counts[pr]),90,y+4.2);
+            pdf.text(`${total?Math.round(counts[pr]/total*100):0}%`,140,y+4.2); y+=6;
+        });
+    } else {
+        // Single series now (v1.0.17), same simple month/count table shape
+        // as Month-on-Month's own PDF export.
+        const { labels, keys, values } = priorityChartData;
+        pdf.setFillColor(30,64,175); pdf.rect(14,y,60,7,'F');
+        pdf.setTextColor(255,255,255); pdf.setFontSize(8); pdf.setFont('helvetica','bold');
+        pdf.text('Month', 16, y+5); pdf.text('Count', 46, y+5); y+=7;
+        pdf.setFont('helvetica','normal'); pdf.setTextColor(55,65,81);
+        [...keys].reverse().forEach((k,i)=>{
+            if (y > ph-15) { pdf.addPage(); y=15; }
+            pdf.setFillColor(i%2===0?248:255, i%2===0?250:255, i%2===0?252:255);
+            pdf.rect(14,y,60,6,'F');
+            pdf.setFontSize(8);
+            pdf.text(labels[labels.length-1-i], 16, y+4.2);
+            pdf.text(String(values[values.length-1-i]), 46, y+4.2);
+            y+=6;
+        });
+    }
+
+    pdf.setFontSize(7); pdf.setTextColor(150,150,150);
+    pdf.text('Lake Illawong Management Central System — Confidential' + pdfLocationNote(), pw/2, ph-5, {align:'center'});
+    pdf.save(`Priorities_${view}_${view!=='open' && priority!=='all' ? priority+'_' : ''}${zone === 'all' ? 'AllZones' : 'Zone' + zone}_${new Date().toISOString().slice(0,10)}.pdf`);
+}
+
+// =====================================================================
+// REPORT — TOP UNITS (raised by Tony, Aug 2026 -- same "Top 10 by Unit"
+// concept as DesktopExplorer's generateChart('unit'): count problems per
+// unitNumber, sort descending, top 10. Extended here with Zone and Period
+// filters so a Zone Rep can see which units in their own patch are
+// generating repeat reports, not just a system-wide top 10.
+// =====================================================================
+function renderTopUnits() {
+    const zones = [...new Set(allData.map(p=>p.zone).filter(Boolean))].sort();
+
+    showPanel(`
+        <div class="report-heading">🏘️ Top Units</div>
+        <div class="report-subheading">Units with the most problem reports in the selected period -- useful for spotting recurring issues at a specific unit. Click a unit in the table to open its full problem history.</div>
+        <div class="filter-row">
+            <div class="filter-group">
+                <span class="filter-label">Zone</span>
+                <select id="tuZone" class="glass-select" onchange="runTopUnits()">
+                    <option value="all">All Zones</option>
+                    ${zones.map(z=>`<option value="${z}">${z}</option>`).join('')}
+                </select>
+            </div>
+            <div class="filter-group">
+                <span class="filter-label">Period</span>
+                <select id="tuMonths" class="glass-select" onchange="runTopUnits()">
+                    <option value="3">Last 3 months</option>
+                    <option value="6">Last 6 months</option>
+                    <option value="12" selected>Last 12 months</option>
+                    <option value="all">All time</option>
+                </select>
+            </div>
+            <div class="filter-group">
+                <span class="filter-label">Dataset</span>
+                <select id="tuDataset" class="glass-select" onchange="syncPeriodThenRun('tuDataset','tuMonths',runTopUnits)">
+                    <option value="current" selected>Current only</option>
+                    <option value="all">Current + Legacy</option>
+                    <option value="legacy">Legacy only</option>
+                </select>
+            </div>
+            <button class="glass-btn" onclick="exportTopUnitsPDF()">&#8595; PDF</button>
+        </div>
+        <div class="results-area" id="tuResults"></div>`);
+
+    runTopUnits();
+}
+
+let topUnitsData = {};
+
+// Top Units -> Unit Problem History click-through (V1.1.2). Clicking a unit in
+// the Top Units table switches to Unit Problem History with that unit already
+// entered and the report run, so there's no need to go back to the sidebar
+// and retype it. The Dataset follows whatever Top Units was showing
+// (Current only / Current + Legacy / Legacy only), which also avoids an
+// unnecessary legacy fetch when Top Units was on Current only. Period does
+// not carry across -- Unit Problem History has no Period filter and shows
+// the unit's full history for the chosen dataset.
+function openUnitHistoryFromTopUnits(unit) {
+    const dsEl = document.getElementById('tuDataset');
+    const dataset = dsEl ? dsEl.value : 'current';
+    selectReport('unit-history');
+    const unitEl = document.getElementById('uhUnit');
+    const dsSel  = document.getElementById('uhDataset');
+    if (!unitEl || !dsSel) return;
+    unitEl.value = unit;
+    dsSel.value  = dataset;
+    runUnitHistory();
+}
+
+function runTopUnits() {
+    if (!dataLoaded) return;
+    const zone    = document.getElementById('tuZone').value;
+    const months  = document.getElementById('tuMonths').value;
+    const dataset = document.getElementById('tuDataset').value;
+    if (needsLegacyWait(dataset, 'tuResults', runTopUnits)) return;
+    let pool = dataset === 'current' ? currentData
+             : dataset === 'legacy'  ? legacyData
+             : allData;
+    if (zone !== 'all') pool = pool.filter(p => p.zone === zone);
+    if (months !== 'all') {
+        const cutoff = new Date();
+        cutoff.setMonth(cutoff.getMonth() - parseInt(months));
+        pool = pool.filter(p => {
+            const d = new Date(p.timestamp);
+            return !isNaN(d) && d >= cutoff;
+        });
+    }
+
+    const counts = {};
+    pool.forEach(p => {
+        const unit = p.unitNumber || 'Unknown';
+        counts[unit] = (counts[unit]||0) + 1;
+    });
+
+    const sorted = Object.entries(counts).sort((a,b)=>b[1]-a[1]).slice(0,10);
+    const total  = pool.length;
+    topUnitsData = { zone, sorted, total };
+
+    const el = document.getElementById('tuResults');
+    if (!sorted.length) {
+        el.innerHTML = `<div class="empty-state"><div class="empty-state-icon">🏘️</div>
+            <div class="empty-state-title">No Records</div>
+            <div class="empty-state-description">No problems match the selected filters.</div></div>`;
+        return;
+    }
+
+    el.innerHTML = `
+        <div class="stats-row">
+            <div class="stat-card"><div class="stat-value">${total}</div><div class="stat-label">Total in Period</div></div>
+            <div class="stat-card"><div class="stat-value">${sorted.length}</div><div class="stat-label">Units Shown</div></div>
+            <div class="stat-card"><div class="stat-value">${sorted[0][0]}</div><div class="stat-label">Top Unit</div></div>
+        </div>
+        <div class="white-panel chart-wrap">
+            <div class="chart-title">Top ${sorted.length} Units by Problem Count</div>
+            <canvas id="tuChart" height="110"></canvas>
+        </div>
+        <div class="table-container" style="margin-top:16px;"><table class="data-table">
+            <thead><tr><th>Unit</th><th>Count</th><th>% of Period Total</th></tr></thead>
+            <tbody>
+                ${sorted.map(([u,c])=>`<tr${u === 'Unknown' ? '' : ` style="cursor:pointer;" title="Open Unit Problem History for this unit" data-unit="${String(u).replace(/"/g,'&quot;')}" onclick="openUnitHistoryFromTopUnits(this.dataset.unit)"`}>
+                    <td><strong>${u}</strong>${u === 'Unknown' ? '' : ' <span style="color:#9ca3af;font-size:0.75rem;">&rarr; history</span>'}</td>
+                    <td>${c}</td>
+                    <td>${total?Math.round(c/total*100):0}%</td>
+                </tr>`).join('')}
+            </tbody>
+        </table></div>`;
+
+    if (activeChart) { activeChart.destroy(); activeChart = null; }
+    const ctx = document.getElementById('tuChart').getContext('2d');
+    activeChart = new Chart(ctx, {
+        type: 'bar',
+        data: {
+            labels: sorted.map(([u])=>u),
+            datasets: [{
+                label: 'Reports',
+                data: sorted.map(([,c])=>c),
+                backgroundColor: 'rgba(245,158,11,0.75)',
+                borderRadius: 3
+            }]
+        },
+        options: {
+            responsive: true, plugins: { legend: { display: false } },
+            scales: { y: { beginAtZero: true, ticks: { stepSize: 1 } } }
+        }
+    });
+}
+
+async function exportTopUnitsPDF() {
+    const chartCanvas = document.getElementById('tuChart');
+    if (!chartCanvas) return;
+    await loadPdfLib();
+    const { jsPDF } = window.jspdf;
+    const pdf = new jsPDF('p','mm','a4');
+    const pw  = pdf.internal.pageSize.getWidth();
+    const ph  = pdf.internal.pageSize.getHeight();
+
+    const { zone, sorted, total } = topUnitsData;
+
+    pdf.setFillColor(30,64,175); pdf.rect(0,0,pw,28,'F');
+    pdf.setTextColor(255,255,255);
+    pdf.setFontSize(13); pdf.setFont('helvetica','bold');
+    pdf.text('Lake Illawong — Top Units by Problem Count', pw/2, 12, {align:'center'});
+    pdf.setFontSize(9); pdf.setFont('helvetica','normal');
+    pdf.text(`${zone === 'all' ? 'All Zones' : 'Zone ' + zone}  |  Generated: ${new Date().toLocaleDateString('en-AU')}`, pw/2, 21, {align:'center'});
+
+    const chartImg = chartCanvas.toDataURL('image/png');
+    pdf.addImage(chartImg, 'PNG', 14, 34, pw-28, 80);
+
+    let y = 122;
+    pdf.setFillColor(30,64,175); pdf.rect(14,y,pw-28,7,'F');
+    pdf.setTextColor(255,255,255); pdf.setFontSize(8); pdf.setFont('helvetica','bold');
+    pdf.text('Unit',16,y+5); pdf.text('Count',100,y+5); pdf.text('% of Total',140,y+5); y+=7;
+    pdf.setFont('helvetica','normal'); pdf.setTextColor(55,65,81);
+    sorted.forEach(([u,c],i)=>{
+        if (y>ph-15) { pdf.addPage(); y=15; }
+        pdf.setFillColor(i%2===0?248:255,i%2===0?250:255,i%2===0?252:255);
+        pdf.rect(14,y,pw-28,6,'F'); pdf.setFontSize(8);
+        pdf.text(String(u),16,y+4.2); pdf.text(String(c),100,y+4.2);
+        pdf.text(`${total?Math.round(c/total*100):0}%`,140,y+4.2); y+=6;
+    });
+    pdf.setFontSize(7); pdf.setTextColor(150,150,150);
+    pdf.text('Lake Illawong Management Central System — Confidential' + pdfLocationNote(), pw/2, ph-5, {align:'center'});
+    pdf.save(`Top_Units_${zone==='all'?'AllZones':'Zone'+zone}_${new Date().toISOString().slice(0,10)}.pdf`);
+}
+
+// =====================================================================
+// REPORT 6 — BY ZONE
+// =====================================================================
+function renderByZone() {
+    showPanel(`
+        <div class="report-heading">🗺️ Problems by Zone</div>
+        <div class="report-subheading">Summary of reported, open, completed and cancelled problems per zone, reported within the selected period. Total = Open + Completed + Cancelled. Completion Rate = Completed / Total -- reflects how much of everything reported in the zone has actually been resolved.</div>
+        <div class="filter-row">
+            <div class="filter-group">
+                <span class="filter-label">Period</span>
+                <select id="zoneMonths" class="glass-select" onchange="toggleZoneCustomRange(); runByZone()">
+                    <option value="3">Last 3 months</option>
+                    <option value="6">Last 6 months</option>
+                    <option value="12" selected>Last 12 months</option>
+                    <option value="all">All time</option>
+                    <option value="custom">Custom range</option>
+                </select>
+            </div>
+            <div class="filter-group" id="zoneCustomGroup" style="display:none;">
+                <span class="filter-label">From</span>
+                <input type="date" id="zoneFrom" class="glass-input" onchange="runByZone()">
+                <span class="filter-label" style="margin-left:8px;">To</span>
+                <input type="date" id="zoneTo" class="glass-input" onchange="runByZone()">
+            </div>
+            <div class="filter-group">
+                <span class="filter-label">Dataset</span>
+                <select id="zoneDataset" class="glass-select" onchange="syncPeriodThenRun('zoneDataset','zoneMonths', runByZone)">
+                    <option value="current" selected>Current only</option>
+                    <option value="all">Current + Legacy</option>
+                    <option value="legacy">Legacy only</option>
+                </select>
+            </div>
+            <button class="glass-btn" onclick="exportZonePDF()">&#8595; PDF</button>
+        </div>
+        <div class="results-area" id="zoneResults"></div>`);
+
+    // Default custom range -- last 30 days -- set up front (same as Work
+    // by Person) so the inputs are ready with a sensible range the moment
+    // "Custom range" is selected, rather than opening empty.
+    const to = new Date(); const from = new Date();
+    from.setDate(from.getDate()-29);
+    document.getElementById('zoneFrom').value = from.toISOString().split('T')[0];
+    document.getElementById('zoneTo').value   = to.toISOString().split('T')[0];
+
+    runByZone();
+}
+
+// Shows/hides the From/To inputs based on the Period select -- the
+// presets and custom range share one dropdown rather than a separate
+// toggle, so only one "mode" is ever active at a time.
+function toggleZoneCustomRange() {
+    const isCustom = document.getElementById('zoneMonths').value === 'custom';
+    document.getElementById('zoneCustomGroup').style.display = isCustom ? '' : 'none';
+}
+
+let zoneReportData = {};
+
+function runByZone() {
+    if (!dataLoaded) return;
+    const months  = document.getElementById('zoneMonths').value;
+    const dataset = document.getElementById('zoneDataset').value;
+    if (needsLegacyWait(dataset, 'zoneResults', runByZone)) return;
+    let pool = dataset === 'current' ? currentData
+             : dataset === 'legacy'  ? legacyData
+             : allData;
+
+    // Period filter (v1.0.18) -- previously only Current/Legacy toggle,
+    // no way to ask "how did zones compare this quarter". Filters to
+    // problems reported within the window, same Months pattern used
+    // elsewhere (MoM, Priorities, Top Units).
+    // Custom range (v1.0.21) -- From/To date inputs, same filtering
+    // approach as the presets (on problem timestamp) but with exact
+    // boundaries instead of a rolling window. If either date isn't set
+    // yet, no date filter is applied (equivalent to "all") rather than
+    // erroring, since both inputs default to a sensible range anyway.
+    if (months === 'custom') {
+        const fromVal = document.getElementById('zoneFrom').value;
+        const toVal   = document.getElementById('zoneTo').value;
+        if (fromVal && toVal) {
+            const from = new Date(fromVal);
+            const to   = new Date(toVal);
+            to.setHours(23,59,59,999);
+            pool = pool.filter(p => {
+                const d = new Date(p.timestamp);
+                return !isNaN(d) && d >= from && d <= to;
+            });
+        }
+    } else if (months !== 'all') {
+        const cutoff = new Date();
+        cutoff.setMonth(cutoff.getMonth() - parseInt(months));
+        pool = pool.filter(p => {
+            const d = new Date(p.timestamp);
+            return !isNaN(d) && d >= cutoff;
+        });
+    }
+
+    const zones = {};
+    pool.forEach(p => {
+        const z = p.zone || 'Unknown';
+        if (!zones[z]) zones[z] = { total:0, open:0, completed:0, cancelled:0 };
+        zones[z].total++;
+        if (isOpen(p))      zones[z].open++;
+        if (isCompleted(p)) zones[z].completed++;
+        if ((p.problemStatus||'').toLowerCase()==='cancelled') zones[z].cancelled++;
+    });
+    zoneReportData = zones;
+
+    const sorted  = Object.entries(zones).sort((a,b)=>b[1].total-a[1].total);
+    const labels  = sorted.map(([k])=>k);
+    const totals  = sorted.map(([,v])=>v.total);
+    const opens   = sorted.map(([,v])=>v.open);
+
+    // Completion Rate (v1.0.20) -- Completed / Total. Previously excluded
+    // Open (Completed/(Completed+Cancelled)), which meant a zone with a
+    // large open backlog and zero cancellations could show 100% -- not a
+    // meaningful completion rate. Now reflects how much of everything
+    // reported in the zone has actually been resolved.
+    const rate = v => v.total ? Math.round(v.completed/v.total*100) : null;
+
+    const el = document.getElementById('zoneResults');
+    el.innerHTML = `
+        <div class="white-panel chart-wrap">
+            <div class="chart-title">Total vs Open by Zone</div>
+            <canvas id="zoneChart" height="110"></canvas>
+        </div>
+        <div class="table-container" style="margin-top:16px;"><table class="data-table">
+            <thead><tr><th>Zone</th><th>Total</th><th>Open</th><th>Completed</th><th>Cancelled</th><th>Completion Rate</th></tr></thead>
+            <tbody>
+                ${sorted.map(([z,v])=>`<tr>
+                    <td><strong>${z}</strong></td>
+                    <td>${v.total}</td>
+                    <td>${v.open}</td>
+                    <td>${v.completed}</td>
+                    <td>${v.cancelled}</td>
+                    <td>${rate(v) === null ? '—' : rate(v) + '%'}</td>
+                </tr>`).join('')}
+            </tbody>
+        </table></div>`;
+
+    if (activeChart) { activeChart.destroy(); activeChart = null; }
+    const ctx = document.getElementById('zoneChart').getContext('2d');
+    activeChart = new Chart(ctx, {
+        type: 'bar',
+        data: {
+            labels,
+            datasets: [
+                { label: 'Total', data: totals, backgroundColor: 'rgba(59,130,246,0.7)', borderRadius: 3 },
+                { label: 'Open',  data: opens,  backgroundColor: 'rgba(239,68,68,0.7)',  borderRadius: 3 }
+            ]
+        },
+        options: {
+            responsive: true,
+            scales: { y: { beginAtZero: true, ticks: { stepSize: 1 } } }
+        }
+    });
+}
+
+async function exportZonePDF() {
+    const chartCanvas = document.getElementById('zoneChart');
+    if (!chartCanvas) return;
+    await loadPdfLib();
+    const { jsPDF } = window.jspdf;
+    const pdf = new jsPDF('l','mm','a4');
+    const pw  = pdf.internal.pageSize.getWidth();
+    const ph  = pdf.internal.pageSize.getHeight();
+
+    const monthsSel = document.getElementById('zoneMonths').value;
+    const periodLabel = monthsSel === 'all' ? 'All time'
+                       : monthsSel === 'custom'
+                         ? `${fmt(document.getElementById('zoneFrom').value)} \u2013 ${fmt(document.getElementById('zoneTo').value)}`
+                         : `Last ${monthsSel} months`;
+
+    pdf.setFillColor(30,64,175); pdf.rect(0,0,pw,28,'F');
+    pdf.setTextColor(255,255,255);
+    pdf.setFontSize(13); pdf.setFont('helvetica','bold');
+    pdf.text('Lake Illawong — Problems by Zone', pw/2, 12, {align:'center'});
+    pdf.setFontSize(9); pdf.setFont('helvetica','normal');
+    pdf.text(`${periodLabel}  |  Generated: ${new Date().toLocaleDateString('en-AU')}`, pw/2, 21, {align:'center'});
+
+    const chartImg = chartCanvas.toDataURL('image/png');
+    pdf.addImage(chartImg, 'PNG', 14, 34, pw-28, 80);
+
+    let y = 124;
+    const sorted = Object.entries(zoneReportData).sort((a,b)=>b[1].total-a[1].total);
+    const rate = v => v.total ? Math.round(v.completed/v.total*100) : null;
+    pdf.setFillColor(30,64,175); pdf.rect(14,y,pw-28,7,'F');
+    pdf.setTextColor(255,255,255); pdf.setFontSize(8); pdf.setFont('helvetica','bold');
+    pdf.text('Zone',16,y+5); pdf.text('Total',55,y+5); pdf.text('Open',85,y+5);
+    pdf.text('Completed',115,y+5); pdf.text('Cancelled',150,y+5); pdf.text('Completion Rate',180,y+5); y+=7;
+    pdf.setFont('helvetica','normal'); pdf.setTextColor(55,65,81);
+    sorted.forEach(([z,v],i)=>{
+        if (y>ph-15) { pdf.addPage(); y=15; }
+        pdf.setFillColor(i%2===0?248:255,i%2===0?250:255,i%2===0?252:255);
+        pdf.rect(14,y,pw-28,6,'F'); pdf.setFontSize(8);
+        pdf.text(z,16,y+4.2); pdf.text(String(v.total),55,y+4.2);
+        pdf.text(String(v.open),85,y+4.2); pdf.text(String(v.completed),115,y+4.2);
+        pdf.text(String(v.cancelled),150,y+4.2);
+        pdf.text(rate(v) === null ? '—' : rate(v)+'%',180,y+4.2); y+=6;
+    });
+    pdf.setFontSize(7); pdf.setTextColor(150,150,150);
+    pdf.text('Lake Illawong Management Central System — Confidential' + pdfLocationNote(), pw/2, ph-5, {align:'center'});
+    pdf.save(`By_Zone_${monthsSel === 'all' ? 'AllTime' : 'Last' + monthsSel + 'mo'}_${new Date().toISOString().slice(0,10)}.pdf`);
+}
+
+// =====================================================================
+// REPORT 7 — KEYWORD SEARCH
+// =====================================================================
+function renderKeywordForm() {
+    showPanel(`
+        <div class="report-heading">🔍 Keyword Search</div>
+        <div class="report-subheading">Search problem descriptions across current and legacy records. Useful for finding all instances of a specific issue (e.g. "wood rot", "leak", "fence").</div>
+        <div class="filter-row">
+            <div class="filter-group">
+                <span class="filter-label">Keyword</span>
+                <input type="text" id="kwInput" class="glass-input" placeholder="e.g. wood rot"
+                    style="width:200px" onkeydown="if(event.key==='Enter') runKeywordSearch()">
+            </div>
+            <div class="filter-group">
+                <span class="filter-label">Search In</span>
+                <select id="kwField" class="glass-select">
+                    <option value="description">Description only</option>
+                    <option value="all-fields">Description + Category + Comments</option>
+                </select>
+            </div>
+            <div class="filter-group">
+                <span class="filter-label">Dataset</span>
+                <select id="kwDataset" class="glass-select">
+                    <option value="current" selected>Current only</option>
+                    <option value="all">Current + Legacy</option>
+                    <option value="legacy">Legacy only</option>
+                </select>
+            </div>
+            <button class="btn-primary" onclick="runKeywordSearch()">Search</button>
+            <button class="glass-btn" id="kwPdfBtn" onclick="exportKeywordPDF()" style="display:none;">&#8595; PDF</button>
+        </div>
+        <div class="results-area" id="kwResults">
+            <div class="empty-state"><div class="empty-state-icon">🔍</div>
+            <div class="empty-state-description">Enter a keyword and click Search. Searches both current and legacy logs.</div></div>
+        </div>`);
+}
+
+let kwData = []; let kwTerm = '';
+
+function runKeywordSearch() {
+    kwTerm = (document.getElementById('kwInput').value || '').trim().toLowerCase();
+    if (!kwTerm) { alert('Please enter a keyword to search.'); return; }
+    if (!dataLoaded) { alert('Data is still loading — please wait a moment and try again.'); return; }
+    const field   = document.getElementById('kwField').value;
+    const dataset = document.getElementById('kwDataset').value;
+    if (needsLegacyWait(dataset, 'kwResults', runKeywordSearch)) return;
+    const pool    = dataset === 'current' ? currentData
+                   : dataset === 'legacy'  ? legacyData
+                   : allData;
+
+    kwData = pool.filter(p => {
+        if (field === 'all-fields') {
+            return [p.problemDescription, p.category, p.subCategory, p.comments]
+                .some(f => (f||'').toLowerCase().includes(kwTerm));
+        }
+        return (p.problemDescription||'').toLowerCase().includes(kwTerm);
+    }).sort((a,b) => new Date(b.timestamp) - new Date(a.timestamp));
+
+    const el = document.getElementById('kwResults');
+    if (!kwData.length) {
+        el.innerHTML = `<div class="empty-state"><div class="empty-state-icon">🔍</div>
+            <div class="empty-state-title">No Matches</div>
+            <div class="empty-state-description">"${kwTerm}" was not found in the selected records.</div></div>`;
+        document.getElementById('kwPdfBtn').style.display = 'none';
+        return;
+    }
+
+    function hl(text) {
+        if (!text) return '—';
+        const re = new RegExp('(' + kwTerm.replace(/[.*+?^${}()|[\]\\]/g,'\\$&') + ')', 'gi');
+        return text.replace(re, '<span class="highlight">$1</span>');
+    }
+
+    el.innerHTML = `
+        <div class="stats-row">
+            <div class="stat-card"><div class="stat-value">${kwData.length}</div><div class="stat-label">Matches</div></div>
+            <div class="stat-card"><div class="stat-value">${kwData.filter(isOpen).length}</div><div class="stat-label">Open</div></div>
+            <div class="stat-card"><div class="stat-value">${kwData.filter(isCompleted).length}</div><div class="stat-label">Completed</div></div>
+        </div>
+        <div class="table-container"><table class="data-table">
+            <thead><tr><th>Date</th><th>Unit</th><th>Zone</th><th>Description</th><th>Category</th><th>Status</th></tr></thead>
+            <tbody>
+                ${kwData.map(p=>`<tr>
+                    <td style="white-space:nowrap">${fmt(p.timestamp)}</td>
+                    <td>${p.unitNumber||'—'}</td>
+                    <td>${p.zone||'—'}</td>
+                    <td>${hl(p.problemDescription)}</td>
+                    <td>${p.category||'—'}</td>
+                    <td>${statusBadge(p.problemStatus)}</td>
+                </tr>`).join('')}
+            </tbody>
+        </table></div>`;
+    document.getElementById('kwPdfBtn').style.display = '';
+}
+
+async function exportKeywordPDF() {
+    if (!kwData.length) return;
+    await loadPdfLib();
+    const { jsPDF } = window.jspdf;
+    const pdf = new jsPDF('l','mm','a4');
+    const pw = pdf.internal.pageSize.getWidth();
+    const ph = pdf.internal.pageSize.getHeight();
+
+    pdf.setFillColor(30,64,175); pdf.rect(0,0,pw,28,'F');
+    pdf.setTextColor(255,255,255);
+    pdf.setFontSize(13); pdf.setFont('helvetica','bold');
+    pdf.text(`Lake Illawong — Keyword Search: "${kwTerm}"`, pw/2, 12, {align:'center'});
+    pdf.setFontSize(9); pdf.setFont('helvetica','normal');
+    pdf.text(`${kwData.length} matches  |  Generated: ${new Date().toLocaleDateString('en-AU')}`, pw/2, 21, {align:'center'});
+
+    let y = 36;
+    const cols   = ['Date','Unit','Zone','Description','Category','Status'];
+    const widths = [22,16,22,120,34,28];
+    pdf.setFillColor(30,64,175); pdf.rect(14,y,pw-28,7,'F');
+    pdf.setTextColor(255,255,255); pdf.setFontSize(7); pdf.setFont('helvetica','bold');
+    let x=14; cols.forEach((c,i)=>{ pdf.text(c,x+1,y+5); x+=widths[i]; }); y+=7;
+    pdf.setFont('helvetica','normal'); pdf.setTextColor(55,65,81);
+    kwData.forEach((p,i)=>{
+        const catLines = pdfCategoryLines(pdf, p.category, widths[4]);
+        const rowHeight = Math.max(6, catLines.length * 3.2 + 2);
+        if (y+rowHeight>ph-15) { pdf.addPage(); y=15; }
+        pdf.setFillColor(i%2===0?248:255,i%2===0?250:255,i%2===0?252:255);
+        pdf.rect(14,y,pw-28,rowHeight,'F'); x=14;
+        [fmt(p.timestamp),p.unitNumber||'—',p.zone||'—',
+         (p.problemDescription||'').substring(0,80),null,p.problemStatus||'—'
+        ].forEach((v,j)=>{
+            pdf.setFontSize(7);
+            if (j === 4) pdf.text(catLines, x+1, y+4.2, { lineHeightFactor: 1.1 });
+            else pdf.text(String(v), x+1, y+4.2);
+            x+=widths[j];
+        });
+        y+=rowHeight;
+    });
+    pdf.setFontSize(7); pdf.setTextColor(150,150,150);
+    pdf.text('Lake Illawong Management Central System — Confidential' + pdfLocationNote(), pw/2, ph-5, {align:'center'});
+    pdf.save(`Keyword_${kwTerm.replace(/\s+/g,'_')}_${new Date().toISOString().slice(0,10)}.pdf`);
+}
+
+// =====================================================================
+// REPORT 9 — PROGRAMMED WORKS
+// =====================================================================
+function renderProgrammedWorks() {
+    const zones  = [...new Set(programmedData.map(p=>p.zone).filter(Boolean))].sort();
+    const people = dropdownOptions.assignedTo; // sourced from Dropdowns sheet via MaintenanceModule backend
+    const cats   = [...new Set(programmedData.map(p=>p.category).filter(Boolean))].sort();
+
+    showPanel(`
+        <div class="report-heading">📋 Programmed Works</div>
+        <div class="report-subheading">Planned and scheduled works — Programmed and Programmed-Completed status. Excluded from all other reports.</div>
+        <div class="filter-row">
+            <div class="filter-group">
+                <span class="filter-label">Status</span>
+                <select id="pwStatus" class="glass-select" onchange="runProgrammedWorks()">
+                    <option value="all">All</option>
+                    <option value="Programmed">Programmed (open)</option>
+                    <option value="Programmed-Completed">Programmed-Completed</option>
+                </select>
+            </div>
+            <div class="filter-group">
+                <span class="filter-label">Zone</span>
+                <select id="pwZone" class="glass-select" onchange="runProgrammedWorks()">
+                    <option value="all">All Zones</option>
+                    ${zones.map(z=>`<option value="${z}">${z}</option>`).join('')}
+                </select>
+            </div>
+            <div class="filter-group">
+                <span class="filter-label">Category</span>
+                <select id="pwCategory" class="glass-select" onchange="runProgrammedWorks()">
+                    <option value="all">All Categories</option>
+                    ${cats.map(c=>`<option value="${c}">${c}</option>`).join('')}
+                </select>
+            </div>
+            <div class="filter-group">
+                <span class="filter-label">Assigned To</span>
+                <select id="pwPerson" class="glass-select" onchange="runProgrammedWorks()">
+                    <option value="all">Anyone</option>
+                    ${people.map(p=>`<option value="${p}">${p}</option>`).join('')}
+                </select>
+            </div>
+            <button class="glass-btn" onclick="exportProgrammedPDF()">&#8595; PDF</button>
+        </div>
+        <div class="results-area" id="pwResults"></div>`);
+
+    runProgrammedWorks();
+}
+
+let pwData = [];
+
+function runProgrammedWorks() {
+    if (!dataLoaded) return;
+    const status   = document.getElementById('pwStatus').value;
+    const zone     = document.getElementById('pwZone').value;
+    const category = document.getElementById('pwCategory').value;
+    const person   = document.getElementById('pwPerson').value;
+
+    pwData = programmedData.filter(p => {
+        if (status !== 'all' && p.problemStatus !== status) return false;
+        if (zone !== 'all' && p.zone !== zone) return false;
+        if (category !== 'all' && p.category !== category) return false;
+        if (person !== 'all' && p.assignedTo !== person) return false;
+        return true;
+    }).sort((a,b) => new Date(b.timestamp) - new Date(a.timestamp));
+
+    const el = document.getElementById('pwResults');
+    if (!pwData.length) {
+        el.innerHTML = `<div class="empty-state"><div class="empty-state-icon">📋</div>
+            <div class="empty-state-title">No Records</div>
+            <div class="empty-state-description">No programmed works match the selected filters.</div></div>`;
+        return;
+    }
+
+    const open = pwData.filter(p=>p.problemStatus==='Programmed').length;
+    const comp = pwData.filter(p=>p.problemStatus==='Programmed-Completed').length;
+
+    el.innerHTML = `
+        <div class="stats-row">
+            <div class="stat-card"><div class="stat-value">${pwData.length}</div><div class="stat-label">Total</div></div>
+            <div class="stat-card"><div class="stat-value">${open}</div><div class="stat-label">Programmed</div></div>
+            <div class="stat-card"><div class="stat-value">${comp}</div><div class="stat-label">Completed</div></div>
+        </div>
+        <div class="table-container"><table class="data-table">
+            <thead><tr>
+                <th>Date</th><th>Unit</th><th>Zone</th><th>Category</th>
+                <th>Description</th><th>Assigned To</th><th>Status</th><th>Completed</th><th></th>
+            </tr></thead>
+            <tbody>
+                ${pwData.map((p, idx) => `<tr class="exp-row" id="pwRow${idx}" onclick="togglePwDetail(${idx})">
+                    <td style="white-space:nowrap">${fmt(p.timestamp)}</td>
+                    <td>${p.unitNumber||'—'}</td>
+                    <td>${p.zone||'—'}</td>
+                    <td>${p.category||'—'}${p.subCategory?'<br><span style="font-size:0.75rem;color:#6b7280">'+p.subCategory+'</span>':''}</td>
+                    <td>${p.problemDescription||'—'}</td>
+                    <td>${p.assignedTo||'—'}</td>
+                    <td><span class="badge ${p.problemStatus==='Programmed-Completed'?'badge-completed':'badge-inprogress'}">${p.problemStatus}</span></td>
+                    <td style="white-space:nowrap">${p.problemStatus==='Programmed-Completed'?fmt(p.completionDate):'—'}</td>
+                    <td class="exp-chev" id="pwChev${idx}">&#9662;</td>
+                </tr>
+                <tr id="pwDetail${idx}" style="display:none;">
+                    <td colspan="9" class="exp-detail-cell">
+                        <div class="exp-detail-label">Notes</div>
+                        <div class="exp-detail-text">${p.comments || 'No notes recorded.'}</div>
+                    </td>
+                </tr>`).join('')}
+            </tbody>
+        </table></div>`;
+}
+
+// Same expand pattern as Unit Problem History / Open Problems -- own id
+// namespace (pwRow/pwDetail) so expand states between reports don't clash.
+function togglePwDetail(idx) {
+    const row  = document.getElementById('pwRow' + idx);
+    const detail = document.getElementById('pwDetail' + idx);
+    const isOpenRow = detail.style.display !== 'none';
+    detail.style.display = isOpenRow ? 'none' : 'table-row';
+    row.classList.toggle('expanded', !isOpenRow);
+}
+
+async function exportProgrammedPDF() {
+    if (!pwData.length) return;
+    await loadPdfLib();
+    const { jsPDF } = window.jspdf;
+    const pdf = new jsPDF('l','mm','a4');
+    const pw  = pdf.internal.pageSize.getWidth();
+    const ph  = pdf.internal.pageSize.getHeight();
+
+    pdf.setFillColor(30,64,175); pdf.rect(0,0,pw,28,'F');
+    pdf.setTextColor(255,255,255);
+    pdf.setFontSize(13); pdf.setFont('helvetica','bold');
+    pdf.text('Lake Illawong — Programmed Works', pw/2, 12, {align:'center'});
+    const open = pwData.filter(p=>p.problemStatus==='Programmed').length;
+    const comp = pwData.filter(p=>p.problemStatus==='Programmed-Completed').length;
+    pdf.setFontSize(9); pdf.setFont('helvetica','normal');
+    pdf.text(`${pwData.length} records  |  ${open} open  |  ${comp} completed  |  Generated: ${new Date().toLocaleDateString('en-AU')}`, pw/2, 21, {align:'center'});
+
+    let y = 36;
+    const cols   = ['Date','Unit','Zone','Category','Description','Assigned To','Status','Completed'];
+    const widths = [22,16,22,28,80,30,36,22];
+
+    pdf.setFillColor(30,64,175); pdf.rect(14,y,pw-28,7,'F');
+    pdf.setTextColor(255,255,255); pdf.setFontSize(7); pdf.setFont('helvetica','bold');
+    let x=14; cols.forEach((c,i)=>{ pdf.text(c,x+1,y+5); x+=widths[i]; }); y+=7;
+
+    pdf.setFont('helvetica','normal'); pdf.setTextColor(55,65,81);
+    pwData.forEach((p,i)=>{
+        const hasNote = !!(p.comments && String(p.comments).trim());
+        const noteLines = hasNote ? pdf.splitTextToSize('Notes: ' + String(p.comments).trim(), pw - 34) : [];
+        const catLines = pdfCategoryLines(pdf, p.category, widths[3]);
+        const catHeight = Math.max(6, catLines.length * 3.2 + 2);
+        const rowHeight = catHeight + (hasNote ? (noteLines.length * 3.2 + 2) : 0);
+
+        if (y+rowHeight>ph-15) { pdf.addPage(); y=15; }
+        pdf.setFillColor(i%2===0?248:255,i%2===0?250:255,i%2===0?252:255);
+        pdf.rect(14,y,pw-28,rowHeight,'F'); x=14;
+        pdf.setFont('helvetica','normal'); pdf.setTextColor(55,65,81);
+        [fmt(p.timestamp),p.unitNumber||'—',p.zone||'—',null,
+         (p.problemDescription||'').substring(0,65),p.assignedTo||'—',
+         p.problemStatus||'—',
+         p.problemStatus==='Programmed-Completed'?fmt(p.completionDate):'—'
+        ].forEach((v,j)=>{
+            pdf.setFontSize(7);
+            if (j === 3) pdf.text(catLines, x+1, y+4.2, { lineHeightFactor: 1.1 });
+            else pdf.text(String(v), x+1, y+4.2);
+            x+=widths[j];
+        });
+
+        if (hasNote) {
+            pdf.setFontSize(6.5); pdf.setFont('helvetica','italic'); pdf.setTextColor(100,116,139);
+            pdf.text(noteLines, 15, y + catHeight + 3, { lineHeightFactor: 1.15 });
+            pdf.setFont('helvetica','normal'); pdf.setTextColor(55,65,81);
+        }
+        y+=rowHeight;
+    });
+    pdf.setFontSize(7); pdf.setTextColor(150,150,150);
+    pdf.text('Lake Illawong Management Central System — Confidential' + pdfLocationNote(), pw/2, ph-5, {align:'center'});
+    pdf.save(`Programmed_Works_${new Date().toISOString().slice(0,10)}.pdf`);
+}
+
+// =====================================================================
+// HELPERS
+// =====================================================================
+function getLast12MonthLabels() {
+    const labels = [];
+    for (let i=11; i>=0; i--) {
+        const d = new Date(); d.setMonth(d.getMonth()-i);
+        labels.push(d.toLocaleDateString('en-AU',{month:'short',year:'numeric'}));
+    }
+    return labels;
+}
+
+// =====================================================================
+// REPORT — TRENDS (V1.4.0, rebuilt from the old Trend Reports page)
+// Reported and Completed side by side, by week, month, quarter or year.
+// =====================================================================
+const TREND_RANGES = {
+    week:    [['12','Last 12 weeks'], ['26','Last 26 weeks'], ['52','Last 52 weeks']],
+    month:   [['12','Last 12 months'], ['24','Last 24 months'], ['all','All time']],
+    quarter: [['8','Last 8 quarters'], ['all','All time']],
+    year:    [['all','All time']]
+};
+const TREND_UNIT = { week: 'Week', month: 'Month', quarter: 'Quarter', year: 'Year' };
+let trendData = null;
+
+// Every month key (YYYY-MM) from the first record in the pool to this month,
+// so a month with nothing in it shows as zero instead of being left out.
+// Also used by Month-on-Month and Priorities (V1.4.0).
+function monthKeysSince(pool, dateOf) {
+    let first = null;
+    pool.forEach(p => {
+        const s = dateOf(p);
+        const d = s ? new Date(s) : null;
+        if (d && !isNaN(d) && (!first || d < first)) first = d;
+    });
+    if (!first) return [];
+    const keys = [];
+    const now = new Date();
+    for (let d = new Date(first.getFullYear(), first.getMonth(), 1); d <= now; d.setMonth(d.getMonth() + 1)) {
+        keys.push(`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}`);
+    }
+    return keys;
+}
+
+function trendStart(d, view) {
+    if (view === 'week')    return new Date(d.getFullYear(), d.getMonth(), d.getDate() - ((d.getDay() + 6) % 7)); // Monday
+    if (view === 'month')   return new Date(d.getFullYear(), d.getMonth(), 1);
+    if (view === 'quarter') return new Date(d.getFullYear(), Math.floor(d.getMonth() / 3) * 3, 1);
+    return new Date(d.getFullYear(), 0, 1);
+}
+
+function trendStep(d, view, n) {
+    if (view === 'week')    return new Date(d.getFullYear(), d.getMonth(), d.getDate() + 7 * n);
+    if (view === 'month')   return new Date(d.getFullYear(), d.getMonth() + n, 1);
+    if (view === 'quarter') return new Date(d.getFullYear(), d.getMonth() + 3 * n, 1);
+    return new Date(d.getFullYear() + n, 0, 1);
+}
+
+function trendLabel(d, view) {
+    if (view === 'week')    return d.toLocaleDateString('en-AU', { day:'numeric', month:'short', year:'2-digit' });
+    if (view === 'month')   return d.toLocaleDateString('en-AU', { month:'short', year:'numeric' });
+    if (view === 'quarter') return `${['Jan-Mar','Apr-Jun','Jul-Sep','Oct-Dec'][d.getMonth()/3]} ${d.getFullYear()}`;
+    return String(d.getFullYear());
+}
+
+function renderTrends() {
+    showPanel(`
+        <div class="report-heading">📊 Trends</div>
+        <div class="report-subheading">Problems reported and completed over time.</div>
+        <div class="filter-row">
+            <div class="filter-group">
+                <span class="filter-label">View by</span>
+                <select id="trView" class="glass-select" onchange="trendViewChanged()">
+                    <option value="week">Week</option>
+                    <option value="month" selected>Month</option>
+                    <option value="quarter">Quarter</option>
+                    <option value="year">Year</option>
+                </select>
+            </div>
+            <div class="filter-group">
+                <span class="filter-label">Period</span>
+                <select id="trRange" class="glass-select" onchange="runTrends()"></select>
+            </div>
+            <div class="filter-group">
+                <span class="filter-label">Dataset</span>
+                <select id="trDataset" class="glass-select" onchange="trendDatasetChanged()">
+                    <option value="current" selected>Current only</option>
+                    <option value="all">Current + Legacy</option>
+                    <option value="legacy">Legacy only</option>
+                </select>
+            </div>
+            <div class="filter-group">
+                <span class="filter-label">Zone</span>
+                <select id="trZone" class="glass-select" onchange="runTrends()"><option value="all">All Zones</option></select>
+            </div>
+            <div class="filter-group">
+                <span class="filter-label">Category</span>
+                <select id="trCategory" class="glass-select" onchange="runTrends()"><option value="all">All Categories</option></select>
+            </div>
+            <div class="filter-group">
+                <span class="filter-label">Priority</span>
+                <select id="trPriority" class="glass-select" onchange="runTrends()"><option value="all">All Priorities</option></select>
+            </div>
+            <button class="glass-btn" onclick="exportTrendsPDF()">&#8595; PDF</button>
+        </div>
+        <div class="results-area" id="trResults"></div>`);
+    fillTrendRanges();
+    runTrends();
+}
+
+function fillTrendRanges() {
+    const view = document.getElementById('trView').value;
+    const range = document.getElementById('trRange');
+    range.innerHTML = TREND_RANGES[view].map(([v,t]) => `<option value="${v}">${t}</option>`).join('');
+}
+
+// Legacy records are old, so a recent period would show nothing: widen it
+// (same rule as syncPeriodThenRun; the week view has no "All time").
+function widenTrendRange() {
+    const view = document.getElementById('trView').value;
+    if (document.getElementById('trDataset').value === 'current') return;
+    if (view === 'week') {
+        document.getElementById('trView').value = 'month';
+        fillTrendRanges();
+    }
+    document.getElementById('trRange').value = 'all';
+}
+
+function trendViewChanged()    { fillTrendRanges(); widenTrendRange(); runTrends(); }
+function trendDatasetChanged() { widenTrendRange(); runTrends(); }
+
+// Rebuild a filter list from the loaded records, keeping the current choice.
+function fillTrendFilter(id, allText, values) {
+    const el = document.getElementById(id);
+    const keep = el.value;
+    if (keep !== 'all' && !values.includes(keep)) values = [...values, keep];
+    el.innerHTML = '';
+    el.add(new Option(allText, 'all'));
+    values.forEach(v => el.add(new Option(v, v)));
+    el.value = keep;
+}
+
+function runTrends() {
+    if (!dataLoaded) return;
+    const view    = document.getElementById('trView').value;
+    const range   = document.getElementById('trRange').value;
+    const dataset = document.getElementById('trDataset').value;
+    trendData = null;
+    if (needsLegacyWait(dataset, 'trResults', runTrends)) return;
+
+    const base = dataset === 'current' ? currentData
+               : dataset === 'legacy'  ? legacyData
+               : allData;
+    const distinct = fn => [...new Set(base.map(fn).filter(Boolean))].sort();
+    const rank = v => { const i = PRIORITY_ORDER.indexOf(v); return i === -1 ? 99 : i; };
+    fillTrendFilter('trZone', 'All Zones', distinct(p => String(p.zone || '')));
+    fillTrendFilter('trCategory', 'All Categories', distinct(p => p.category));
+    fillTrendFilter('trPriority', 'All Priorities',
+        distinct(p => (p.problemPriority || '').trim()).sort((a,b) => rank(a) - rank(b)));
+
+    const zone     = document.getElementById('trZone').value;
+    const category = document.getElementById('trCategory').value;
+    const priority = document.getElementById('trPriority').value;
+    const pool = base.filter(p =>
+        (zone === 'all'     || String(p.zone || '') === zone) &&
+        (category === 'all' || p.category === category) &&
+        (priority === 'all' || (p.problemPriority || '').trim() === priority));
+
+    const toDate = s => { const d = s ? new Date(s) : null; return d && !isNaN(d) ? d : null; };
+    const results = document.getElementById('trResults');
+
+    // Periods start at the first record in the chosen dataset (before the
+    // other filters), so empty time before records began is not counted.
+    let first = null;
+    base.forEach(p => { const d = toDate(p.timestamp); if (d && (!first || d < first)) first = d; });
+    if (!first) {
+        results.innerHTML = `<div class="empty-state"><div class="empty-state-title">No records</div>
+            <div class="empty-state-description">Nothing to chart for this selection.</div></div>`;
+        return;
+    }
+    const current = trendStart(new Date(), view);
+    let start = trendStart(first, view);
+    if (range !== 'all') {
+        const from = trendStep(current, view, -(parseInt(range, 10) - 1));
+        if (from > start) start = from;
+    }
+
+    const rows = [];
+    const byKey = {};
+    for (let d = start; d <= current; d = trendStep(d, view, 1)) {
+        const row = { label: trendLabel(d, view), reported: 0, completed: 0, legacy: 0 };
+        rows.push(row);
+        byKey[d.getTime()] = row;
+    }
+
+    const legacySet = new Set(legacyData);
+    let badDates = 0, noCompletionDate = 0, paperBook = false;
+    pool.forEach(p => {
+        const rep = toDate(p.timestamp);
+        if (!rep) badDates++;
+        const row = rep && byKey[trendStart(rep, view).getTime()];
+        if (row) {
+            row.reported++;
+            if (legacySet.has(p)) row.legacy++;
+            else if (rep.getFullYear() === 2025 && rep.getMonth() >= 10) paperBook = true;
+        }
+        if (!isCompleted(p) || legacySet.has(p)) return;
+        const done = toDate(p.completionDate);
+        if (!done) { noCompletionDate++; return; }
+        const doneRow = byKey[trendStart(done, view).getTime()];
+        if (doneRow) doneRow.completed++;
+    });
+
+    // Legacy records carry no completion history, so Completed and the
+    // difference are left blank wherever they would mislead.
+    const legacyOnly = dataset === 'legacy';
+    rows.forEach(r => { r.diff = (legacyOnly || r.legacy) ? null : r.reported - r.completed; });
+
+    const reported  = rows.reduce((a,r) => a + r.reported, 0);
+    const completed = legacyOnly ? null : rows.reduce((a,r) => a + r.completed, 0);
+    const diff      = rows.some(r => r.diff === null) ? null : reported - completed;
+    const avg       = rows.length ? (reported / rows.length).toFixed(1) : '0';
+    const peak      = Math.max(...rows.map(r => r.reported), 0);
+    const peakLabel = peak ? rows.find(r => r.reported === peak).label : '—';
+
+    const notes = [];
+    notes.push(`The latest ${TREND_UNIT[view].toLowerCase()} is still in progress.`);
+    if (view === 'week') notes.push('Each week is shown by its Monday.');
+    if (!legacyOnly && diff !== null) notes.push('Reported minus Completed: a plus figure means more came in than were completed. Cancelled problems are not taken off.');
+    if (dataset !== 'current') notes.push('Legacy records have no completion history, so they count as Reported only.');
+    if (paperBook) notes.push('Problems dated November and December 2025 were typed in from the paper book before go-live.');
+    if (noCompletionDate) notes.push(`${noCompletionDate} completed problem(s) have no completion date and are not counted as Completed.`);
+    if (badDates) notes.push(`${badDates} record(s) have no readable reported date.`);
+    notes.push('Programmed works are not included.');
+
+    const signed = v => v === null ? '—' : (v > 0 ? '+' + v : String(v));
+    const filters = [
+        zone === 'all' ? 'All Zones' : 'Zone ' + zone,
+        category === 'all' ? 'All Categories' : category,
+        priority === 'all' ? 'All Priorities' : priority,
+        dataset === 'current' ? 'Current only' : dataset === 'legacy' ? 'Legacy only' : 'Current + Legacy'
+    ].join('  |  ');
+    trendData = { view, rows, reported, completed, diff, avg, peak, peakLabel, notes, filters, signed };
+
+    const unit = TREND_UNIT[view];
+    const pill = (value, label, small) => `<div class="stat-card"><div class="stat-value"${small ? ' style="font-size:1rem;"' : ''}>${value}</div><div class="stat-label">${label}</div></div>`;
+    results.innerHTML = `
+        <div class="stats-row">
+            ${pill(reported, 'Reported')}
+            ${pill(completed === null ? '—' : completed, 'Completed')}
+            ${pill(signed(diff), 'Reported - Completed')}
+            ${pill(avg, 'Reported per ' + unit)}
+            ${pill(peak, 'Peak Reported')}
+            ${pill(peakLabel, 'Peak ' + unit, true)}
+        </div>
+        <div class="white-panel chart-wrap">
+            <div class="chart-title">Reported and Completed by ${unit}</div>
+            <canvas id="trChart" height="120"></canvas>
+        </div>
+        <div class="table-container" style="margin-top:16px;"><table class="data-table">
+            <thead><tr><th>${unit}</th><th>Reported</th><th>Completed</th><th>Reported - Completed</th></tr></thead>
+            <tbody>
+                ${rows.map(r => `<tr><td>${r.label}</td><td><strong>${r.reported}</strong></td><td><strong>${legacyOnly ? '—' : r.completed}</strong></td><td>${signed(r.diff)}</td></tr>`).reverse().join('')}
+            </tbody>
+        </table></div>
+        <div class="report-subheading" style="margin:12px 0 0;">${notes.join(' ')}</div>`;
+
+    if (activeChart) { activeChart.destroy(); activeChart = null; }
+    const series = [{ label: 'Reported', data: rows.map(r => r.reported), backgroundColor: 'rgba(59,130,246,1)', borderRadius: 3 }];
+    if (!legacyOnly) series.push({ label: 'Completed', data: rows.map(r => r.completed), backgroundColor: 'rgba(16,185,129,1)', borderRadius: 3 });
+    activeChart = new Chart(document.getElementById('trChart').getContext('2d'), {
+        type: 'bar',
+        data: { labels: rows.map(r => r.label), datasets: series },
+        options: {
+            responsive: true, plugins: { legend: { display: true, position: 'top' } },
+            scales: { y: { beginAtZero: true, ticks: { precision: 0 } } }
+        }
+    });
+}
+
+async function exportTrendsPDF() {
+    if (!trendData || !document.getElementById('trChart')) return;
+    await loadPdfLib();
+    const chartCanvas = document.getElementById('trChart');
+    if (!trendData || !chartCanvas) return;
+    const { jsPDF } = window.jspdf;
+    const pdf = new jsPDF('l','mm','a4');
+    const pw  = pdf.internal.pageSize.getWidth();
+    const ph  = pdf.internal.pageSize.getHeight();
+    const { view, rows, reported, completed, diff, avg, peak, peakLabel, notes, filters, signed } = trendData;
+    const unit = TREND_UNIT[view];
+    const txt = v => String(v).replace(/—/g, '-');
+
+    pdf.setFillColor(30,64,175); pdf.rect(0,0,pw,28,'F');
+    pdf.setTextColor(255,255,255);
+    pdf.setFontSize(14); pdf.setFont('helvetica','bold');
+    pdf.text(`Lake Illawong — Trends by ${unit}`, pw/2, 12, {align:'center'});
+    pdf.setFontSize(10); pdf.setFont('helvetica','normal');
+    pdf.text(`${filters}  |  Generated: ${new Date().toLocaleDateString('en-AU')}`, pw/2, 21, {align:'center'});
+
+    pdf.setTextColor(55,65,81); pdf.setFontSize(10);
+    pdf.text(txt(`Reported: ${reported}    Completed: ${completed === null ? '-' : completed}    Reported - Completed: ${signed(diff)}    Per ${unit.toLowerCase()}: ${avg}    Peak: ${peak} (${peakLabel})`), pw/2, 36, {align:'center'});
+
+    // Finish any animation first, so the bars are captured at full height
+    if (activeChart) { activeChart.stop(); activeChart.update('none'); }
+
+    // Keep the chart's own proportions
+    let w = pw - 28, h = w * chartCanvas.height / chartCanvas.width;
+    if (h > 110) { h = 110; w = h * chartCanvas.width / chartCanvas.height; }
+    pdf.addImage(chartCanvas.toDataURL('image/png'), 'PNG', (pw - w) / 2, 41, w, h);
+
+    let y = 41 + h + 6;
+    pdf.setFontSize(8);
+    const noteLines = pdf.splitTextToSize(notes.join(' '), pw - 28);
+    pdf.text(noteLines, 14, y); y += noteLines.length * 4 + 3;
+
+    const cols = [14, 64, 94, 124];
+    const head = () => {
+        pdf.setFillColor(30,64,175); pdf.rect(14,y,160,7,'F');
+        pdf.setTextColor(255,255,255); pdf.setFontSize(8); pdf.setFont('helvetica','bold');
+        [unit, 'Reported', 'Completed', 'Reported - Completed'].forEach((t,j) => pdf.text(t, cols[j]+2, y+5));
+        y += 7;
+        pdf.setFont('helvetica','normal'); pdf.setTextColor(55,65,81);
+    };
+    if (y > ph-30) { pdf.addPage(); y = 15; }
+    head();
+    [...rows].reverse().forEach((r,i) => {
+        if (y > ph-15) { pdf.addPage(); y = 15; head(); }
+        if (i % 2 === 0) { pdf.setFillColor(248,250,252); pdf.rect(14,y,160,6,'F'); }
+        [r.label, r.reported, completed === null ? '-' : r.completed, signed(r.diff)]
+            .forEach((v,j) => pdf.text(txt(v), cols[j]+2, y+4.2));
+        y += 6;
+    });
+    const pages = pdf.internal.getNumberOfPages();
+    for (let n = 1; n <= pages; n++) {
+        pdf.setPage(n);
+        pdf.setFontSize(7); pdf.setTextColor(150,150,150);
+        pdf.text('Lake Illawong Management Central System — Confidential' + pdfLocationNote(), pw/2, ph-5, {align:'center'});
+    }
+    pdf.save(`Trends_${unit}_${new Date().toISOString().slice(0,10)}.pdf`);
+}
+
+// =====================================================================
+// INIT
+// =====================================================================
+// Access gating (v1.0.24, sessionKey fixed v1.0.25) -- follows the exact
+// pattern already used by every other portal in this system:
+// VerificationModal.init() checks/collects OTP verification, onSuccess
+// checks roleTags for the existing "ZoneRep-Portal" tag (the same one
+// ZoneRepPortal itself gates on -- this file is explicitly built for
+// that same audience, so it reuses the tag rather than inventing a new
+// one) OR the universal "Developer" override. Data only starts loading
+// once access is confirmed. sessionKey shares ZoneRepPortal's own
+// "portalZoneRepVerified" rather than a separate key -- v1.0.24 used its
+// own, distinct key, so verifying in Zone Rep Portal wasn't recognised
+// here at all and forced a redundant re-verification (Tony). Sharing the
+// key makes this genuine SSO: verified via the Portal already, or
+// verified right here if landed on directly, either way populates the
+// one shared session.
+document.addEventListener('DOMContentLoaded', () => {
+    const alreadyVerified = VerificationModal.init({
+        moduleName: 'Zone Reports',
+        moduleIcon: '📊',
+        sessionKey: 'portalZoneRepVerified',
+        onSuccess: function(userData) {
+            const roles = userData.roleTags || [];
+            const allowed = roles.includes('ZoneRep-Portal') || roles.includes('Developer');
+            if (!allowed) {
+                VerificationModal.clearVerification();
+                document.body.innerHTML = `
+                    <div style="display:flex;align-items:center;justify-content:center;min-height:100vh;
+                                padding:20px;">
+                        <div style="background:rgba(255,255,255,0.08);backdrop-filter:blur(15px);
+                                    border:1px solid rgba(255,255,255,0.15);border-radius:2px;
+                                    padding:40px;max-width:450px;width:100%;text-align:center;">
+                            <div style="font-size:3rem;margin-bottom:16px;">🚫</div>
+                            <h2 style="color:white;font-size:1.4rem;font-weight:600;margin-bottom:12px;">
+                                Access Not Authorised</h2>
+                            <p style="color:rgba(255,255,255,0.8);margin-bottom:8px;">
+                                Verified as: <strong style="color:white;">${userData.name}</strong></p>
+                            <p style="color:rgba(255,255,255,0.7);font-size:0.9rem;margin-bottom:28px;">
+                                Your account does not have access to Zone Reports.
+                                Please contact management if you believe this is an error.</p>
+                            <button onclick="window.location.href='SystemHub.html'"
+                                    class="btn-primary">
+                                Back to System Hub
+                            </button>
+                        </div>
+                    </div>`;
+            } else {
+                // Show default report form immediately (no data needed for UI)
+                renderUnitHistoryForm();
+                // Load data
+                loadAllData();
+            }
+        }
+    });
+
+    if (!alreadyVerified) {
+        VerificationModal.show();
+    }
+});
+</script>
+</body>
+</html>
