@@ -1,0 +1,1242 @@
+<!-- TRIAL COPY of ProblemQueue.html V1.9.0 using lake.css + theme.js. ProblemQueueTheme V1.0.0 (27 Dec 2026). The live page is unchanged. -->
+<!--
+  V1.9.0 (Dec 2026): LOADING SCREEN, same as the other modules. Loading the queue uses the shared PageLoader.js (sailboat, 'Loading problem queue', 'Loading finished', slow cross fade). If it does not load: Try again / Back to Portal. Needs PageLoader.js V1.0.7 (without it the page works as V1.8.0). Queue ordering, filters, search, wording and layout unchanged; no backend change.
+  (Older history follows.)
+-->
+<!--
+  V1.8.0 (Nov 2026, gated): The Problem Queue now needs a verification code (the shared sign-in).
+  (1) The page follows the Access Standard: it loads VerificationModal.js, declares ALLOWED_ROLES as an empty list (any signed-in person; the Developer tag always passes), and only shows the queue and requests data once the sign-in has passed. A person who has already verified on any other page (shared session, 30 days sliding, 90-day cap) goes straight in with no new code.
+  (2) Decided by Tony 26 Nov 2026 (see claude/Security_Decision_Record_Nov2026.md). Before this version the queue was public by design.
+  (3) Unchanged: queue ordering, filters, search, sort toggle, wording and layout; the "Open in Maintenance Module" button (still only for Maintenance-Team holders); ?portal= Back button destinations. A page opened with ?portal=operations signs in under the Operations Portal key, anything else under lakeIllawongVerified (the shared session is what is actually checked).
+  (Older history follows.)
+-->
+<!--
+  V1.7.0 (Nov 2026, tidy-up): Role tag renamed to Maintenance-Team (the disused portal tags are gone from this module). Logo, title and subtitle now follow the Design System header standard. (The Maintenance Module button only shows for Maintenance-Team holders.) Also reachable from the Resident Portal.
+  (Older history follows in the header block below.)
+-->
+<!--
+=====================================================================
+PROBLEM QUEUE - PRIORITY-BASED PROBLEM QUEUE DISPLAY
+=====================================================================
+PURPOSE: Transparent queue display showing priority and date-ordered problems
+PORTAL: Resident Portal, Operations Portal, Field Operations Portal, Admin Portal (sign-in required from V1.8.0)
+VERSION: V1.9.0
+LAST UPDATED: December 2026
+
+CHANGELOG V1.9.0:
+ - Shared loading screen (see the note at the top of the file).
+
+CHANGELOG V1.6.1:
+ - FIXED: the Maintenance Module button never showed. The V1.6.0 check looked
+   for window.VerificationModal, but VerificationModal is a top-level const
+   and so is not a window property. Now checks typeof VerificationModal.
+
+CHANGELOG V1.6.0:
+ - CHANGED: "Open in Maintenance Module" is now shown only to a signed-in
+   person who holds Field-Ops-Portal (Developer always passes), using
+   VerificationModal.checkAccess (V2.2.1+, read-only). The Maintenance Module
+   is a Restricted module, so residents who open a problem from the queue no
+   longer get a button that leads them to a refusal. The queue itself stays
+   public with no sign-in, as before. Add <script src="VerificationModal.js">
+   (included here). Note: the Maintenance Module enforces the role itself;
+   this only hides the button.
+ - ADDED: ?portal=operations -- Back to Portal goes to OperationsPortal.html,
+   and Open in Maintenance Module carries portal=operations so the Maintenance
+   Module's Back also returns to the Operations Portal.
+
+CHANGELOG V1.5.0:
+ - CHANGED: Transport moved to the shared ApiClient.js (API reliability
+   initiative). fetchAllProblems() keeps its name and still returns a
+   Promise of the problem array, but was one JSONP attempt with a 30s
+   timeout and no retry, so one lost reply meant "Failed to load problem
+   queue" until the page was refreshed. It is a READ through ApiClient: 3
+   automatic retries (2s/4s/6s backoff, 30s per attempt), and while a retry
+   is pending the loading text reads "Connection slow, retrying... (n/4)".
+   Queue ordering, filters, search, display and wording unchanged. Requires
+   ApiClient.js in the same folder.
+
+CHANGELOG V1.4.2:
+ - FIXED: System-wide JSONP audit -- fetchAllProblems() deleted its
+   callback on timeout/success/onerror instead of replacing it with a
+   no-op, and had no settled-guard, so a genuinely late cold-start
+   response could throw "jsonpCallback_... is not defined" in console.
+   No functional change to queue display.
+ - Corrected stale "Design System: v1.4" label -- actual CSS confirmed
+   glass-morphism/current (2px corners, backdrop-filter), same pattern
+   found elsewhere in this sweep. Label only, no style change.
+
+CHANGELOG V1.4.1:
+ - FIXED: "Open in Maintenance Module" button now stores PID in sessionStorage
+   before navigating, so the search survives any auth redirect
+ - Changed to direct navigation to MaintenanceModule.html (not via portal)
+ - MaintenanceModule reads 'pendingSearch' from sessionStorage on load
+
+CHANGELOG V1.3.12:
+ - Added search box (PID and Unit Number)
+ - Search filters the displayed queue in real-time
+ - Clear button resets search and restores full queue
+ - Search works across both Current and Programmed queue types
+DESIGN SYSTEM: Lake Illawong Unified V2.4
+- Terminology: "Problem" standard (V1.4 update)
+- Header: Transparent with logo
+- Colors: Primary gradient page background
+- Layout: White content cards on gradient
+- Read-only display (no modifications)
+AUTHENTICATION: OTP via VerificationModal.js (V1.8.0). Shared session
+  (lakeIllawongSession); any signed-in person may use the page
+  (ALLOWED_ROLES = []). Session key: lakeIllawongVerified, or
+  portalOperationsVerified when opened with ?portal=operations.
+DEPENDENCIES: Explorer V1.0.js backend (getFaultLogData action), ApiClient.js, VerificationModal.js
+RELATED FILES: MaintenanceModule.html, FieldOperationsPortal.html
+HIERARCHICAL POSITION: system_problem_queue
+
+QUEUE LOGIC:
+- Primary Sort: Priority (Urgent â†’ High â†’ Medium â†’ Low)
+- Secondary Sort: Date Reported (Oldest first)
+- NEW V1.1: Queue Type Toggle (Current/Programmed)
+  - Current Queue: Active problems (excludes Completed/Cancelled/Programmed/Project)
+  - Programmed Queue: Shows both "Programmed" AND "Programmed-Completed" statuses
+- Display: Days in queue, current status, problem details
+- Purpose: Eliminate perceived favoritism through transparent ordering
+
+CHANGELOG V1.3.11:
+ - ✅ Added more robust photo URL validation (checks for http, excludes N/A, none, undefined)
+ - ✅ Added debug logging to identify photoUrls values
+ - ✅ Photo button should only show when valid URL exists
+
+CHANGELOG V1.3.10:
+ - ✅ Added consistent padding between Programmed badge examples in info box
+ - ✅ Uses margin-top (8px) instead of <br> tags for better spacing
+ - ✅ Matches Current Queue aging alert spacing style
+
+CHANGELOG V1.3.9:
+ - ✅ Search parameter now uses just the number (160113) not the full PID (PID160113)
+ - ✅ Matches MaintenanceModule search behavior exactly
+
+CHANGELOG V1.3.8:
+ - ✅ Fixed "Open in Maintenance Module" to use ?search= parameter (not ?pid=)
+ - ✅ Now matches email link behavior from ResidentSubmissionForm
+ - ✅ Survives authentication redirect properly
+
+CHANGELOG V1.3.7:
+ - ✅ Fixed "Open in Maintenance Module" button
+ - ✅ Removes space from PID before URL navigation (PID 155318 → PID155318)
+ - ✅ Button now properly navigates to MaintenanceModule with correct PID
+
+CHANGELOG V1.3.6:
+ - ✅ Added photo display in problem detail modal
+ - ✅ Shows "View Photos in Drive" button when photos are attached
+ - ✅ Matches MaintenanceModule photo display functionality
+ - ✅ Only displays when photoUrls field has value
+
+CHANGELOG V1.3.5:
+ - ✅ Replaced <br> tags with margin-top padding (8px) for better spacing control
+ - ✅ Consistent spacing between heading and badges, and between badges
+
+CHANGELOG V1.3.4:
+ - ✅ Added more spacing after "Aging Alerts:" heading
+ - ✅ Better visual hierarchy in info box legend
+
+CHANGELOG V1.3.3:
+ - ✅ Added spacing between aging alert badges in info box legend
+ - ✅ Better readability of badge examples
+
+CHANGELOG V1.3.2:
+ - ✅ Increased badge spacing in queue cards (8px → 12px)
+ - ✅ Better visual separation between priority, status, and aging badges
+
+CHANGELOG V1.3.1:
+ - ✅ Added Low priority stat to Stats Grid
+ - ✅ Reduced stat card size to fit 5 cards (Total, Urgent, High, Medium, Low)
+ - ✅ Green color for Low priority stat (#16a34a)
+
+CHANGELOG V1.3:
+ - ✅ Added sort toggle: Priority-first (default) vs Age-first
+ - ✅ Visual aging alerts: ⚠️ 30-59 days, 🚨 60+ days
+ - ✅ Highlights long-waiting low priority items
+ - ✅ Age-first mode prevents priority starvation
+ - ✅ Non-intrusive visual warnings for aging items
+
+CHANGELOG V1.2:
+ - ✅ Added "Programmed-Completed" status support
+ - ✅ Programmed Queue now shows BOTH Programmed and Programmed-Completed items
+ - ✅ Green badge styling with checkmark for Programmed-Completed
+ - ✅ Smart sorting: Active items first, completed items grouped at bottom
+ - ✅ Current Queue excludes both Programmed statuses
+ - ✅ Updated info box to explain dual-status system
+ - ✅ Program items stay grouped even when marked complete
+
+CHANGELOG V1.1:
+ -  Added Queue Type toggle button (Current/Programmed)
+ -  Separate queue for Programmed items
+ -  Updated info box with dynamic queue descriptions
+ -  Maintained all existing filters for both queue types
+ - Follows Unified Design System v1.4 exactly
+=====================================================================
+-->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Problem Queue - Lake Illawong</title>
+    <link rel="stylesheet" href="lake.css">
+    <script src="theme.js"></script>
+    <style>
+        /* Only what is special to the Queue. Everything else is in lake.css. */
+        .info-box { background: var(--lake-glass); border: 1px solid var(--lake-line); border-left: 4px solid var(--theme-link, #bfdbfe); border-radius: var(--lake-radius); padding: 16px; margin-bottom: 20px; font-size: 14px; }
+        .stat-value.urgent { color: var(--lake-urgent); }
+        .stat-value.high   { color: var(--lake-high); }
+        .stat-value.medium { color: var(--lake-medium); }
+        .stat-value.low    { color: var(--lake-low); }
+        .search-section { margin-top: 12px; }
+        .search-box { display: flex; gap: 8px; align-items: center; }
+        .search-box .glass-input { flex: 1; min-width: 0; }
+        .search-result-note { font-size: 12px; color: var(--lake-subtle); margin-top: 6px; min-height: 18px; }
+        .loading { text-align: center; padding: 60px 20px; color: var(--lake-muted); }
+        .queue-position-badge { background: #fff; color: var(--theme-bg-1, #1e40af); width: 36px; height: 36px; border-radius: var(--lake-radius); display: flex; align-items: center; justify-content: center; font-size: 18px; font-weight: 700; flex-shrink: 0; }
+        .queue-cards {
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+        }
+        .queue-card {
+            background: rgba(255,255,255,0.08);
+            border: 1px solid rgba(255,255,255,0.15);
+            border-radius: var(--lake-radius);
+            padding: 12px;
+            cursor: pointer;
+            transition: all 0.2s;
+            position: relative;
+        }
+        .queue-card:hover {
+            background: rgba(255,255,255,0.12);
+            border-color: rgba(255,255,255,0.3);
+            transform: translateY(-2px);
+        }
+        .queue-card.in-progress {
+            background: rgba(59,130,246,0.15);
+            border-left: 4px solid #3b82f6;
+        }
+        .queue-card-header {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            margin-bottom: 12px;
+        }
+        .queue-card-title {
+            flex: 1;
+            min-width: 0;
+        }
+        .queue-pid {
+            font-size: 14px;
+            font-weight: 700;
+            color: white;
+            font-family: monospace;
+        }
+        .queue-unit {
+            font-size: 12px;
+            color: rgba(255,255,255,0.55);
+            margin-top: 2px;
+        }
+        .queue-card-badges {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 12px;
+            align-items: center;
+        }
+        .queue-days-large {
+            background: rgba(255,255,255,0.12);
+            color: white;
+            padding: 8px 12px;
+            border-radius: var(--lake-radius);
+            font-size: 20px;
+            font-weight: 700;
+            min-width: 50px;
+            text-align: center;
+        }
+        .queue-days-label {
+            font-size: 10px;
+            color: rgba(255,255,255,0.5);
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            margin-top: 2px;
+        }
+        .queue-card-body {
+            padding-left: 48px;
+        }
+        .queue-meta {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+            font-size: 12px;
+            color: rgba(255,255,255,0.55);
+        }
+        .queue-meta-item {
+            display: flex;
+            align-items: center;
+            gap: 4px;
+        }
+        .modal { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.5); z-index: 1000; padding: 20px; overflow-y: auto; }
+        .modal.active { display: flex; align-items: center; justify-content: center; }
+        .modal-content { max-width: 800px; }
+        .modal-body { display: grid; grid-template-columns: repeat(2, 1fr); gap: 20px; }
+        .modal-field.full-width { grid-column: span 2; }
+        .modal-label { font-size: 12px; font-weight: 600; color: var(--lake-ink-soft); text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 8px; }
+        .modal-value { font-size: 16px; padding: 12px; background: #f8fafc; border: 1px solid var(--lake-edge); border-radius: var(--lake-radius); }
+        @media (max-width: 768px) {
+            .modal-body { grid-template-columns: 1fr; }
+            .modal-field { grid-column: span 1 !important; }
+        }
+    </style>
+</head>
+<body>
+    <!-- V1.9.0: shared loading screen, first thing on the page so it shows straight away -->
+    <script src="PageLoader.js"></script>
+    <script>
+        function portalUrl() {
+            const destinations = {
+                'fieldops':  'FieldOperationsPortal.html',
+                'admin':     'AdminPortal.html',
+                'zonerep':   'ZoneRepPortal.html',
+                'sysadmin':  'SysAdminPortal.html',
+                'operations': 'OperationsPortal.html',
+                'residents': 'ResidentPortal.html'
+            };
+            return destinations[new URLSearchParams(window.location.search).get('portal')] || 'ResidentPortal.html';
+        }
+        function startCover() {
+            if (!window.PageLoader) return;
+            PageLoader.start({
+                title: 'Problem Queue',
+                theme: 'boat',
+                backUrl: portalUrl(),
+                steps: [{ id: 'queue', loading: 'Loading problem queue\u2026', done: 'Problem queue loaded' }]
+            });
+        }
+        startCover();
+    </script>
+    <!-- V1.8.0: shown only if the signed-in person is not allowed in (see handleVerified) -->
+    <div class="container w-wide hidden" id="deniedView">
+        <div class="glass-panel" style="text-align: center; max-width: 500px; margin: 60px auto 20px;">
+            <div style="font-size: 3rem; margin-bottom: 16px;">&#128683;</div>
+            <h2 style="font-size: 1.4rem; font-weight: 600; margin-bottom: 12px;">Access Not Authorised</h2>
+            <p style="color: rgba(255,255,255,0.7); margin-bottom: 24px;">Your account does not have access to the Problem Queue. Please contact management if you believe this is an error.</p>
+            <button class="btn-back-glass" onclick="goBackToPortal()">&#8592; Back to Portal</button>
+        </div>
+    </div>
+
+    <!-- V1.8.0: hidden until the sign-in has passed -->
+    <div class="container w-wide hidden" id="pageContent">
+        <!-- HEADER -->
+        <div class="header">
+            <div class="header-content">
+                <div class="logo-container">
+                    <img src="https://raw.githubusercontent.com/maintenanceportal2025/maintenance-portal/main/logo.png"
+                         alt="Lake Illawong Logo"
+                         class="logo-image"
+                         onerror="this.style.display='none'">
+                </div>
+                <div class="header-text">
+                    <h1 class="header-title">Problem Queue</h1>
+                    <p class="header-subtitle">Priority & Date Ordered</p>
+                </div>
+            </div>
+            <div class="header-divider"></div>
+        </div>
+
+<button class="btn-back-glass" onclick="goBackToPortal()">&#8592; Back to Portal</button>
+
+        <!-- CONTENT CARD -->
+        <div class="glass-panel">
+            <!-- QUEUE TYPE TOGGLE - NEW V1.1 -->
+            <div class="toggle-row">
+                <button class="toggle-btn queue-type-btn active" onclick="setQueueType('current')">
+                    Current Queue
+                </button>
+                <button class="toggle-btn queue-type-btn" onclick="setQueueType('programmed')">
+                    Programmed Queue
+                </button>
+            </div>
+
+            <!-- SORT MODE TOGGLE - NEW V1.3 -->
+            <div class="toggle-row">
+                <button class="toggle-btn queue-type-btn active" id="sortPriorityBtn" onclick="setSortMode('priority')">
+                    📊 Priority First
+                </button>
+                <button class="toggle-btn queue-type-btn" id="sortAgeBtn" onclick="setSortMode('age')">
+                    ⏰ Age First
+                </button>
+            </div>
+
+            <!-- INFO BOX (DYNAMIC) -->
+            <div class="info-box" id="infoBox">
+                <!-- Populated by JavaScript based on queue type -->
+            </div>
+
+            <!-- STATS -->
+            <div class="stats-row" id="statsGrid">
+                <div class="stat-card">
+                    <div class="stat-value" id="statTotal">-</div>
+                    <div class="stat-label">Total in Queue</div>
+                </div>
+                <div class="stat-card">
+                    <div class="stat-value urgent" id="statUrgent">-</div>
+                    <div class="stat-label">Urgent</div>
+                </div>
+                <div class="stat-card">
+                    <div class="stat-value high" id="statHigh">-</div>
+                    <div class="stat-label">High Priority</div>
+                </div>
+                <div class="stat-card">
+                    <div class="stat-value medium" id="statMedium">-</div>
+                    <div class="stat-label">Medium Priority</div>
+                </div>
+                <div class="stat-card">
+                    <div class="stat-value low" id="statLow">-</div>
+                    <div class="stat-label">Low Priority</div>
+                </div>
+            </div>
+
+            <!-- FILTERS -->
+            <div class="filter-buttons">
+                <button class="filter-btn active" onclick="setFilter('all')">All Problems</button>
+                <button class="filter-btn" onclick="setFilter('waiting')">Waiting Only</button>
+                <button class="filter-btn" onclick="setFilter('active')">In Progress Only</button>
+                <button class="filter-btn" onclick="setFilter('urgent')">Urgent Only</button>
+                <button class="filter-btn" onclick="setFilter('high')">High Priority Only</button>
+            </div>
+
+          <!-- SEARCH -->
+            <div class="search-section">
+                <div class="search-box">
+                    <input type="text" id="searchInput" class="glass-input"
+                           placeholder="Search by PID or Unit number..."
+                           oninput="applySearch()">
+                    <button class="glass-btn" onclick="clearSearch()">✕ Clear</button>
+                </div>
+                <div class="search-result-note" id="searchResultNote"></div>
+            </div>
+            <!-- LOADING STATE -->
+            <div id="loadingState" class="loading">
+                <div class="loading-spinner"></div>
+                <p>Loading problem queue...</p>
+            </div>
+
+            <!-- ERROR STATE -->
+            <div id="errorState" class="error-message" style="display: none;">
+                <strong>Error Loading Queue</strong>
+                <p id="errorMessage"></p>
+            </div>
+
+            <!-- EMPTY STATE -->
+            <div id="emptyState" class="empty-state" style="display: none;">
+                <h3>No Problems in Queue</h3>
+                <p id="emptyStateMessage">All problems have been completed or there are no problems matching your filter.</p>
+            </div>
+
+            <!-- QUEUE DISPLAY -->
+            <div id="queueCardsContainer" style="display: none;">
+                <div id="queueCards" class="queue-cards">
+                    <!-- Populated by JavaScript -->
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- MODAL -->
+    <div id="problemModal" class="modal">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h2 class="modal-title" id="modalTitle">Problem Details</h2>
+                <button class="modal-close" onclick="closeModal()">&times;</button>
+            </div>
+            <div class="modal-body" id="modalBody">
+                <!-- Populated by JavaScript -->
+            </div>
+            <div class="modal-footer">
+                <button class="btn-primary" id="openInMaintBtn" style="display:none;" onclick="openInMaintenanceModule()">
+                    Open in Maintenance Module
+                </button>
+                <button class="btn-secondary" onclick="closeModal()">
+                    Close
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <script src="ApiClient.js"></script>
+    <script src="VerificationModal.js"></script>
+    <script>
+        // =====================================================================
+        // GLOBAL STATE
+        // =====================================================================
+function goBackToPortal() {
+            window.location.href = portalUrl();
+        }
+
+        // V1.6.0: the Maintenance Module button is for
+        // Maintenance-Team holders only (read-only check, no sign-in prompt).
+        function canOpenMaintenance() {
+            try {
+                return (typeof VerificationModal !== 'undefined') && !!VerificationModal.checkAccess(['Maintenance-Team']).ok;
+            } catch (e) { return false; }
+        }
+
+
+        const API_URL = 'https://script.google.com/macros/s/AKfycbzEWNgrtuamJxLUEo_dWCm9-WxoD-zDejn6LKwV3Vt8yCHv0CArlBVtzj1ad_JM0A6N/exec';
+
+        // V1.8.0: Access Standard. An empty list = any signed-in person
+        // (the Developer tag always passes). The queue is only requested
+        // once accessOk is true.
+        const ALLOWED_ROLES = [];
+        let accessOk = false;
+        let queueStarted = false;
+
+        let allProblems = [];
+        let currentQueueType = 'current'; // NEW V1.1: Track queue type
+        let searchTerm = '';
+        let sortMode = 'priority'; // NEW V1.3: 'priority' or 'age'
+        let currentFilter = 'all';
+        let selectedProblem = null;
+
+        const PRIORITY_ORDER = {
+            'Urgent': 1,
+            'High': 2,
+            'Medium': 3,
+            'Low': 4
+        };
+
+        // =====================================================================
+        // INITIALIZATION
+        // =====================================================================
+
+        // V1.8.0: sign-in first. Runs on every load, including when a shared
+        // session already exists (onSuccess is then called straight away).
+        document.addEventListener('DOMContentLoaded', () => {
+            const inOps = new URLSearchParams(window.location.search).get('portal') === 'operations';
+            const alreadyVerified = VerificationModal.init({
+                moduleName: 'Problem Queue',
+                moduleIcon: '📋',
+                sessionKey: inOps ? 'portalOperationsVerified' : 'lakeIllawongVerified',
+                smsOnly: false,
+                onSuccess: handleVerified
+            });
+            if (!alreadyVerified) {
+                if (window.PageLoader) PageLoader.remove();   // nothing is loading while the person signs in
+                VerificationModal.show();
+            }
+        });
+
+        function handleVerified(userData) {
+            const r = VerificationModal.checkAccess(ALLOWED_ROLES);
+            if (!r.ok) {
+                accessOk = false;
+                if (window.PageLoader) PageLoader.remove();
+                document.getElementById('pageContent').classList.add('hidden');
+                document.getElementById('deniedView').classList.remove('hidden');
+                return;
+            }
+            accessOk = true;
+            document.getElementById('deniedView').classList.add('hidden');
+            document.getElementById('pageContent').classList.remove('hidden');
+            if (!queueStarted) {
+                queueStarted = true;
+                if (window.PageLoader && !document.querySelector('.pl-cover')) startCover();   // signed in just now
+                loadQueue();
+                updateInfoBox(); // NEW V1.1: Set initial info box
+            }
+        }
+
+        async function loadQueue() {
+            if (!accessOk) return;   // V1.8.0: nothing is requested before the sign-in has passed
+            showLoading();
+            if (window.PageLoader) PageLoader.active('queue');
+
+            try {
+                const problems = await fetchAllProblems();
+                allProblems = problems;
+                processQueue();
+                if (window.PageLoader) { PageLoader.done('queue'); PageLoader.finish(); }
+            } catch (error) {
+                console.error('Error loading queue:', error);
+                showError('Failed to load problem queue. Please refresh the page to try again.');
+                if (window.PageLoader) PageLoader.fail('queue', 'Problem queue did not load', { retry: loadQueue });
+            }
+        }
+
+        // =====================================================================
+        // API COMMUNICATION (JSONP)
+        // =====================================================================
+
+        function fetchAllProblems() {
+            // V1.5.0: read via the shared ApiClient (retried)
+            if (typeof ApiClient === 'undefined') {
+                return Promise.reject(new Error('ApiClient.js is not loaded'));
+            }
+            return ApiClient.call(API_URL, 'getFaultLogData', {}, {
+                write: false,
+                timeout: 30000,
+                onRetry: function (info) {
+                    if (window.PageLoader) PageLoader.note('Still trying (' + (info.attempt + 1) + ' of ' + info.maxAttempts + ')');
+                    const p = document.querySelector('#loadingState p');
+                    if (p) p.textContent = 'Connection slow, retrying... (' + (info.attempt + 1) + '/' + info.maxAttempts + ')';
+                }
+            }).then(function (data) {
+                if (data && data.success) return data.data || [];
+                throw new Error((data && data.error) || 'Unknown error');
+            });
+        }
+
+        // =====================================================================
+        // QUEUE TYPE MANAGEMENT - NEW V1.1
+        // =====================================================================
+
+        function setQueueType(type) {
+            currentQueueType = type;
+
+            // Update button states
+            event.target.parentElement.querySelectorAll('.queue-type-btn').forEach(btn => {
+                btn.classList.remove('active');
+            });
+            event.target.classList.add('active');
+
+            // Reset filter to 'all' when switching queue types
+            currentFilter = 'all';
+            document.querySelectorAll('.filter-btn').forEach(btn => {
+                btn.classList.remove('active');
+            });
+            document.querySelector('.filter-btn[onclick*="all"]').classList.add('active');
+
+            // Update info box and reprocess queue
+            updateInfoBox();
+            processQueue();
+        }
+
+        function setSortMode(mode) {
+            sortMode = mode;
+
+            // Update button states
+            const sortPriorityBtn = document.getElementById('sortPriorityBtn');
+            const sortAgeBtn = document.getElementById('sortAgeBtn');
+
+            if (mode === 'priority') {
+                sortPriorityBtn.classList.add('active');
+                sortAgeBtn.classList.remove('active');
+            } else {
+                sortAgeBtn.classList.add('active');
+                sortPriorityBtn.classList.remove('active');
+            }
+
+            // Update info box and reprocess queue
+            updateInfoBox();
+            processQueue();
+        }
+
+        function updateInfoBox() {
+            const infoBox = document.getElementById('infoBox');
+
+            if (currentQueueType === 'current') {
+                const sortInfo = sortMode === 'priority'
+                    ? 'Priority (Urgent, High, Medium, Low), then by Date (oldest first)'
+                    : 'Age (oldest to newest), regardless of priority';
+
+                infoBox.innerHTML = `
+                    <strong>Current Queue Logic</strong><br>
+                    Problems sorted by: <strong>${sortInfo}</strong>
+                    <div style="margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--lake-line-hover);">
+                        <strong>Aging Alerts:</strong>
+                        <div style="margin-top: 8px;">
+                            <span class="aging-badge aging-warning">⚠️ 30-59 DAYS</span>
+                            = Needs attention
+                        </div>
+                        <div style="margin-top: 8px;">
+                            <span class="aging-badge aging-alert">🚨 60+ DAYS</span>
+                            = Urgent attention required
+                        </div>
+                    </div>
+                    <div style="margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--lake-line-hover);">
+                        <strong>Tip:</strong> Use "Age First" sort to highlight long-waiting items.
+                    </div>
+                `;
+            } else {
+                infoBox.innerHTML = `
+                    <strong>Programmed Queue Logic</strong><br>
+                    Shows problems with "Programmed" or "Programmed-Completed" status - items in a planned maintenance program
+                    (e.g., Dormer Windows project). Items stay grouped together throughout the program lifecycle.
+                    <div style="margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--lake-line-hover);">
+                        <strong>Sort Order:</strong> Active items first (by Priority, then Date), followed by completed items at the bottom.
+                    </div>
+                    <div style="margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--lake-line-hover);">
+                        <strong>Status Meanings:</strong>
+                        <div style="margin-top: 8px;">
+                            <span class="status-badge status-programmed">Programmed</span>
+                            = Scheduled for future work
+                        </div>
+                        <div style="margin-top: 8px;">
+                            <span class="status-badge status-programmed-completed">✓ Programmed-Completed</span>
+                            = Work completed, stays in program group
+                        </div>
+                    </div>
+                `;
+            }
+        }
+
+        // =====================================================================
+        // QUEUE PROCESSING - UPDATED V1.1
+        // =====================================================================
+
+        function processQueue() {
+            let queueProblems;
+
+            if (currentQueueType === 'current') {
+                // Current Queue: Filter active problems only (exclude Completed, Cancelled, Programmed, Programmed-Completed, Project)
+                queueProblems = allProblems.filter(problem => {
+                    const status = (problem.problemStatus || '').toLowerCase().replace(/\s+/g, ''); // Remove spaces
+                    return status !== 'completed' &&
+                           status !== 'cancelled' &&
+                           status !== 'closed' &&
+                           status !== 'programmed' &&
+                           status !== 'programmed-completed' && // CRITICAL: Exclude from current queue
+                           status !== 'project' &&
+                           status !== '';
+                });
+            } else {
+                // Programmed Queue: Show Programmed AND Programmed-Completed problems
+                queueProblems = allProblems.filter(problem => {
+                    const status = (problem.problemStatus || '').toLowerCase().replace(/\s+/g, ''); // Remove spaces
+                    return status === 'programmed' || status === 'programmed-completed';
+                });
+            }
+
+            // Calculate days in queue for each problem
+            queueProblems.forEach(problem => {
+                problem.daysInQueue = calculateDaysInQueue(problem);
+            });
+
+            // Sort logic - UPDATED V1.3 for Sort Mode Toggle
+            queueProblems.sort((a, b) => {
+                // SPECIAL SORT for Programmed Queue: Active items first, completed at bottom
+                if (currentQueueType === 'programmed') {
+                    const statusA = (a.problemStatus || '').toLowerCase().replace(/\s+/g, '');
+                    const statusB = (b.problemStatus || '').toLowerCase().replace(/\s+/g, '');
+
+                    // Programmed = 0, Programmed-Completed = 1 (so Programmed sorts first)
+                    const statusOrderA = statusA === 'programmed-completed' ? 1 : 0;
+                    const statusOrderB = statusB === 'programmed-completed' ? 1 : 0;
+
+                    if (statusOrderA !== statusOrderB) {
+                        return statusOrderA - statusOrderB; // Active first, completed last
+                    }
+                }
+
+                // NEW V1.3: Check sort mode for Current Queue
+                if (currentQueueType === 'current' && sortMode === 'age') {
+                    // AGE FIRST MODE: Sort by date only (oldest first)
+                    const dateA = new Date(a.timestamp || a.dateReported);
+                    const dateB = new Date(b.timestamp || b.dateReported);
+                    return dateA - dateB;
+                }
+
+                // DEFAULT: PRIORITY FIRST MODE
+                // Sort by priority first
+                const priorityA = PRIORITY_ORDER[a.problemPriority] || 999;
+                const priorityB = PRIORITY_ORDER[b.problemPriority] || 999;
+
+                if (priorityA !== priorityB) {
+                    return priorityA - priorityB;
+                }
+
+                // Same priority - sort by date (oldest first)
+                const dateA = new Date(a.timestamp || a.dateReported);
+                const dateB = new Date(b.timestamp || b.dateReported);
+                return dateA - dateB;
+            });
+
+            // Assign queue positions
+            queueProblems.forEach((problem, index) => {
+                problem.queuePosition = index + 1;
+            });
+
+            displayQueue(queueProblems);
+            updateStats(queueProblems);
+        }
+
+        function calculateDaysInQueue(problem) {
+            // Try multiple possible date field names
+            const dateReported = problem.timestamp ||
+                               problem.dateReported ||
+                               problem.reportedDate ||
+                               problem.date;
+
+            if (!dateReported) {
+                console.warn('No date found for problem:', problem);
+                return 0;
+            }
+
+            // Parse the date - handle various formats
+            let reported;
+            if (dateReported instanceof Date) {
+                reported = dateReported;
+            } else if (typeof dateReported === 'string') {
+                reported = new Date(dateReported);
+            } else if (typeof dateReported === 'number') {
+                reported = new Date(dateReported);
+            } else {
+                console.warn('Invalid date format:', dateReported, 'for problem:', problem);
+                return 0;
+            }
+
+            // Check if date is valid
+            if (isNaN(reported.getTime())) {
+                console.warn('Invalid date:', dateReported, 'for problem:', problem);
+                return 0;
+            }
+
+            const today = new Date();
+            today.setHours(0, 0, 0, 0); // Reset to start of day
+            reported.setHours(0, 0, 0, 0); // Reset to start of day
+
+            const diffTime = today - reported;
+            const diffDays = Math.floor(diffTime / (1000 * 60 * 60 * 24));
+
+            return Math.max(0, diffDays); // Ensure non-negative
+        }
+
+        // =====================================================================
+        // DISPLAY
+        // =====================================================================
+
+        function displayQueue(problems) {
+            let filteredProblems = problems;
+
+            // Apply search filter first
+            if (searchTerm) {
+                const term = searchTerm.toLowerCase().trim();
+                filteredProblems = filteredProblems.filter(p => {
+                    const pid = getFriendlyPID(p.internalId || p.problemId).toLowerCase();
+                    const unit = String(p.unitNumber || '').toLowerCase();
+                    return pid.includes(term) || unit.includes(term);
+                });
+            }
+
+            if (currentFilter === 'waiting') {
+                filteredProblems = problems.filter(p => {
+                    const status = (p.problemStatus || '').toLowerCase();
+                    return status === 'reported' || status === 'waiting' || status === '';
+                });
+            } else if (currentFilter === 'active') {
+                filteredProblems = problems.filter(p => {
+                    const status = (p.problemStatus || '').toLowerCase();
+                    return status === 'in progress' || status === 'active';
+                });
+            } else if (currentFilter === 'urgent') {
+                filteredProblems = problems.filter(p => p.problemPriority === 'Urgent');
+            } else if (currentFilter === 'high') {
+                filteredProblems = problems.filter(p => p.problemPriority === 'High');
+            }
+
+            const container = document.getElementById('queueCards');
+            container.innerHTML = '';
+
+            if (filteredProblems.length === 0) {
+                showEmpty();
+                return;
+            }
+
+            filteredProblems.forEach(problem => {
+                const card = createQueueCard(problem);
+                container.appendChild(card);
+            });
+
+            showCards();
+        }
+
+        function createQueueCard(problem) {
+            const card = document.createElement('div');
+            card.className = 'queue-card';
+            card.onclick = () => showProblemModal(problem);
+
+            // Mark In Progress cards
+            const isInProgress = (problem.problemStatus || '').toLowerCase().includes('progress') ||
+                                (problem.problemStatus || '').toLowerCase().includes('active');
+            if (isInProgress) {
+                card.classList.add('in-progress');
+            }
+
+            const priorityClass = getPriorityClass(problem.problemPriority);
+            const statusClass = getStatusClass(problem.problemStatus);
+            const friendlyPID = getFriendlyPID(problem.internalId || problem.problemId);
+
+            // Add checkmark for Programmed-Completed status
+            const statusText = (problem.problemStatus || '').toLowerCase().replace(/\s+/g, '') === 'programmed-completed'
+                ? '✓ Programmed-Completed'
+                : (problem.problemStatus || 'Reported');
+
+            // NEW V1.3: Generate aging badge
+            let agingBadgeHTML = '';
+            if (problem.daysInQueue >= 60) {
+                agingBadgeHTML = '<span class="aging-badge aging-alert">🚨 60+ DAYS</span>';
+            } else if (problem.daysInQueue >= 30) {
+                agingBadgeHTML = '<span class="aging-badge aging-warning">⚠️ 30-59 DAYS</span>';
+            }
+
+
+
+            // DEBUG: Check photoUrls value
+            // console.log(`Problem ${friendlyPID}: photoUrls = "${problem.photoUrls}", length = ${problem.photoUrls ? problem.photoUrls.length : 'null'}`);
+            card.innerHTML = `
+                <div class="queue-card-header">
+                    <div class="queue-position-badge">${problem.queuePosition}</div>
+                    <div class="queue-card-title">
+                        <div class="queue-pid">${friendlyPID}</div>
+                        <div class="queue-unit">${problem.unitNumber || '-'}</div>
+                    </div>
+                    <div style="text-align: center;">
+                        <div class="queue-days-large">${problem.daysInQueue}</div>
+                        <div class="queue-days-label">Days</div>
+                    </div>
+                </div>
+                <div class="queue-card-body">
+                    <div class="queue-card-badges">
+                        <span class="priority-badge ${priorityClass}">${problem.problemPriority || 'None'}</span>
+                        <span class="status-badge ${statusClass}">${statusText}</span>
+                        ${agingBadgeHTML}
+                        ${problem.photoUrls && problem.photoUrls.trim() !== '' ? '<span class="photo-badge">📷 Photos</span>' : ''}
+                    </div>
+                </div>
+            `;
+
+            return card;
+        }
+
+        function updateStats(problems) {
+            const total = problems.length;
+            const urgent = problems.filter(p => p.problemPriority === 'Urgent').length;
+            const high = problems.filter(p => p.problemPriority === 'High').length;
+            const medium = problems.filter(p => p.problemPriority === 'Medium').length;
+            const low = problems.filter(p => p.problemPriority === 'Low').length;
+
+            document.getElementById('statTotal').textContent = total;
+            document.getElementById('statUrgent').textContent = urgent;
+            document.getElementById('statHigh').textContent = high;
+            document.getElementById('statMedium').textContent = medium;
+            document.getElementById('statLow').textContent = low;
+        }
+
+        // =====================================================================
+        // FILTERING
+        // =====================================================================
+
+function applySearch() {
+            searchTerm = document.getElementById('searchInput').value;
+            const note = document.getElementById('searchResultNote');
+            if (searchTerm.trim()) {
+                note.textContent = 'Searching for "' + searchTerm.trim() + '"...';
+            } else {
+                note.textContent = '';
+            }
+            processQueue();
+        }
+
+        function clearSearch() {
+            searchTerm = '';
+            document.getElementById('searchInput').value = '';
+            document.getElementById('searchResultNote').textContent = '';
+            processQueue();
+        }
+
+        function setFilter(filter) {
+            currentFilter = filter;
+
+            // Update button states
+            document.querySelectorAll('.filter-btn').forEach(btn => {
+                btn.classList.remove('active');
+            });
+            event.target.classList.add('active');
+
+            // Reprocess and display
+            processQueue();
+        }
+
+        // =====================================================================
+        // MODAL MANAGEMENT
+        // =====================================================================
+
+        function showProblemModal(problem) {
+            selectedProblem = problem;
+            const modal = document.getElementById('problemModal');
+            const modalBody = document.getElementById('modalBody');
+
+            // DEBUG: Check photoUrls value
+            console.log('🔍 PhotoUrls value:', problem.photoUrls);
+            console.log('🔍 PhotoUrls type:', typeof problem.photoUrls);
+            console.log('🔍 PhotoUrls exists?', problem.photoUrls ? 'YES' : 'NO');
+
+            const friendlyPID = getFriendlyPID(problem.internalId || problem.problemId);
+            document.getElementById('modalTitle').textContent = `Problem ${friendlyPID}`;
+
+            const priorityClass = getPriorityClass(problem.problemPriority);
+            const statusClass = getStatusClass(problem.problemStatus);
+
+            // Add checkmark for Programmed-Completed status
+            const statusText = (problem.problemStatus || '').toLowerCase().replace(/\s+/g, '') === 'programmed-completed'
+                ? '✓ Programmed-Completed'
+                : (problem.problemStatus || 'Reported');
+
+            // NEW V1.3: Generate aging badge for modal
+            let agingBadgeHTML = '';
+            if (problem.daysInQueue >= 60) {
+                agingBadgeHTML = `
+                    <div class="modal-field">
+                        <div class="modal-label">Aging Alert</div>
+                        <div class="modal-value">
+                            <span class="aging-badge aging-alert">🚨 60+ DAYS - URGENT ATTENTION REQUIRED</span>
+                        </div>
+                    </div>
+                `;
+            } else if (problem.daysInQueue >= 30) {
+                agingBadgeHTML = `
+                    <div class="modal-field">
+                        <div class="modal-label">Aging Alert</div>
+                        <div class="modal-value">
+                            <span class="aging-badge aging-warning">⚠️ 30-59 DAYS - NEEDS ATTENTION</span>
+                        </div>
+                    </div>
+                `;
+            }
+
+            modalBody.innerHTML = `
+                <div class="modal-field">
+                    <div class="modal-label">Queue Position</div>
+                    <div class="modal-value">#${problem.queuePosition}</div>
+                </div>
+                <div class="modal-field">
+                    <div class="modal-label">Problem ID</div>
+                    <div class="modal-value">${friendlyPID}</div>
+                </div>
+                <div class="modal-field">
+                    <div class="modal-label">Unit Number</div>
+                    <div class="modal-value">${problem.unitNumber || '-'}</div>
+                </div>
+                <div class="modal-field">
+                    <div class="modal-label">Zone</div>
+                    <div class="modal-value">${problem.zone || '-'}</div>
+                </div>
+                <div class="modal-field">
+                    <div class="modal-label">Priority</div>
+                    <div class="modal-value">
+                        <span class="priority-badge ${priorityClass}">${problem.problemPriority || 'None'}</span>
+                    </div>
+                </div>
+                <div class="modal-field">
+                    <div class="modal-label">Status</div>
+                    <div class="modal-value">
+                        <span class="status-badge ${statusClass}">${statusText}</span>
+                    </div>
+                </div>
+                <div class="modal-field">
+                    <div class="modal-label">Date Reported</div>
+                    <div class="modal-value">${formatDate(problem.timestamp)}</div>
+                </div>
+                <div class="modal-field">
+                    <div class="modal-label">Days in Queue</div>
+                    <div class="modal-value">${problem.daysInQueue} days</div>
+                </div>
+                ${agingBadgeHTML}
+                <div class="modal-field full-width">
+                    <div class="modal-label">Problem Description</div>
+                    <div class="modal-value">${problem.problemDescription || 'No description'}</div>
+                </div>
+                <div class="modal-field">
+                    <div class="modal-label">Category</div>
+                    <div class="modal-value">${problem.category || '-'}</div>
+                </div>
+                <div class="modal-field">
+                    <div class="modal-label">Sub-Category</div>
+                    <div class="modal-value">${problem.subCategory || '-'}</div>
+                </div>
+                <div class="modal-field">
+                    <div class="modal-label">Assigned To</div>
+                    <div class="modal-value">${problem.assignedTo || '-'}</div>
+                </div>
+                <div class="modal-field">
+                    <div class="modal-label">Reported By</div>
+                    <div class="modal-value">${problem.reportedBy || '-'}</div>
+                </div>
+                ${problem.comments ? `
+                    <div class="modal-field full-width">
+                        <div class="modal-label">Work Notes</div>
+                        <div class="modal-value">${problem.comments}</div>
+                    </div>
+                ` : ''}
+                ${problem.photoUrls &&
+                  problem.photoUrls.trim() !== '' &&
+                  problem.photoUrls.toLowerCase() !== 'n/a' &&
+                  problem.photoUrls.toLowerCase() !== 'none' &&
+                  problem.photoUrls !== 'undefined' &&
+                  problem.photoUrls.startsWith('http') ? `
+                    <div class="modal-field full-width" style="border-top: 2px solid #e5e7eb; padding-top: 16px; margin-top: 16px;">
+                        <div class="modal-label">📷 Photos</div>
+                        <div class="modal-value">
+                            <a href="${problem.photoUrls}"
+                               target="_blank"
+                               style="display: inline-block; padding: 12px 24px; background: #0891b2; color: white; text-decoration: none; border-radius: 8px; font-weight: 600; transition: background 0.3s;"
+                               onmouseover="this.style.background='#0e7490'"
+                               onmouseout="this.style.background='#0891b2'">
+                                📷 View Photos in Drive
+                            </a>
+                            <div style="margin-top: 8px; font-size: 13px; color: #64748b;">
+                                Opens Drive folder with problem photos
+                            </div>
+                        </div>
+                    </div>
+                ` : ''}
+            `;
+
+            modal.classList.add('active');
+            const omb = document.getElementById('openInMaintBtn');   // V1.6.0
+            if (omb) omb.style.display = canOpenMaintenance() ? '' : 'none';
+        }
+
+        function closeModal() {
+            const modal = document.getElementById('problemModal');
+            modal.classList.remove('active');
+            selectedProblem = null;
+        }
+
+        function openInMaintenanceModule() {
+            if (!canOpenMaintenance()) return;   // V1.6.0: staff only
+            if (!selectedProblem) {
+                alert('Error: No problem selected. Please try again.');
+                return;
+            }
+
+            const friendlyPID = getFriendlyPID(selectedProblem.internalId || selectedProblem.problemId);
+            const pidForURL = friendlyPID.replace(/\s+/g, '');
+            // Extract just the number (e.g., "PID160113" → "160113")
+            const searchNumber = pidForURL.replace(/^PID/i, '');
+
+            // Store in sessionStorage so search survives any auth redirect.
+            // MaintenanceModule reads 'pendingSearch' on load and applies it
+            // even if the ?search= URL param was stripped during auth flow.
+            try {
+                sessionStorage.setItem('pendingSearch', searchNumber);
+            } catch(e) {
+                // sessionStorage unavailable - URL param will be the fallback
+            }
+
+            // Navigate directly to MaintenanceModule with ?search= param
+            const inOps = new URLSearchParams(window.location.search).get('portal') === 'operations';
+            const url = `MaintenanceModule.html?search=${encodeURIComponent(searchNumber)}` + (inOps ? '&portal=operations' : '');
+            window.location.href = url;
+        }
+
+        // Close modal on background click
+        document.getElementById('problemModal').addEventListener('click', (e) => {
+            if (e.target.id === 'problemModal') {
+                closeModal();
+            }
+        });
+
+        // =====================================================================
+        // UI STATES
+        // =====================================================================
+
+        function showLoading() {
+            document.getElementById('loadingState').style.display = 'block';
+            document.getElementById('errorState').style.display = 'none';
+            document.getElementById('emptyState').style.display = 'none';
+            document.getElementById('queueCardsContainer').style.display = 'none';
+        }
+
+        function showError(message) {
+            document.getElementById('loadingState').style.display = 'none';
+            document.getElementById('errorState').style.display = 'block';
+            document.getElementById('emptyState').style.display = 'none';
+            document.getElementById('queueCardsContainer').style.display = 'none';
+            document.getElementById('errorMessage').textContent = message;
+        }
+
+        function showEmpty() {
+            document.getElementById('loadingState').style.display = 'none';
+            document.getElementById('errorState').style.display = 'none';
+            document.getElementById('emptyState').style.display = 'block';
+            document.getElementById('queueCardsContainer').style.display = 'none';
+
+            // Update empty state message based on queue type
+            const emptyMessage = document.getElementById('emptyStateMessage');
+            if (currentQueueType === 'current') {
+                emptyMessage.textContent = 'All problems have been completed or there are no active problems matching your filter.';
+            } else {
+                emptyMessage.textContent = 'There are no programmed problems or no programmed problems matching your filter.';
+            }
+        }
+
+        function showCards() {
+            document.getElementById('loadingState').style.display = 'none';
+            document.getElementById('errorState').style.display = 'none';
+            document.getElementById('emptyState').style.display = 'none';
+            document.getElementById('queueCardsContainer').style.display = 'block';
+        }
+
+        // =====================================================================
+        // UTILITY FUNCTIONS
+        // =====================================================================
+
+        function getPriorityClass(priority) {
+            if (!priority) return 'priority-low';
+            const p = priority.toLowerCase();
+            if (p === 'urgent') return 'priority-urgent';
+            if (p === 'high') return 'priority-high';
+            if (p === 'medium') return 'priority-medium';
+            return 'priority-low';
+        }
+
+        function getStatusClass(status) {
+    if (!status) return 'status-reported';
+    const s = status.toLowerCase();
+
+    if (s.includes('completed') || s.includes('closed')) return 'status-completed';
+    if (s.includes('progress') || s.includes('active')) return 'status-in-progress';
+    if (s.includes('hold') || s.includes('pending')) return 'status-on-hold';
+    if (s.includes('cancelled')) return 'status-cancelled';
+    if (s.includes('scheduled')) return 'status-scheduled';
+    if (s === 'programmed-completed') return 'status-programmed-completed';
+    if (s.includes('programmed')) return 'status-programmed';
+    if (s.includes('project')) return 'status-project';
+    if (s.includes('unknown')) return 'status-unknown';
+
+    return 'status-reported';
+}
+
+        function getFriendlyPID(internalId) {
+            if (!internalId) return 'Unknown';
+
+            // If already in PID format, return as-is
+            if (internalId.toString().startsWith('PID')) {
+                return internalId;
+            }
+
+            // Extract numeric part from formats like "FAULT-LOG-123"
+            const parts = internalId.toString().split('-');
+            return parts.length > 1 ? 'PID ' + parts[parts.length - 1] : internalId;
+        }
+
+        function formatDate(dateString) {
+            if (!dateString) return '-';
+
+            try {
+                const date = new Date(dateString);
+                return date.toLocaleDateString('en-AU', {
+                    year: 'numeric',
+                    month: 'short',
+                    day: 'numeric'
+                });
+            } catch (error) {
+                return dateString;
+            }
+        }
+    </script>
+</body>
+</html>
