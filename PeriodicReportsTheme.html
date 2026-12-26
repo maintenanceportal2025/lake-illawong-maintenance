@@ -1,0 +1,487 @@
+<!--
+  PeriodicReportsTheme V1.0.0 (27 Dec 2026): TRIAL copy of PeriodicReports V1.2.0 using the
+  shared baseline (lake.css V1.0.0) and theme.js. Page code is unchanged apart from the
+  colour picker. Not linked from any portal.
+-->
+<!--
+  V1.2.0 (Nov 2026, tidy-up): Logo now 90px (standard), Back button reads "Back to Portal".
+  (Older history follows in the header block below.)
+-->
+<!--
+=====================================================================
+PeriodicReports.html - ON-DEMAND PROBLEM REPORTS (EMAILED PDF)
+=====================================================================
+
+DOCUMENT INFORMATION:
+  File Name:        PeriodicReports.html
+  System:           Lake Illawong Management Central System
+  Component Type:   Staff Module (Directors and Zone Representatives)
+  Frontend Version: V1.2.0
+  Backend:          MonthlyReports (web app)
+  Status:           PRODUCTION
+  Created:          Nov 2026
+  Last Modified:    Nov 2026
+
+VERSION HISTORY:
+  V1.1.0 (Nov 2026): Operations Portal access. Added ?portal=operations: uses
+                     the Operations Portal session (portalOperationsVerified)
+                     and Back goes to the Operations Portal. In that mode the
+                     page also requires the Director role (VerificationModal
+                     .checkAccess, V2.2.1+; Developer always passes) -- anyone
+                     else sees Access Not Authorised. The admin, zonerep and
+                     direct-link modes are unchanged: the backend still decides
+                     who may request what. Nothing else changed.
+  V1.0.0 (Nov 2026): Initial release. A Director can request the Board-style
+                     problem report and a Zone Rep the report for their own
+                     zone, for a month, quarter, half-year or year (calendar
+                     or financial, July to June). The report is built in the
+                     background and emailed to the requester's own address as
+                     a PDF; nothing is downloaded and the page never chooses
+                     the recipient. Requires MonthlyReports V1.6.0 or later,
+                     deployed as a web app, with the report queue trigger
+                     installed.
+
+AUTHENTICATION:
+  OTP via VerificationModal.js. Session key depends on how the page is opened:
+    PeriodicReports.html?portal=admin    -> portalAdminVerified (Admin Portal card)
+    PeriodicReports.html?portal=zonerep  -> portalZoneRepVerified (Zone Rep Portal card)
+    PeriodicReports.html                 -> periodicReportsVerified (direct link, own sign-in)
+  Who may request what is decided by the backend from the UnitList role tags
+  (Director, ZoneRep-1 to ZoneRep-5), not by this page.
+
+SYSTEM CONNECTIONS:
+  Backend API: MonthlyReports web app (getReportOptions, submitReportRequest,
+               getReportRequestStatus)
+  Notifications: the PDF is emailed by the backend through NotificationServer
+  URL Parameters: portal (admin | zonerep), optional
+
+PRIMARY FEATURES:
+  Quick picks (last month, last quarter, this or last financial year, this
+  calendar year); any period by type, year and number; request status shown
+  until the email has been sent.
+
+TECHNICAL:
+  Technology: HTML5 + CSS3 + Vanilla JavaScript
+  API Protocol: JSONP (via ApiClient.js)
+  Design System: Lake Illawong Unified Design System v2.4
+  Hosting: Netlify
+=====================================================================
+-->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>📄 Periodic Reports - Management Central</title>
+    <link rel="stylesheet" href="lake.css">
+    <script src="theme.js"></script>
+    <style>
+        /* Only what is special to this page - everything else is in lake.css */
+        .quick-row { display: flex; flex-wrap: wrap; gap: 10px; }
+        .glass-input { width: 110px; }
+        .hint { font-size: 0.8rem; color: var(--lake-subtle); margin: -6px 0 14px 132px; }
+        .denied-box { text-align: center; padding: 30px 10px; }
+        .denied-box h2 { font-size: 1.3rem; margin-bottom: 10px; }
+        @media (max-width: 768px) { .hint { margin-left: 0; } }
+    </style>
+    <script src="ApiClient.js"></script>
+    <script src="VerificationModal.js"></script>
+</head>
+<body>
+<div class="container w-reading">
+
+    <header class="header">
+        <div class="header-content">
+            <div class="logo-container">
+                <img src="logo.png" alt="Lake Illawong Logo" class="logo-image">
+            </div>
+            <div class="header-text">
+                <h1 class="header-title">Periodic Reports</h1>
+                <p class="header-subtitle">Request a problem summary for any period. It is emailed to you as a PDF.</p>
+            </div>
+        </div>
+        <div class="header-divider"></div>
+    </header>
+
+    <button class="btn-back-glass" id="backBtn" onclick="goBack()">&larr; Back to Portal</button>
+
+    <!-- Loading -->
+    <div id="loadingView" class="glass-panel hidden">
+        <span class="spinner"></span><span id="loadingText">Checking your access...</span>
+    </div>
+
+    <!-- Not set up / error -->
+    <div id="deniedView" class="glass-panel hidden">
+        <div class="denied-box">
+            <div style="font-size:2.5rem;margin-bottom:10px;">🚫</div>
+            <h2 id="deniedTitle">Reports not available</h2>
+            <p class="muted" id="deniedText"></p>
+        </div>
+    </div>
+
+    <!-- Main -->
+    <div id="mainView" class="hidden">
+
+        <div class="glass-panel">
+            <div class="panel-title" id="whoLine"></div>
+            <div class="muted" id="whoDetail"></div>
+        </div>
+
+        <div class="glass-panel" id="quickPanel">
+            <div class="panel-title">Quick picks</div>
+            <div class="quick-row" id="quickRow"></div>
+        </div>
+
+        <div class="glass-panel">
+            <div class="panel-title">Choose a period</div>
+
+            <div class="filter-group" id="scopeGroup">
+                <span class="filter-label">Report for</span>
+                <select class="glass-select" id="scopeSelect"></select>
+            </div>
+
+            <div class="filter-group">
+                <span class="filter-label">Period type</span>
+                <select class="glass-select" id="typeSelect"></select>
+            </div>
+
+            <div class="filter-group">
+                <span class="filter-label" id="yearLabel">Year</span>
+                <input class="glass-input" id="yearInput" type="number" min="2026" max="2100" step="1">
+            </div>
+            <div class="hint" id="yearHint"></div>
+
+            <div class="filter-group" id="numberGroup">
+                <span class="filter-label" id="numberLabel">Month</span>
+                <select class="glass-select" id="numberSelect"></select>
+            </div>
+
+            <button class="btn-primary" id="sendBtn" onclick="submitRequest()">📧 Email me this report</button>
+            <div class="muted" style="margin-top:12px;" id="limitNote"></div>
+
+            <div id="statusBox" class="hidden"></div>
+        </div>
+
+        <div class="muted" style="text-align:center;margin-top:10px;">
+            Reports contain no resident names or problem descriptions. The monthly reports remain the standing record.
+        </div>
+    </div>
+
+    <div style="margin-top:24px;"><div id="themePicker"></div></div>
+</div>
+
+<script>
+    Theme.picker('themePicker');
+    // ── CONFIG ────────────────────────────────────────────────────────────
+    const CONFIG = {
+        BACKEND_URL: 'https://script.google.com/macros/s/AKfycbwAdFlW1KjlnawVKbOXrTdqUgbIF6EMzSso5ORrMs8f3GzqgLzg7kunQnmvOPKLggYU-w/exec',
+        POLL_MS: 5000,
+        POLL_MAX_MS: 10 * 60 * 1000
+    };
+
+    const PORTAL = (new URLSearchParams(window.location.search).get('portal') || '').toLowerCase();
+    const IN_OPERATIONS = PORTAL === 'operations';
+    const SESSION_KEY = IN_OPERATIONS ? 'portalOperationsVerified'
+                      : PORTAL === 'admin' ? 'portalAdminVerified'
+                      : PORTAL === 'zonerep' ? 'portalZoneRepVerified'
+                      : 'periodicReportsVerified';
+    const BACK_URL = IN_OPERATIONS ? 'OperationsPortal.html'
+                   : PORTAL === 'admin' ? 'AdminPortal.html'
+                   : PORTAL === 'zonerep' ? 'ZoneRepPortal.html'
+                   : 'SystemHub.html';
+
+    const MONTHS = ['January','February','March','April','May','June','July','August','September','October','November','December'];
+
+    let user = null;           // from VerificationModal
+    let options = null;        // from getReportOptions
+    let busy = false;
+    let pollTimer = null;
+    let currentRequest = null; // { requestId }
+
+    // ── INIT ──────────────────────────────────────────────────────────────
+    document.addEventListener('DOMContentLoaded', function () {
+        const alreadyVerified = VerificationModal.init({
+            moduleName: 'Periodic Reports',
+            moduleIcon: '📄',
+            sessionKey: SESSION_KEY,
+            onSuccess: handleVerified
+        });
+        if (!alreadyVerified) VerificationModal.show();
+    });
+
+    function goBack() { window.location.href = BACK_URL; }
+
+    function esc(v) {
+        return String(v === null || v === undefined ? '' : v)
+            .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    }
+
+    function show(id) { document.getElementById(id).classList.remove('hidden'); }
+    function hide(id) { document.getElementById(id).classList.add('hidden'); }
+
+    function showDenied(title, text) {
+        hide('loadingView'); hide('mainView');
+        document.getElementById('deniedTitle').textContent = title;
+        document.getElementById('deniedText').textContent = text;
+        show('deniedView');
+    }
+
+    // ── API ───────────────────────────────────────────────────────────────
+    function api(action, params, opts) {
+        return ApiClient.call(CONFIG.BACKEND_URL, action, params, opts || {});
+    }
+
+    function handleVerified(userData) {
+        user = userData;
+        // V1.1.0: in the Operations Portal this module is for Directors
+        if (IN_OPERATIONS && !VerificationModal.checkAccess(['Director']).ok) {
+            showDenied('Access Not Authorised', 'Your account does not have access to Periodic Reports. Please contact management if you believe this is an error.');
+            return;
+        }
+        hide('deniedView'); hide('mainView'); show('loadingView');
+        if (!user.email) {
+            showDenied('No email address on file',
+                'Your sign-in has no email address on record, so a report cannot be sent to you. Please contact the Residents Committee.');
+            return;
+        }
+        api('getReportOptions', { email: user.email }, {
+            onRetry: function (i) {
+                document.getElementById('loadingText').textContent = 'Connection slow, retrying... (' + (i.attempt + 1) + '/' + i.maxAttempts + ')';
+            }
+        }).then(function (res) {
+            if (!res || !res.success) {
+                showDenied('Reports not available',
+                    (res && res.error) || 'This sign-in is not set up to request reports.');
+                return;
+            }
+            options = res;
+            buildForm();
+        }, function () {
+            showDenied('Could not reach the server', 'Please check your connection and try again in a moment.');
+        });
+    }
+
+    // ── FORM ──────────────────────────────────────────────────────────────
+    function scopeLabel(s) { return s === 'Board' ? 'Board report (whole village, all zones)' : s + ' report'; }
+
+    function buildForm() {
+        hide('loadingView'); show('mainView');
+        document.getElementById('whoLine').textContent = 'Signed in as ' + (options.name || user.name || '');
+        document.getElementById('whoDetail').textContent =
+            'The PDF will be emailed to ' + user.email + '.';
+
+        const scopeSel = document.getElementById('scopeSelect');
+        scopeSel.innerHTML = options.scopes.map(function (s) {
+            return '<option value="' + esc(s) + '">' + esc(scopeLabel(s)) + '</option>';
+        }).join('');
+        if (options.scopes.length < 2) document.getElementById('scopeGroup').classList.add('hidden');
+        else document.getElementById('scopeGroup').classList.remove('hidden');
+
+        const typeSel = document.getElementById('typeSelect');
+        typeSel.innerHTML = options.periodTypes.map(function (t) {
+            return '<option value="' + esc(t) + '">' + esc(t) + '</option>';
+        }).join('');
+        typeSel.addEventListener('change', onTypeChange);
+
+        const now = new Date();
+        document.getElementById('yearInput').value = now.getFullYear();
+        typeSel.value = 'Month';
+        onTypeChange();
+        document.getElementById('numberSelect').value = String(now.getMonth() === 0 ? 12 : now.getMonth()); // last month
+        if (now.getMonth() === 0) document.getElementById('yearInput').value = now.getFullYear() - 1;
+
+        document.getElementById('limitNote').textContent =
+            'Reports start from ' + MONTHS[parseInt(options.firstMonth.substring(5, 7), 10) - 1] + ' ' + options.firstMonth.substring(0, 4) +
+            ', when the system went live. A period still in progress is reported up to the end of this month. You can request up to ' +
+            options.maxPerDay + ' reports a day.';
+        buildQuickPicks();
+    }
+
+    function isFinancial(t) { return t.indexOf('Financial') === 0; }
+    function isYearType(t) { return t === 'Calendar year' || t === 'Financial year'; }
+
+    function onTypeChange() {
+        const t = document.getElementById('typeSelect').value;
+        const fin = isFinancial(t);
+        document.getElementById('yearLabel').textContent = fin ? 'Starting year' : 'Year';
+        document.getElementById('yearHint').textContent = fin
+            ? 'Financial years run July to June. 2026 means July 2026 to June 2027.'
+            : '';
+        document.getElementById('yearHint').classList.toggle('hidden', !fin);
+
+        const numGroup = document.getElementById('numberGroup');
+        const sel = document.getElementById('numberSelect');
+        let html = '', label = '';
+        if (t === 'Month') {
+            label = 'Month';
+            html = MONTHS.map(function (m, i) { return '<option value="' + (i + 1) + '">' + m + '</option>'; }).join('');
+        } else if (t === 'Calendar quarter') {
+            label = 'Quarter';
+            html = ['Quarter 1 (Jan - Mar)', 'Quarter 2 (Apr - Jun)', 'Quarter 3 (Jul - Sep)', 'Quarter 4 (Oct - Dec)']
+                .map(function (m, i) { return '<option value="' + (i + 1) + '">' + m + '</option>'; }).join('');
+        } else if (t === 'Financial quarter') {
+            label = 'Quarter';
+            html = ['Quarter 1 (Jul - Sep)', 'Quarter 2 (Oct - Dec)', 'Quarter 3 (Jan - Mar)', 'Quarter 4 (Apr - Jun)']
+                .map(function (m, i) { return '<option value="' + (i + 1) + '">' + m + '</option>'; }).join('');
+        } else if (t === 'Calendar half-year') {
+            label = 'Half';
+            html = ['First half (Jan - Jun)', 'Second half (Jul - Dec)']
+                .map(function (m, i) { return '<option value="' + (i + 1) + '">' + m + '</option>'; }).join('');
+        } else if (t === 'Financial half-year') {
+            label = 'Half';
+            html = ['First half (Jul - Dec)', 'Second half (Jan - Jun)']
+                .map(function (m, i) { return '<option value="' + (i + 1) + '">' + m + '</option>'; }).join('');
+        }
+        sel.innerHTML = html;
+        document.getElementById('numberLabel').textContent = label;
+        numGroup.classList.toggle('hidden', isYearType(t));
+    }
+
+    function setForm(type, year, number) {
+        document.getElementById('typeSelect').value = type;
+        onTypeChange();
+        document.getElementById('yearInput').value = year;
+        if (number) document.getElementById('numberSelect').value = String(number);
+    }
+
+    function pad2(n) { return (n < 10 ? '0' : '') + n; }
+
+    function buildQuickPicks() {
+        const now = new Date();
+        const y = now.getFullYear(), m = now.getMonth() + 1;
+        const first = options.firstMonth; // 'yyyy-MM'
+        const picks = [];
+
+        const lm = m === 1 ? { y: y - 1, m: 12 } : { y: y, m: m - 1 };
+        picks.push({ text: 'Last month', end: lm.y + '-' + pad2(lm.m), type: 'Month', year: lm.y, number: lm.m });
+
+        let q = Math.ceil(m / 3) - 1, qy = y;
+        if (q === 0) { q = 4; qy = y - 1; }
+        picks.push({ text: 'Last quarter', end: qy + '-' + pad2(q * 3), type: 'Calendar quarter', year: qy, number: q });
+
+        const fyStart = m >= 7 ? y : y - 1;
+        picks.push({ text: 'This financial year so far', end: y + '-' + pad2(m), type: 'Financial year', year: fyStart });
+        picks.push({ text: 'Last financial year', end: fyStart + '-06', type: 'Financial year', year: fyStart - 1 });
+        picks.push({ text: 'This calendar year so far', end: y + '-' + pad2(m), type: 'Calendar year', year: y });
+
+        const row = document.getElementById('quickRow');
+        row.innerHTML = '';
+        picks.forEach(function (p) {
+            if (p.end < first) return; // entirely before the system went live
+            const b = document.createElement('button');
+            b.className = 'glass-btn';
+            b.textContent = p.text;
+            b.onclick = function () { setForm(p.type, p.year, p.number); };
+            row.appendChild(b);
+        });
+    }
+
+    // ── SUBMIT AND STATUS ─────────────────────────────────────────────────
+    function newRequestId() {
+        return 'pr-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10);
+    }
+
+    function setStatus(kind, html) {
+        const box = document.getElementById('statusBox');
+        box.className = 'status-line ' + kind;
+        box.innerHTML = html;
+    }
+
+    function setBusy(b) {
+        busy = b;
+        document.getElementById('sendBtn').disabled = b;
+    }
+
+    function submitRequest() {
+        if (busy) return;
+        const type = document.getElementById('typeSelect').value;
+        const year = parseInt(document.getElementById('yearInput').value, 10);
+        const numberRaw = isYearType(type) ? '' : document.getElementById('numberSelect').value;
+        const scope = document.getElementById('scopeSelect').value;
+
+        if (!year || year < 2000 || year > 2100) {
+            setStatus('bad', 'Please enter a four-digit year, for example 2026.');
+            return;
+        }
+
+        setBusy(true);
+        const requestId = newRequestId();
+        setStatus('working', '<span class="spinner"></span>Sending your request...');
+
+        // A write, but the backend ignores a repeated requestId, so retrying is safe.
+        api('submitReportRequest', {
+            email: user.email, scope: scope, periodType: type, year: year, number: numberRaw, requestId: requestId
+        }, {
+            write: true, retries: 2, timeout: 30000,
+            onRetry: function (i) {
+                setStatus('working', '<span class="spinner"></span>Connection slow, retrying... (' + (i.attempt + 1) + '/' + i.maxAttempts + ')');
+            }
+        }).then(function (res) {
+            if (!res || !res.success) {
+                setBusy(false);
+                setStatus('bad', esc((res && res.error) || 'The request could not be accepted.'));
+                return;
+            }
+            currentRequest = { requestId: requestId, label: res.label || '', started: Date.now(), misses: 0 };
+            setStatus('working', '<span class="spinner"></span>Request received for <b>' + esc(res.label || '') +
+                '</b>. Building your report... this usually takes a minute or two.');
+            schedulePoll();
+        }, function () {
+            setBusy(false);
+            setStatus('bad', 'We could not confirm the request was received. Please wait a minute, then check your inbox before trying again.');
+        });
+    }
+
+    function schedulePoll() {
+        clearTimeout(pollTimer);
+        pollTimer = setTimeout(pollStatus, CONFIG.POLL_MS);
+    }
+
+    function pollStatus() {
+        if (!currentRequest) return;
+        if (Date.now() - currentRequest.started > CONFIG.POLL_MAX_MS) {
+            setBusy(false);
+            setStatus('bad', 'This is taking longer than expected. The report may still arrive in your inbox. If it has not arrived in a few minutes, please try again.');
+            return;
+        }
+        api('getReportRequestStatus', { email: user.email, requestId: currentRequest.requestId }).then(function (res) {
+            if (!res || !res.success) {
+                currentRequest.misses++;
+                if (currentRequest.misses >= 3) {
+                    setBusy(false);
+                    setStatus('bad', 'We could not check the status of your request. Please look in your inbox, and try again if nothing arrives.');
+                    return;
+                }
+                schedulePoll();
+                return;
+            }
+            currentRequest.misses = 0;
+            if (res.status === 'Done') {
+                setBusy(false);
+                setStatus('ok', '✅ Sent. <b>' + esc(currentRequest.label) + '</b> has been emailed to ' + esc(user.email) +
+                    '. The PDF is attached. If you cannot see it, check your junk folder.');
+                currentRequest = null;
+            } else if (res.status === 'Failed') {
+                setBusy(false);
+                setStatus('bad', esc(res.message || 'The report could not be produced.') + ' You can try again.');
+                currentRequest = null;
+            } else {
+                const txt = res.status === 'Processing' ? 'Building your report...' : 'Waiting in the queue...';
+                setStatus('working', '<span class="spinner"></span>' + txt + ' (' + esc(currentRequest.label) + ')');
+                schedulePoll();
+            }
+        }, function () {
+            currentRequest.misses++;
+            if (currentRequest.misses >= 3) {
+                setBusy(false);
+                setStatus('bad', 'We could not check the status of your request. Please look in your inbox, and try again if nothing arrives.');
+                return;
+            }
+            schedulePoll();
+        });
+    }
+
+    window.addEventListener('error', function (e) { console.error('Periodic Reports error:', e.error); });
+</script>
+</body>
+</html>
