@@ -383,7 +383,7 @@ TECHNICAL:
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<!-- TRIAL COPY of CalendarManager.html using lake.css + theme.js. CalendarManagerTheme V1.0.0 (27 Dec 2026). LIVE backend: bookings, changes and cancellations are real. The live page is unchanged. -->
+<!-- TRIAL COPY of CalendarManager.html using lake.css + theme.js. CalendarManagerTheme V1.0.1 (27 Dec 2026). LIVE backend: bookings, changes and cancellations are real. The live page is unchanged. -->
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Calendar Manager - Lake Illawong</title>
@@ -602,6 +602,20 @@ TECHNICAL:
 </style>
 </head>
 <body>
+<!-- Loading screen, first thing on the page so it shows straight away -->
+<script src="PageLoader.js"></script>
+<script>
+function startCover() {
+    if (!window.PageLoader) return;
+    PageLoader.start({
+        title: 'Calendar Manager',
+        theme: 'boat',
+        backUrl: /[?&]portal=operations(&|$)/.test(location.search) ? 'OperationsPortal.html' : 'AdminPortal.html',
+        steps: [{ id: 'bookings', loading: 'Loading bookings\u2026', done: 'Bookings loaded' }]
+    });
+}
+startCover();
+</script>
 
 <!-- ACCESS DENIED SCREEN -->
 <div id="deniedView" class="denied-container hidden">
@@ -658,7 +672,7 @@ TECHNICAL:
                         <button class="view-toggle-btn active" id="viewToggleMonth" onclick="setCalendarView('month')">Month</button>
                     </div>
                     <button class="glass-btn btn-small" onclick="goToToday()">Today</button>
-                    <button class="glass-btn btn-small" onclick="loadBookings(true)"><span id="refreshIcon">&#128260;</span> Refresh</button>
+                    <button class="glass-btn btn-small" onclick="loadBookings(true, true)"><span id="refreshIcon">&#128260;</span> Refresh</button>
                 </div>
             </div>
             <div class="week-days">
@@ -983,7 +997,10 @@ document.addEventListener('DOMContentLoaded', function () {
         sessionKey: CONFIG.SESSION_KEY,
         onSuccess: handleVerificationSuccess
     });
-    if (!alreadyVerified) VerificationModal.show();
+    if (!alreadyVerified) {
+        if (window.PageLoader) PageLoader.remove();   // nothing is loading while the person signs in
+        VerificationModal.show();
+    }
 });
 
 function handleVerificationSuccess(userData) {
@@ -993,6 +1010,7 @@ function handleVerificationSuccess(userData) {
     if (!hasAccess) {
         document.getElementById('deniedName').textContent = userData.name || 'Unknown';
         document.getElementById('deniedRoles').textContent = roles.join(', ') || 'None';
+        if (window.PageLoader) PageLoader.remove();
         document.getElementById('deniedView').classList.remove('hidden');
         return;
     }
@@ -1010,7 +1028,7 @@ function handleVerificationSuccess(userData) {
     document.getElementById('adminDate').valueAsDate = tomorrow;
 
     renderCalendar();
-    loadBookings(true);
+    loadBookings(true, true);
     loadResidentList();
     setupResidentLookup();
 }
@@ -1105,11 +1123,17 @@ function reVerify() {
     VerificationModal.show();
 }
 
-function loadBookings(forceRefresh = false) {
+function loadBookings(forceRefresh = false, fullScreen = false) {
     if (isCacheLoading) return;
 
     isCacheLoading = true;
-    showLoading(true, forceRefresh ? 'Refreshing bookings...' : 'Loading bookings...');
+    const pageCover = fullScreen && !!window.PageLoader;
+    if (pageCover) {
+        if (!document.querySelector('.pl-cover:not(.pl-out)')) startCover();
+        PageLoader.active('bookings');
+    } else {
+        showLoading(true, forceRefresh ? 'Refreshing bookings...' : 'Loading bookings...');
+    }
 
     callAPI('getBookings', { _t: Date.now() }, function (response) {
         isCacheLoading = false;
@@ -1121,8 +1145,13 @@ function loadBookings(forceRefresh = false) {
             rebuildDateIndex();
             if (currentTab === 'calendar') updateCalendarEvents();
             if (currentTab === 'managebookings') renderAdminBookings();
+            if (pageCover) { PageLoader.done('bookings'); PageLoader.finish(); }
         } else {
             showMessage('Failed to load bookings. Please try refreshing.', 'error', 8000);
+            if (pageCover) PageLoader.fail('bookings', 'Bookings did not load', {
+                retry: () => loadBookings(true, true),
+                skip: cacheLastUpdated ? PageLoader.remove : null   // only if there are bookings already on screen
+            });
         }
     });
 }
@@ -2362,6 +2391,7 @@ function _jsonpCall(targetUrl, action, data, callback, opts) {
         write: !isRead,
         timeout: 30000,
         onRetry: (opts && opts.silent) ? undefined : function (info) {
+            if (window.PageLoader) PageLoader.note('Still trying (' + (info.attempt + 1) + ' of ' + info.maxAttempts + ')');
             const el = document.getElementById('loading');
             if (el && el.classList.contains('active')) {
                 showLoading(true, 'Connection slow, retrying... (' + (info.attempt + 1) + '/' + info.maxAttempts + ')');
