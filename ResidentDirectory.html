@@ -1,4 +1,7 @@
 <!--
+  VERSION: 3.10 (27 Dec 2026): Privacy fix. Print, Copy, CSV, PDF, the list view and search now show only what the cards show (emails and withheld details no longer included for ordinary residents). Print no longer comes out blank. Nothing else changed.
+-->
+<!--
   VERSION: 3.9 (Dec 2026): LOADING SCREEN, same as the Maintenance Module, Noticeboard and Facilities Booking. Loading the directory uses the shared PageLoader.js (sailboat, 'Loading residents', 'Loading finished', slow cross fade). If it does not load: Try again / Back to Portal. Needs PageLoader.js V1.0.7 (without it the page works as V3.8). Search, filtering, privacy rules, PDF export and layout unchanged; no backend change.
   (Older history follows below.)
 -->
@@ -1810,10 +1813,12 @@ function applyFilters() {
     // Apply search filter
     if (searchTerm !== '') {
         filtered = filtered.filter(resident => {
-            const nameMatch = resident.name.toLowerCase().includes(searchTerm);
-            const unitMatch = resident.unit.toLowerCase().includes(searchTerm);
-            const emailMatch = resident.email.toLowerCase().includes(searchTerm);
-            const phoneMatch = resident.phone.toLowerCase().includes(searchTerm);
+            const seen = visibleDetails(resident);
+            if (seen.withheld) return seen.unit.toLowerCase().includes(searchTerm);
+            const nameMatch = seen.name.toLowerCase().includes(searchTerm);
+            const unitMatch = seen.unit.toLowerCase().includes(searchTerm);
+            const emailMatch = seen.email.toLowerCase().includes(searchTerm);
+            const phoneMatch = seen.phone.toLowerCase().includes(searchTerm);
             
             // Handle role tags with flexible spacing
             let roleMatch = false;
@@ -2111,6 +2116,26 @@ function shouldDisplayRoles(resident, searchTerm) {
             resultsCount.textContent = message;
         }
 
+        // What this person is allowed to see for one resident (same rules as the cards).
+        // processResidentData has already set hidePhone / hideEmail, allowing for Full Access.
+        function visibleDetails(resident) {
+            const roles = JSON.parse(sessionStorage.getItem('lakeIllawongVerified_roles') ||
+                                     sessionStorage.getItem('portalZoneRepVerified_roles') ||
+                                     sessionStorage.getItem('portalAdminVerified_roles') || '[]');
+            const tags = (resident.roleTags || '').toLowerCase().split(',').map(t => t.trim());
+            const withheld = !roles.includes('Directory-Full-Access') && tags.includes('hide-contact');
+            return {
+                withheld: withheld,
+                unit: resident.unit || '',
+                name: withheld ? 'Withheld at Resident Request' : (resident.name || ''),
+                phone: (withheld || resident.hidePhone) ? '' : (resident.phone || ''),
+                email: (withheld || resident.hideEmail) ? '' : (resident.email || ''),
+                address: withheld ? '' : (resident.address || ''),
+                phoneText: (withheld || resident.hidePhone) ? 'Private' : (resident.phone || ''),
+                stage: resident.stage || 'Stage 1'
+            };
+        }
+
         // Export Functions
         function printDirectory() {
             const printContent = generatePrintHTML();
@@ -2150,7 +2175,7 @@ function shouldDisplayRoles(resident, searchTerm) {
                 }
             </style>
         </head>
-        <body style="display:none">
+        <body>
             <h1>Lake Illawong Residents Directory</h1>
             <p class="subtitle">${stageName} - Generated ${new Date().toLocaleDateString()}</p>
             <table>
@@ -2167,20 +2192,15 @@ function shouldDisplayRoles(resident, searchTerm) {
                 <tbody>
     `;
 
-    filteredResidents.forEach(resident => {
-        // Check for Hide-Phone tag to respect privacy in print view
-        const hasHidePhoneTag = resident.roleTags && 
-            resident.roleTags.toLowerCase().includes('hide-phone');
-        const displayPhone = hasHidePhoneTag ? 'Private' : (resident.phone || '');
-        
+    filteredResidents.map(visibleDetails).forEach(r => {
         html += `
             <tr>
-                <td>${resident.unit || ''}</td>
-                <td>${resident.name || ''}</td>
-                <td>${displayPhone}</td>
-                <td>${resident.email || ''}</td>
-                <td>${resident.address || ''}</td>
-                <td><span class="stage-badge">${resident.stage || 'Stage 1'}</span></td>
+                <td>${escapeHtml(r.unit)}</td>
+                <td>${escapeHtml(r.name)}</td>
+                <td>${escapeHtml(r.phoneText)}</td>
+                <td>${escapeHtml(r.email)}</td>
+                <td>${escapeHtml(r.address)}</td>
+                <td><span class="stage-badge">${escapeHtml(r.stage)}</span></td>
             </tr>
         `;
     });
@@ -2206,17 +2226,12 @@ function shouldDisplayRoles(resident, searchTerm) {
     let text = `Lake Illawong Residents Directory - ${stageName}\n`;
     text += `Generated: ${new Date().toLocaleDateString()}\n\n`;
     
-    filteredResidents.forEach(resident => {
-        // Check for Hide-Phone tag to respect privacy in clipboard copy
-        const hasHidePhoneTag = resident.roleTags && 
-            resident.roleTags.toLowerCase().includes('hide-phone');
-        const displayPhone = hasHidePhoneTag ? 'Private' : (resident.phone || 'Not provided');
-        
-        text += `${resident.unit || 'No Unit'} - ${resident.name || 'Unknown'}\n`;
-        text += `  Phone: ${displayPhone}\n`;
-        text += `  Email: ${resident.email || 'Not provided'}\n`;
-        text += `  Address: ${resident.address || 'Not available'}\n`;
-        text += `  Stage: ${resident.stage || 'Stage 1'}\n\n`;
+    filteredResidents.map(visibleDetails).forEach(r => {
+        text += `${r.unit || 'No Unit'} - ${r.name || 'Unknown'}\n`;
+        text += `  Phone: ${r.phoneText || 'Not provided'}\n`;
+        text += `  Email: ${r.email || 'Not listed'}\n`;
+        text += `  Address: ${r.address || 'Not available'}\n`;
+        text += `  Stage: ${r.stage}\n\n`;
     });
     
     text += `Total: ${filteredResidents.length} residents`;
@@ -2243,19 +2258,14 @@ function shouldDisplayRoles(resident, searchTerm) {
     
     let csv = 'Unit,Name,Phone,Email,Address,Stage\n';
     
-    filteredResidents.forEach(resident => {
-        // Check for Hide-Phone tag to respect privacy in exports
-        const hasHidePhoneTag = resident.roleTags && 
-            resident.roleTags.toLowerCase().includes('hide-phone');
-        const displayPhone = hasHidePhoneTag ? 'Private' : (resident.phone || '');
-        
+    filteredResidents.map(visibleDetails).forEach(r => {
         const row = [
-            resident.unit || '',
-            resident.name || '',
-            displayPhone,
-            resident.email || '',
-            resident.address || '',
-            resident.stage || 'Stage 1'
+            r.unit,
+            r.name,
+            r.phoneText,
+            r.email,
+            r.address,
+            r.stage
         ].map(field => `"${field.replace(/"/g, '""')}"`).join(',');
         
         csv += row + '\n';
@@ -2291,20 +2301,7 @@ function downloadPDF() {
     // Table headers
     const headers = [['Unit', 'Name', 'Phone', 'Email']];
     
-    // Table data with Hide-Phone tag check
-    const data = filteredResidents.map(resident => {
-        // Check for Hide-Phone tag to respect privacy in PDF exports
-        const hasHidePhoneTag = resident.roleTags && 
-            resident.roleTags.toLowerCase().includes('hide-phone');
-        const displayPhone = hasHidePhoneTag ? 'Private' : (resident.phone || '');
-        
-        return [
-            resident.unit || '',
-            resident.name || '',
-            displayPhone,
-            resident.email || ''
-        ];
-    });
+    const data = filteredResidents.map(visibleDetails).map(r => [r.unit, r.name, r.phoneText, r.email]);
     
     // Add table
     doc.autoTable({
@@ -2401,9 +2398,11 @@ function displayListResults(searchTerm = '') {
     const hidePhone = resident.hidePhone || false;
     const hideEmail = resident.hideEmail || false;
     
+    const withheld = visibleDetails(resident).withheld;
+
     // Determine if we should show roles in list view
     let roleDisplay = '';
-    const shouldShowRoles = shouldDisplayRoles(resident, searchTerm);
+    const shouldShowRoles = !withheld && shouldDisplayRoles(resident, searchTerm);
     
     if (shouldShowRoles) {
         const relevantRoles = getRelevantRoles(resident, searchTerm);
@@ -2439,7 +2438,7 @@ function displayListResults(searchTerm = '') {
         <tr>
             <td><strong>${showUnit ? escapeHtml(resident.unit || 'No Unit') : ''}</strong></td>
             <td>
-                ${escapeHtml(resident.name || 'Unknown')}
+                ${withheld ? '<span class="privacy-hidden" style="font-style: italic;">Withheld at Resident Request</span>' : escapeHtml(resident.name || 'Unknown')}
                 ${roleDisplay}
             </td>
             <td>${phoneText}</td>
