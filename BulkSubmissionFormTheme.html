@@ -1,0 +1,1371 @@
+<!--
+  V2.6.3 (Dec 2026): After a successful Program submission the Program Mode panel now closes and the Priority box comes back.
+  V2.6.2 (Dec 2026): The success message now clears as soon as you start filling in the form again. Error and "No Confirmation Received" messages stay on screen as before.
+  V2.6.1 (Dec 2026): ?portal=fieldops now returns to the Operations Portal (Field Operations Portal retired). With no ?portal= it now also goes to the Operations Portal (Admin Portal retired); the Back link and sign-in session key are always the Operations Portal's.
+  V2.6.0 (Nov 2026, tidy-up): Role tag renamed to Maintenance-Team (the disused portal tags are gone from this module). Logo, title and subtitle now follow the Design System header standard. The "Administrator" pill is removed.
+  (Older history follows in the header block below.)
+-->
+<!--
+    =====================================================================
+    BulkSubmissionForm.html - BULK PROBLEM SUBMISSION FORM
+    =====================================================================
+
+    DOCUMENT INFORMATION:
+      File Name:        BulkSubmissionForm.html
+      System:           Lake Illawong Management Central System
+      Component Type:   Staff Module
+      Frontend Version: V2.6.3
+      Backend:          BulkSubmissionForm V2.0.2
+      Status:           PRODUCTION
+      Created:          Nov 2025
+      Last Modified:    Nov 2026
+
+    VERSION HISTORY:
+      V2.5.0 (Nov 2026): Access control. Bulk Submission creates records and
+                         can email/SMS residents, so it is a Restricted module.
+                         The old guard (portalAdminVerified, or
+                         portalFieldOpsVerified) only checked that a key
+                         existed, which under the shared session no longer
+                         proves a role -- a signed-in resident would pass. Now
+                         uses the shared session and VerificationModal.checkAccess
+                         (V2.2.1+): only Field-Ops-Portal holders (Developer
+                         always passes). Anyone else sees Access Not Authorised
+                         and nothing loads. Role check runs on every load; the
+                         form and its dropdown calls start only after it passes.
+                         Added ?portal=operations (Back goes to the Operations
+                         Portal); ?portal=fieldops and the default (Admin) links
+                         still work. Add VerificationModal.js (included).
+                         Fields, validation, submit and backend unchanged.
+      V2.4.0 (Nov 2026): Transport migrated to the shared ApiClient.js.
+                         callScript() was a single JSONP attempt with NO
+                         timeout and no retry, used for every call including
+                         bulkSubmitWithDelays -- the one call in the system
+                         that creates dozens of records and (by default)
+                         emails residents. A lost reply left the page on
+                         "Creating problem reports..." indefinitely, and the
+                         only recovery was to submit again, which duplicates
+                         every record and every email. callScript() keeps its
+                         name and single-argument form; it now decides
+                         read/write by action and calls ApiClient.call().
+                         - READS (getAdminBulkDropdowns, getSMSRecipientCount):
+                           getAdminBulkDropdowns retries 3x (2s/4s/6s, 30s per
+                           attempt) with "Connection slow, retrying... (n/4)"
+                           on the loading screen; getSMSRecipientCount (a
+                           nicety) retries once, 15s, and a stale reply from an
+                           earlier selection can no longer overwrite the
+                           count. Failure behaviour unchanged.
+                         - WRITE (bulkSubmitWithDelays): never resent
+                           automatically. The backend deliberately waits 2.5s
+                           between units, so the wait limit scales with the
+                           number of units (45s + 5s per unit, max 5 min)
+                           instead of a fixed 30s that would cry wolf on a
+                           large batch. If no reply arrives in that time the
+                           page says reports MAY already have been created
+                           and emails sent, lists the selected units, tells
+                           the user to check before doing anything, and LOCKS
+                           the Submit button until the page is reloaded --
+                           a second submit could duplicate every record and
+                           email. The form is not reset in that case.
+                         - A request too large to send (ApiClient rejects URLs
+                           over 7500 characters; units and priorities travel in
+                           the URL) now shows "shorten the description or
+                           select fewer units"; nothing was sent, Submit stays
+                           available.
+                         Requires ApiClient.js in the same folder. Fields,
+                         validation, confirmation prompt, success display and
+                         backend are unchanged.
+      V2.3.1 (Sep 2026): Program Mode priority fix. (1) Select Affected
+                         Units moved up to directly follow Submission
+                         Type, with Program Mode Editor and Advanced
+                         Options now following it, instead of the editor
+                         sitting above the unit grid it depends on --
+                         also makes the editor's own empty-state message
+                         ("Select units above...") point the right way.
+                         (2) initializeProgramMode() now re-runs on every
+                         unit checkbox change (previously only ran once,
+                         when the Program radio was clicked), so units
+                         checked/unchecked afterwards actually get a
+                         priority control -- this was the root cause of
+                         "nowhere to set the priority" when Program mode
+                         was selected before any units. (3) Per-unit
+                         priority <select> and the Set All buttons were
+                         hardcoded to Low/Medium/High; both now build
+                         from dropdownData.priority (the same Dropdowns-
+                         sheet-backed list the main Priority field
+                         already uses), restoring Urgent. No backend
+                         change -- BulkSubmissionForm.js already accepts
+                         any priority string per unit.
+      V2.3.0 (Aug 2026): Now launchable from Field Ops Portal as well as
+                         Admin Portal, via a new ?portal=fieldops URL
+                         param (default/no-param behaviour unchanged --
+                         still Admin). Session guard now accepts either
+                         portalAdminVerified (sessionStorage, unchanged)
+                         or portalFieldOpsVerified (checked in both
+                         sessionStorage and localStorage, since Field Ops
+                         sessions moved to a persistent localStorage
+                         session with a 30-day expiry in Aug 2026 --
+                         checking sessionStorage only, the way the other
+                         shared modules did before their own fix, would
+                         have hit the exact same drop-out bug here too).
+                         Back button and failure-redirect both now target
+                         whichever portal the ?portal= param says, instead
+                         of always AdminPortal.html. Also corrected a
+                         stale header comment that said this checks
+                         sessionStorage key "lakeIllawongVerified" -- it's
+                         actually checked "portalAdminVerified" and now
+                         also "portalFieldOpsVerified"; no functional
+                         change, just fixing the doc to match the code.
+      V2.2.2 (Aug 2026): System-wide JSONP audit fix — callScript() deleted
+                         its callback on completion/onerror instead of
+                         replacing it with a no-op, risking a thrown
+                         "jsonp_callback_... is not defined" if onerror
+                         fired spuriously during Apps Script's redirect
+                         chain ahead of the real response. Also corrected
+                         a stale console.log left at "V1.0" despite the
+                         file being at V2.2.1 for some time. No functional
+                         change. NOTE: this file's changelog has no entry
+                         explaining the V2.1.0 → V2.2.1 jump (Architecture
+                         doc records V2.2.1 as the Silent Completion
+                         checkbox) — not reconstructed here, flagged for
+                         confirmation instead of guessing.
+      V1.0.0 (Oct 2025): Initial release with Zone Rep support
+      V1.3.0 (Nov 2025): Zone Rep logic removed — Admin/Maintenance only
+      V2.0.0 (Nov 2025): Full rebuild — searchable dropdowns, unit grid,
+                         parallel API loading, confirmation panel
+      V2.0.1 (Dec 2025): BulkSubmissionForm V2.0.1.js backend integration
+      V2.1.0 (Mar 2026): Locations loaded from lake-illawong-locations.js
+                         static file — eliminates getAllUnits API call.
+                         Unit grid populates immediately on load.
+
+    AUTHENTICATION:
+      Session guard on body (style="display:none").
+      Checks sessionStorage key: portalAdminVerified, OR
+        portalFieldOpsVerified (sessionStorage or localStorage) -- V2.3.0.
+      Launch portal determined by ?portal= URL param (default: admin).
+      On failure: redirects to whichever portal launched it.
+
+    SYSTEM CONNECTIONS:
+      Backend API:      BulkSubmissionForm V2.0.1
+      Static Data:      lake-illawong-locations.js (unit and location list)
+      Transport:        ApiClient.js (shared JSONP client, same folder)
+      Data Source:      Dropdowns sheet (reportedBy, category, subCategory,
+                        status, priority, assignedTo), FaultLog sheet
+      Notifications:    NotificationServer V3.2
+
+    PRIMARY FEATURES:
+      Bulk Submission:    Creates individual problem records for multiple units
+      Unit Grid:          Checkbox selection across all 46 locations
+      Searchable Dropdowns: Type-to-filter for all dropdown fields
+      Confirmation Panel: Summary before final submission
+      Fast Load:          Unit grid populated instantly from static file
+
+    TECHNICAL:
+      Technology:     HTML5 + CSS3 + Vanilla JavaScript
+      API Protocol:   JSONP (required for static hosting CORS compatibility)
+      Design System:  Lake Illawong Unified Design System v2.4
+      Hosting:        Netlify (auto-deployed from GitHub)
+
+    =====================================================================
+    -->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<!-- TRIAL COPY of BulkSubmissionForm.html using lake.css + theme.js. BulkSubmissionFormTheme V1.0.0 (27 Dec 2026). LIVE backend: submitting creates real problem records and can send real emails and texts. The live page is unchanged. -->
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Lake Illawong - Bulk Problem Submission</title>
+	<script src="lake-illawong-locations.js"></script>
+	<script src="ApiClient.js"></script>
+	<script src="VerificationModal.js"></script>
+   
+    
+    <link rel="stylesheet" href="lake.css">
+    <script src="theme.js"></script>
+    <style>
+        /* Only what is special to Bulk Submission. Everything else is in lake.css. */
+        .form-hidden { display: none; }
+        .title-card { text-align: center; }
+        .title-card h1 { font-size: 1.5rem; font-weight: 600; }
+        .loading-overlay { position: fixed; inset: 0; z-index: 10000; display: flex; align-items: center; justify-content: center; text-align: center; background: linear-gradient(135deg, var(--theme-bg-1, #1e40af), var(--theme-bg-2, #1e3a8a)); }
+        .loading-text { margin-bottom: 8px; font-size: 1.1rem; font-weight: 600; }
+        .loading-subtext { font-size: 0.875rem; color: var(--lake-muted); }
+        .form-container { padding: 32px 28px; }
+        .info-box { margin-bottom: 24px; padding: 16px 18px; background: var(--lake-glass); border: 1px solid var(--lake-line); border-left: 4px solid var(--theme-link, #bfdbfe); border-radius: var(--lake-radius); }
+        .section-header { margin: 28px 0 18px; padding-bottom: 10px; font-size: 1.1rem; font-weight: 600; border-bottom: 1px solid var(--lake-line); }
+        .form-group { margin-bottom: 20px; }
+        textarea.form-input { display: block; min-height: 120px; resize: vertical; }
+        .type-row { display: flex; flex-wrap: wrap; gap: 8px 20px; margin-top: 8px; }
+        .type-row label { display: flex; align-items: center; gap: 8px; min-height: 44px; cursor: pointer; }
+        .searchable-container { position: relative; }
+        .searchable-dropdown { display: none; position: absolute; top: 100%; left: 0; right: 0; z-index: 1000; max-height: 300px; margin-top: 4px; overflow-y: auto; background: var(--theme-bg-2, #1e3a8a); border: 1px solid var(--lake-line-hover); border-radius: var(--lake-radius); box-shadow: 0 10px 25px rgba(0,0,0,0.3); }
+        .searchable-dropdown.active { display: block; }
+        .searchable-option { padding: 12px 16px; cursor: pointer; border-bottom: 1px solid var(--lake-line); }
+        .searchable-option:hover, .searchable-option.highlighted { background: var(--lake-glass-strong); }
+        .unit-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-bottom: 16px; }
+        .unit-search { flex: 1; min-width: 200px; margin: 0; }
+        .unit-actions { display: flex; gap: 10px; }
+        .unit-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 8px; max-height: 300px; overflow-y: auto; padding: 12px; border: 1px solid var(--lake-line); border-radius: var(--lake-radius); }
+        .unit-checkbox { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 10px; font-size: 0.875rem; font-weight: 500; cursor: pointer; background: var(--lake-glass); border: 1px solid var(--lake-line); border-radius: var(--lake-radius); }
+        .unit-checkbox:hover { background: var(--lake-glass-strong); border-color: var(--lake-line-hover); }
+        .unit-checkbox input:checked + span { font-weight: 700; color: var(--theme-link, #bfdbfe); }
+        .selected-summary { margin-top: 12px; padding: 12px; text-align: center; font-weight: 600; background: var(--lake-glass-strong); border: 1px solid var(--lake-line-hover); border-radius: var(--lake-radius); }
+        .priority-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; margin-top: 16px; }
+        .priority-card { padding: 12px; background: var(--lake-glass); border: 1px solid var(--lake-line); border-radius: var(--lake-radius); }
+        .priority-card div { margin-bottom: 8px; font-weight: 600; }
+        #programSetAllButtons { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 16px; }
+        .email-options { margin-top: 20px; padding: 20px; border: 1px solid var(--lake-line); border-radius: var(--lake-radius); }
+        .email-option { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; padding: 12px; background: var(--lake-glass); border: 1px solid var(--lake-line); border-radius: var(--lake-radius); }
+        .email-option label { flex: 1; font-weight: 500; cursor: pointer; }
+        .email-option input, .unit-checkbox input { flex: none; transform: scale(1.2); }
+        .email-count { font-size: 0.875rem; font-weight: 400; color: var(--lake-muted); }
+        .confirmation-box { margin-top: 28px; padding: 20px; background: var(--lake-glass); border: 1px solid var(--lake-line-hover); border-radius: var(--lake-radius); }
+        .confirmation-box h3 { margin-bottom: 14px; font-size: 1.1rem; }
+        .confirmation-row { display: flex; justify-content: space-between; gap: 12px; margin-bottom: 10px; padding-bottom: 8px; border-bottom: 1px solid var(--lake-line); }
+        .confirmation-row:last-child { margin-bottom: 0; border-bottom: 0; }
+        .confirmation-label { font-weight: 600; }
+        .confirmation-value { max-width: 60%; text-align: right; overflow-wrap: anywhere; color: var(--lake-muted); }
+        .submit-section { margin-top: 32px; text-align: center; }
+        .loading { display: none; padding: 32px; text-align: center; }
+        .result { display: none; margin-top: 24px; padding: 20px; font-weight: 500; overflow-wrap: anywhere; border: 1px solid; border-left-width: 4px; border-radius: var(--lake-radius); }
+        .result.success { background: rgba(16,185,129,0.2); border-color: #10b981; color: #d1fae5; }
+        .result.error { background: rgba(239,68,68,0.2); border-color: #ef4444; color: #fecaca; }
+        @media (max-width: 600px) {
+            .form-container.glass-panel { padding: 0; background: none; border: 0; backdrop-filter: none; }
+            .email-options { padding: 0; border: 0; }
+            .unit-controls { flex-direction: column; align-items: stretch; }
+            .unit-search { min-width: 0; }
+            .unit-actions button { flex: 1; }
+            .unit-grid { grid-template-columns: repeat(auto-fill, minmax(90px, 1fr)); padding: 8px; }
+            .confirmation-row { flex-direction: column; gap: 2px; }
+            .confirmation-value { max-width: 100%; text-align: left; }
+            .submit-section button { width: 100%; }
+        }
+    </style>
+</head>
+<body style="display:none">
+    <!-- LOADING SCREEN -->
+    <div id="loadingOverlay" class="loading-overlay">
+        <div class="loading-content">
+            <div class="loading-spinner"></div>
+            <div class="loading-text">Preparing your form...</div>
+            <div class="loading-subtext">Loading dropdowns and units data</div>
+        </div>
+    </div>
+
+    <div class="container w-reading form-hidden" id="mainContent">
+        <!-- Header -->
+        <div class="header">
+            <div class="header-content">
+                <div class="logo-container">
+                    <img src="https://lake-illawong-maintenance.netlify.app/logo.png" 
+                         alt="Lake Illawong Logo" class="logo-image">
+                </div>
+                <div class="header-text">
+                    <h1 class="header-title">PROBLEM REPORTING SYSTEM</h1>
+                </div>
+            </div>
+            <div class="header-divider"></div>
+        </div>
+
+<button class="btn-back-glass" onclick="window.location.href=PORTAL_PAGE">&#8592; Back to Portal</button>
+		
+        <!-- Title Card -->
+        <div class="glass-panel title-card">
+            <h1>Bulk Problem Submission</h1>
+        </div>
+
+        <!-- Form Card -->
+        <div>
+            <form id="bulkForm" class="glass-panel glass-form form-container">
+                <!-- Info Box -->
+                <div class="info-box">
+                    <strong>Bulk Submission:</strong> Submit the same problem for multiple units at once. 
+                    Select the units affected, describe the problem, and we'll create individual reports 
+                    for each unit with unique tracking numbers.
+                </div>
+
+
+
+                <!-- Reporter -->
+                <div class="form-group">
+                    <label for="reportedBy" class="form-label">Your Name *</label>
+                    <div class="searchable-container">
+                        <input type="text" 
+                               id="reportedBy" 
+                               class="form-input" 
+                               placeholder="Start typing your name..." 
+                               autocomplete="off"
+                               required>
+                        <div class="searchable-dropdown" id="reportedByDropdown"></div>
+                    </div>
+                </div>
+
+                <!-- Problem Description -->
+                <div class="form-group">
+                    <label for="problemDescription" class="form-label">Problem Description *</label>
+                    <textarea id="problemDescription" 
+                              class="form-input" 
+                              placeholder="Describe the problem that affects multiple units..."
+                              required></textarea>
+                </div>
+
+                <!-- Category -->
+                <div class="form-group">
+                    <label for="category" class="form-label">Category *</label>
+                    <div class="searchable-container">
+                        <input type="text" 
+                               id="category" 
+                               class="form-input" 
+                               placeholder="Select problem category..." 
+                               autocomplete="off"
+                               required>
+                        <div class="searchable-dropdown" id="categoryDropdown"></div>
+                    </div>
+                </div>
+
+                <!-- Sub Category -->
+                <div class="form-group">
+                    <label for="subCategory" class="form-label">Sub Category</label>
+                    <div class="searchable-container">
+                        <input type="text" 
+                               id="subCategory" 
+                               class="form-input" 
+                               placeholder="Select sub category (optional)..." 
+                               autocomplete="off">
+                        <div class="searchable-dropdown" id="subCategoryDropdown"></div>
+                    </div>
+                </div>
+
+                <!-- Submission Type -->
+                <div class="form-group">
+                    <label class="form-label">Submission Type</label>
+                    <div class="type-row">
+                        <label>
+                            <input type="radio" name="submissionType" value="problem" checked>
+                            <span>Problem (Same for all units)</span>
+                        </label>
+                        <label>
+                            <input type="radio" name="submissionType" value="program">
+                            <span>Program (Set priorities per unit)</span>
+                        </label>
+                    </div>
+                </div>
+
+                <!-- Unit Selection -->
+                <h2 class="section-header">Select Affected Units</h2>
+                
+                <div class="unit-controls">
+                    <div class="form-group unit-search">
+                        <input type="text" 
+                               id="unitSearch" 
+                               class="form-input" 
+                               placeholder="Search units..." 
+                               autocomplete="off">
+                    </div>
+                    
+                    <div class="unit-actions">
+                        <button type="button" class="glass-btn" onclick="selectAllUnits()">
+                            Select All
+                        </button>
+                        <button type="button" class="glass-btn" onclick="deselectAllUnits()">
+                            Clear All
+                        </button>
+                    </div>
+                </div>
+
+                <div class="unit-grid" id="unitGrid">
+                    <!-- Units will be populated here -->
+                </div>
+
+                <div class="selected-summary">
+                    <span id="selectedCount">0 units selected</span>
+                </div>
+
+                <!-- Program Mode Editor -->
+                <div id="programModeEditor" style="display: none; margin-top: 16px;">
+                    <div class="info-box">
+                        <strong>Program Mode:</strong> Set individual priorities for each unit. All units share the same description but can have different urgency levels.
+                    </div>
+                    
+                    <div id="unitPriorityGrid" class="priority-grid">
+                        <!-- Unit priorities will be populated here -->
+                    </div>
+                    
+                    <div id="programSetAllButtons">
+                        <!-- Set All buttons populated dynamically from dropdownData.priority -- V2.3.1 -->
+                    </div>
+                </div>
+
+                <!-- Advanced Options -->
+                <h2 class="section-header">Advanced Options</h2>
+                
+                <!-- Status -->
+                <div class="form-group">
+                    <label for="problemStatus" class="form-label">Status</label>
+                    <div class="searchable-container">
+                        <input type="text" 
+                               id="problemStatus" 
+                               class="form-input" 
+                               placeholder="Select status..." 
+                               autocomplete="off">
+                        <div class="searchable-dropdown" id="problemStatusDropdown"></div>
+                    </div>
+                </div>
+                
+                <!-- Priority -->
+                <div class="form-group">
+                    <label for="problemPriority" class="form-label">Priority</label>
+                    <div class="searchable-container">
+                        <input type="text" 
+                               id="problemPriority" 
+                               class="form-input" 
+                               placeholder="Select priority..." 
+                               autocomplete="off">
+                        <div class="searchable-dropdown" id="problemPriorityDropdown"></div>
+                    </div>
+                </div>
+                
+                <!-- Assigned To -->
+                <div class="form-group">
+                    <label for="assignedTo" class="form-label">Assigned To</label>
+                    <div class="searchable-container">
+                        <input type="text" 
+                               id="assignedTo" 
+                               class="form-input" 
+                               placeholder="Assign to someone..." 
+                               autocomplete="off">
+                        <div class="searchable-dropdown" id="assignedToDropdown"></div>
+                    </div>
+                </div>
+
+                <!-- Email Options -->
+<div class="email-options">
+    <h3 class="section-header" style="margin-top: 0;">Email Notifications</h3>
+    
+    <div class="email-option">
+        <input type="checkbox" id="emailUnits" onchange="handleEmailUnitsChange()">
+        <label for="emailUnits">
+            Email unit owners 
+            <span class="email-count">(<span id="unitEmailCount">0</span> recipients)</span>
+        </label>
+    </div>
+    
+    <div class="email-option">
+       <input type="checkbox" id="emailReporter" onchange="updateConfirmation()">
+        <label for="emailReporter">
+            Email reporter (you) 
+            <span class="email-count">(1 recipient)</span>
+        </label>
+    </div>
+    
+    <div class="email-option">
+        <input type="checkbox" id="emailMaintenance" onchange="updateConfirmation()">
+        <label for="emailMaintenance">
+            Email maintenance team 
+            <span class="email-count">(1 summary email)</span>
+        </label>
+    </div>
+
+    <div class="email-option">
+    <input type="checkbox" id="emailZoneReps" onchange="updateConfirmation()">
+    <label for="emailZoneReps">
+        Email zone representatives
+        <span class="email-count">(<span id="zoneRepEmailCount">0</span> recipients)</span>
+    </label>
+</div>
+    
+</div>
+
+<!-- SMS Options -->
+<div class="sms-options" style="margin-top: 20px;">
+    <h3 class="section-header" style="margin-top: 0;">SMS Notifications</h3>
+    
+   <div class="email-option">
+    <input type="checkbox" id="smsNotifications" onchange="handleSMSCheckboxChange()">
+    <label for="smsNotifications">
+        Send SMS to unit owners
+        <span class="email-count">(<span id="smsCount">0</span> recipients)</span>
+    </label>
+   </div>
+</div>
+
+<div class="sms-options" style="margin-top: 20px;">
+    <h3 class="section-header" style="margin-top: 0;">Completion Notifications</h3>
+    <div class="email-option">
+        <input type="checkbox" id="silentCompletion" onchange="updateConfirmation()">
+        <label for="silentCompletion">
+            Silent completion — suppress all notifications when this report is closed
+        </label>
+    </div>
+</div>
+
+                <!-- Confirmation -->
+                <div class="confirmation-box">
+                    <h3>Submission Summary</h3>
+                    
+                    <div class="confirmation-row">
+                        <span class="confirmation-label">Units:</span>
+                        <span class="confirmation-value" id="confirmUnits">0</span>
+                    </div>
+                    
+                    <div class="confirmation-row">
+                        <span class="confirmation-label">Category:</span>
+                        <span class="confirmation-value" id="confirmCat">-</span>
+                    </div>
+
+                    <div class="confirmation-row">
+                        <span class="confirmation-label">Sub Category:</span>
+                        <span class="confirmation-value" id="confirmSubCat">-</span>
+                    </div>
+
+                    <div class="confirmation-row">
+                        <span class="confirmation-label">Submission Type:</span>
+                        <span class="confirmation-value" id="confirmSubmissionType">Problem</span>
+                    </div>
+                    
+                    <div class="confirmation-row">
+                        <span class="confirmation-label">Description:</span>
+                        <span class="confirmation-value" id="confirmDesc">-</span>
+                    </div>
+                    
+                    <div class="confirmation-row">
+                        <span class="confirmation-label">Status:</span>
+                        <span class="confirmation-value" id="confirmStatus">-</span>
+                    </div>
+                    
+                    <div class="confirmation-row">
+                        <span class="confirmation-label">Priority:</span>
+                        <span class="confirmation-value" id="confirmPriority">-</span>
+                    </div>
+                    
+                    <div class="confirmation-row">
+                        <span class="confirmation-label">Assigned To:</span>
+                        <span class="confirmation-value" id="confirmAssigned">-</span>
+                    </div>
+                    
+                    <div class="confirmation-row">
+                        <span class="confirmation-label">Email To:</span>
+                        <span class="confirmation-value" id="confirmEmails">-</span>
+                    </div>
+                </div>
+
+                <!-- Submit -->
+                <div class="submit-section">
+                    <button type="submit" id="submitBtn" class="btn-primary" disabled>
+                        Create 0 Problem Reports
+                    </button>
+                </div>
+
+                <!-- Loading -->
+                <div id="loading" class="loading">
+                    <div class="loading-spinner"></div>
+                    <div>Creating problem reports...</div>
+                    <div class="loading-subtext">
+                        Processing each unit with proper delays...
+                    </div>
+                </div>
+
+                <!-- Result -->
+                <div id="result" class="result"></div>
+            </form>
+        </div>
+    </div>
+
+    <script>
+// SESSION GUARD -- supports launch from Admin Portal (default/legacy,
+// no ?portal= param) or Field Ops Portal (?portal=fieldops). Field Ops
+// sessions are localStorage-backed (30-day expiry, since Aug 2026) so
+// that key is checked in both storages; Admin's stays sessionStorage-only,
+// unchanged.
+// SESSION GUARD + ROLE CHECK. Shared session; role check runs on every load.
+        // ?portal=operations -> Operations Portal; otherwise AdminPortal.html as before.
+        const IN_OPERATIONS = new URLSearchParams(window.location.search).get('portal') === 'operations';
+        const launchPortal = new URLSearchParams(window.location.search).get('portal') || 'admin';
+        const PORTAL_PAGE = 'OperationsPortal.html';   // V2.6.1: Admin and Field Ops portals retired
+        const ALLOWED_ROLES = ['Maintenance-Team'];
+
+        function showDenied(name) {
+            document.body.style.display = '';
+            document.body.innerHTML =
+                '<div style="display:flex;align-items:center;justify-content:center;min-height:100vh;' +
+                'background:linear-gradient(135deg,var(--theme-bg-1,#1e40af),var(--theme-bg-2,#1e3a8a));padding:20px;">' +
+                '<div style="background:rgba(255,255,255,0.08);backdrop-filter:blur(15px);' +
+                'border:1px solid rgba(255,255,255,0.15);border-radius:2px;padding:40px;max-width:450px;' +
+                'width:100%;text-align:center;color:white;font-family:-apple-system,BlinkMacSystemFont,\'Segoe UI\',Roboto,sans-serif;">' +
+                '<div style="font-size:3rem;margin-bottom:16px;">&#128683;</div>' +
+                '<h2 style="font-size:1.4rem;font-weight:600;margin-bottom:12px;">Access Not Authorised</h2>' +
+                '<p style="color:rgba(255,255,255,0.8);margin-bottom:8px;">Verified as: <strong style="color:white;">' +
+                String(name || '').replace(/&/g, '&amp;').replace(/</g, '&lt;') + '</strong></p>' +
+                '<p style="color:rgba(255,255,255,0.7);font-size:0.9rem;margin-bottom:28px;">' +
+                'Your account does not have access to Bulk Submission. Please contact management if you believe this is an error.</p>' +
+                '<button onclick="window.location.href=\'' + PORTAL_PAGE + '\'" ' +
+                'style="background:rgba(255,255,255,0.08);backdrop-filter:blur(15px);border:1px solid rgba(255,255,255,0.15);' +
+                'color:white;padding:10px 22px;border-radius:2px;font-weight:600;cursor:pointer;font-size:0.9rem;min-height:44px;">' +
+                'Back to Portal</button></div></div>';
+        }
+
+        let accessOk = false, domReady = false, pageStarted = false;
+        function maybeStartPage() {
+            if (accessOk && domReady && !pageStarted) {
+                pageStarted = true;
+                startBulkForm();
+            }
+        }
+
+        const alreadyVerified = VerificationModal.init({
+            moduleName: 'Bulk Submission',
+            sessionKey: 'portalOperationsVerified',
+            storageType: 'local',
+            expiryDays: 30,
+            onSuccess: function(userData) {
+                if (!VerificationModal.checkAccess(ALLOWED_ROLES).ok) {
+                    showDenied(userData && userData.name);
+                    return;
+                }
+                document.body.style.display = '';
+                accessOk = true;
+                maybeStartPage();
+            }
+        });
+        if (!alreadyVerified) {
+            window.location.href = PORTAL_PAGE;
+        }
+		
+
+// Backend V2.0 URL
+const WEB_APP_URL = 'https://script.google.com/macros/s/AKfycbwZK3qXTeX5cDUWll8Fam73v_UXXZCmhshmLxi6DF7BPf4nYb2GFI-g-xVjQjhz3bVnIg/exec';
+
+
+
+
+        // Global variables
+        let allUnits = [];
+        let dropdownData = {};
+        let isLoading = false;
+
+        // Initialize on page load
+        document.addEventListener('DOMContentLoaded', function() {
+            domReady = true;
+            maybeStartPage();   // V2.5.0: only once the role check has passed
+        });
+
+        async function startBulkForm() {
+            console.log('🚀 Bulk Submission Form Loading...');
+            
+            try {
+                await initializeForm();
+            } catch (error) {
+                console.error('❌ Initialization failed:', error);
+                hideLoadingScreen();
+                showError('Failed to load form data. Please refresh the page.');
+            }
+        }
+
+        async function initializeForm() {
+            console.log('👤 User mode: Administrator');
+
+            // Locations are static - load from shared file, no API call needed
+            allUnits = LAKE_ILLAWONG_LOCATIONS;
+            console.log('📊 Loaded:', allUnits.length, 'locations from static file');
+
+            // Populate units immediately before API call completes
+            populateUnits();
+            setupEventListeners();
+
+            // Fetch remaining dropdowns from API
+            const dropdownsResult = await callScript({ action: 'getAdminBulkDropdowns' }, {
+                onRetry: function(info) {
+                    const sub = document.querySelector('#loadingOverlay .loading-subtext');
+                    if (sub) sub.textContent = 'Connection slow, retrying... (' + (info.attempt + 1) + '/' + info.maxAttempts + ')';
+                }
+            });
+
+            if (!dropdownsResult.success) {
+                throw new Error('Failed to load dropdowns: ' + dropdownsResult.message);
+            }
+
+            dropdownData = dropdownsResult;
+            console.log('📋 Loaded dropdown data');
+
+            setupDropdowns();
+
+            // Hide loading screen
+            hideLoadingScreen();
+
+            console.log('✅ Form initialized successfully');
+        }
+
+        function hideLoadingScreen() {
+            document.getElementById('loadingOverlay').style.display = 'none';
+            document.getElementById('mainContent').classList.remove('form-hidden');
+        }
+
+        function showError(message) {
+            const result = document.getElementById('result');
+            result.className = 'result error';
+            result.innerHTML = `<strong>Error</strong><br>${message}`;
+            result.style.display = 'block';
+        }
+
+        function populateUnits() {
+            const unitGrid = document.getElementById('unitGrid');
+            unitGrid.innerHTML = '';
+
+            allUnits.forEach(unit => {
+                const unitDiv = document.createElement('div');
+                unitDiv.className = 'unit-checkbox';
+                unitDiv.innerHTML = `
+                    <input type="checkbox" value="${unit}" id="unit_${unit}">
+                    <span>${unit}</span>
+                `;
+                
+                unitDiv.addEventListener('click', function(e) {
+                    if (e.target.type !== 'checkbox') {
+                        const checkbox = this.querySelector('input[type="checkbox"]');
+                        checkbox.checked = !checkbox.checked;
+                        updateSelectedCount();
+                    }
+                });
+
+                unitDiv.querySelector('input').addEventListener('change', updateSelectedCount);
+                unitGrid.appendChild(unitDiv);
+            });
+
+            console.log('🏘️ Populated', allUnits.length, 'units');
+        }
+
+        function setupDropdowns() {
+            const dropdowns = [
+                { id: 'reportedBy', key: 'reportedBy' },
+                { id: 'category', key: 'category' },
+                { id: 'subCategory', key: 'subCategory' },
+                { id: 'problemStatus', key: 'status' },
+                { id: 'problemPriority', key: 'priority' }, 
+                { id: 'assignedTo', key: 'assignedTo' }
+            ];
+
+            dropdowns.forEach(({ id, key }) => {
+                const options = dropdownData[key] || [];
+                setupSearchableDropdown(id, options);
+            });
+        }
+
+        function setupSearchableDropdown(inputId, options) {
+            const input = document.getElementById(inputId);
+            const dropdown = document.getElementById(inputId + 'Dropdown');
+            
+            if (!input || !dropdown) return;
+
+            let highlightedIndex = -1;
+
+            // Focus event - show all options
+            input.addEventListener('focus', function() {
+                showDropdownOptions(dropdown, options, '');
+                highlightedIndex = -1;
+            });
+
+            // Input event - filter options
+            input.addEventListener('input', function() {
+                const searchTerm = this.value.toLowerCase();
+                const filtered = options.filter(opt => 
+                    opt.toLowerCase().includes(searchTerm)
+                );
+                showDropdownOptions(dropdown, filtered, searchTerm);
+                highlightedIndex = -1;
+            });
+
+            // Keyboard navigation
+            input.addEventListener('keydown', function(e) {
+                const visibleOptions = dropdown.querySelectorAll('.searchable-option');
+                
+                if (e.key === 'ArrowDown') {
+                    e.preventDefault();
+                    highlightedIndex = Math.min(highlightedIndex + 1, visibleOptions.length - 1);
+                    updateHighlight(visibleOptions);
+                } else if (e.key === 'ArrowUp') {
+                    e.preventDefault();
+                    highlightedIndex = Math.max(highlightedIndex - 1, -1);
+                    updateHighlight(visibleOptions);
+                } else if (e.key === 'Enter') {
+                    e.preventDefault();
+                    if (highlightedIndex >= 0 && visibleOptions[highlightedIndex]) {
+                        selectOption(visibleOptions[highlightedIndex], input, dropdown);
+                    }
+                } else if (e.key === 'Escape') {
+                    dropdown.classList.remove('active');
+                    highlightedIndex = -1;
+                }
+            });
+
+            // Click outside to close
+            document.addEventListener('click', function(e) {
+                if (!input.contains(e.target) && !dropdown.contains(e.target)) {
+                    dropdown.classList.remove('active');
+                }
+            });
+        }
+
+        function showDropdownOptions(dropdown, options, searchTerm) {
+            dropdown.innerHTML = '';
+            
+            if (options.length === 0) {
+                dropdown.innerHTML = '<div class="searchable-option" style="color: var(--lake-muted);">No options found</div>';
+            } else {
+                options.forEach(option => {
+                    const div = document.createElement('div');
+                    div.className = 'searchable-option';
+                    div.textContent = option;
+                    div.addEventListener('click', function() {
+                        selectOption(this, dropdown.previousElementSibling, dropdown);
+                    });
+                    dropdown.appendChild(div);
+                });
+            }
+            
+            dropdown.classList.add('active');
+        }
+
+        function updateHighlight(visibleOptions) {
+            visibleOptions.forEach((option, index) => {
+                option.classList.toggle('highlighted', index === highlightedIndex);
+            });
+        }
+
+        function selectOption(optionElement, input, dropdown) {
+            if (optionElement.textContent !== 'No options found') {
+                input.value = optionElement.textContent;
+                dropdown.classList.remove('active');
+                updateConfirmation();
+            }
+        }
+
+        function setupEventListeners() {
+    // Unit search
+    document.getElementById('unitSearch').addEventListener('input', filterUnits);
+    
+    // Problem description
+    document.getElementById('problemDescription').addEventListener('input', updateConfirmation);
+    
+    // Form submit
+    document.getElementById('bulkForm').addEventListener('submit', handleSubmit);
+
+    // V2.6.2: clear the last success message once a new entry is started.
+    // Clicks are needed too, because picking from a list, tapping a unit tile
+    // and Select All set values without raising input/change events.
+    const form = document.getElementById('bulkForm');
+    form.addEventListener('input', clearSuccessMessage);
+    form.addEventListener('change', clearSuccessMessage);
+    form.addEventListener('click', function(e) {
+        if (e.target.closest('input, textarea, select, label, .unit-checkbox, .unit-actions button, .searchable-option')) {
+            clearSuccessMessage();
+        }
+    });
+
+    // Submission type radio buttons
+    const radioButtons = document.querySelectorAll('input[name="submissionType"]');
+    radioButtons.forEach(radio => {
+        radio.addEventListener('change', toggleSubmissionType);
+    });
+}
+
+        // V2.6.2: only a success message is cleared, never an error or warning
+        function clearSuccessMessage() {
+            const result = document.getElementById('result');
+            if (result.classList.contains('success')) {
+                result.style.display = 'none';
+                result.className = 'result';
+                result.innerHTML = '';
+            }
+        }
+
+        function filterUnits() {
+            const searchTerm = document.getElementById('unitSearch').value.toLowerCase();
+            
+            const checkboxes = document.querySelectorAll('.unit-checkbox');
+            checkboxes.forEach(checkbox => {
+                const unitNumber = checkbox.querySelector('input').value;
+                const matchesSearch = unitNumber.toLowerCase().includes(searchTerm);
+                
+                checkbox.style.display = matchesSearch ? 'flex' : 'none';
+            });
+        }
+
+        function selectAllUnits() {
+            const visibleCheckboxes = Array.from(document.querySelectorAll('.unit-checkbox:not([style*="display: none"]) input[type="checkbox"]'));
+            visibleCheckboxes.forEach(cb => cb.checked = true);
+            updateSelectedCount();
+        }
+
+        function deselectAllUnits() {
+            document.querySelectorAll('.unit-checkbox input[type="checkbox"]').forEach(cb => cb.checked = false);
+            updateSelectedCount();
+        }
+
+        function updateSelectedCount() {
+    const count = document.querySelectorAll('.unit-checkbox input[type="checkbox"]:checked').length;
+    document.getElementById('selectedCount').textContent = `${count} unit${count !== 1 ? 's' : ''} selected`;
+    document.getElementById('submitBtn').textContent = `Create ${count} Problem Report${count !== 1 ? 's' : ''}`;
+    document.getElementById('submitBtn').disabled = count === 0;
+    
+    // Update email recipient count (just for display)
+    document.getElementById('unitEmailCount').textContent = count;
+    
+    // Keep the Program Mode priority grid in sync with unit selection -- V2.3.1.
+    // Previously the grid was only built once, when the Program radio was clicked,
+    // so units checked/unchecked afterwards never got (or lost) a priority control.
+    const currentSubmissionType = document.querySelector('input[name="submissionType"]:checked').value;
+    if (currentSubmissionType === 'program') {
+        initializeProgramMode();
+    }
+    
+    updateConfirmation();
+    updateSMSRecipientCount(); // ← ADD THIS LINE
+}
+
+        function updateConfirmation() {
+            const count = document.querySelectorAll('.unit-checkbox input[type="checkbox"]:checked').length;
+            const desc = document.getElementById('problemDescription').value || '-';
+            const cat = document.getElementById('category').value || '-';
+            const subCat = document.getElementById('subCategory').value || '-';
+            const submissionType = document.querySelector('input[name="submissionType"]:checked').value;
+            const isProgramMode = submissionType === 'program';
+            
+            document.getElementById('confirmUnits').textContent = count;
+            document.getElementById('confirmDesc').textContent = desc.substring(0, 100) + (desc.length > 100 ? '...' : '');
+            document.getElementById('confirmCat').textContent = cat;
+            document.getElementById('confirmSubCat').textContent = subCat || 'None';
+            document.getElementById('confirmSubmissionType').textContent = isProgramMode ? 'Program' : 'Problem';
+            
+            if (isProgramMode && window.unitPriorities) {
+                const priorityCounts = { High: 0, Medium: 0, Low: 0 };
+                Object.values(window.unitPriorities).forEach(priority => {
+                    priorityCounts[priority] = (priorityCounts[priority] || 0) + 1;
+                });
+                
+                const prioritySummary = [];
+                if (priorityCounts.High) prioritySummary.push(`High: ${priorityCounts.High}`);
+                if (priorityCounts.Medium) prioritySummary.push(`Medium: ${priorityCounts.Medium}`);
+                if (priorityCounts.Low) prioritySummary.push(`Low: ${priorityCounts.Low}`);
+                
+                document.getElementById('confirmPriority').textContent = prioritySummary.join(', ') || 'Not set';
+            } else {
+                document.getElementById('confirmPriority').textContent = document.getElementById('problemPriority').value || 'Medium';
+            }
+            
+            document.getElementById('confirmStatus').textContent = document.getElementById('problemStatus').value || 'Reported';
+            document.getElementById('confirmAssigned').textContent = document.getElementById('assignedTo').value || 'Not assigned';
+            
+            // Update email confirmation
+            const emailOptions = [];
+            if (document.getElementById('emailUnits').checked) {
+                emailOptions.push(`Unit owners (${count})`);
+            }
+            if (document.getElementById('emailReporter').checked) {
+                emailOptions.push('Reporter (1)');
+            }
+            if (document.getElementById('emailMaintenance').checked) {
+                emailOptions.push('Maintenance team (1 summary)');
+            }
+
+	    
+             if (document.getElementById('emailZoneReps').checked) {
+             emailOptions.push('Zone representatives');
+            }	    
+
+            document.getElementById('confirmEmails').textContent = emailOptions.length > 0 ? emailOptions.join(', ') : 'None';
+        }
+
+ let smsCountSeq = 0;
+ async function updateSMSRecipientCount() {
+    const smsCheckbox = document.getElementById('smsNotifications');
+    const selectedUnits = getSelectedUnits();
+    const smsCountElement = document.getElementById('smsCount');
+    
+    // If SMS checkbox doesn't exist or isn't checked, show 0
+    if (!smsCheckbox || !smsCheckbox.checked || selectedUnits.length === 0) {
+        if (smsCountElement) {
+            smsCountElement.textContent = '0';
+        }
+        return;
+    }
+    
+    const mySeq = ++smsCountSeq;   // V2.4.0: a slow reply for an earlier selection must not overwrite a newer count
+    try {
+        const result = await callScript({
+            action: 'getSMSRecipientCount',
+            units: JSON.stringify(selectedUnits)
+        });
+        if (mySeq !== smsCountSeq) return;
+        
+        if (result.success && smsCountElement) {
+            const count = result.count || 0;
+            smsCountElement.textContent = count;
+        }
+    } catch (error) {
+        console.error('Error getting SMS recipient count:', error);
+        if (smsCountElement) {
+            smsCountElement.textContent = '0';
+        }
+    }
+}
+
+function handleSMSCheckboxChange() {
+        const emailUnitsCheckbox = document.getElementById('emailUnits');
+        const smsCheckbox = document.getElementById('smsNotifications');
+        
+        if (smsCheckbox.checked && !emailUnitsCheckbox.checked) {
+            smsCheckbox.checked = false;
+            alert('SMS notifications require "Email unit owners" to be checked.\n\nPlease enable email notifications first.');
+            updateSMSRecipientCount();
+            return;
+        }
+        
+        updateSMSRecipientCount();
+    }
+
+    function handleEmailUnitsChange() {
+        const emailUnitsCheckbox = document.getElementById('emailUnits');
+        const smsCheckbox = document.getElementById('smsNotifications');
+        
+        if (!emailUnitsCheckbox.checked && smsCheckbox.checked) {
+            smsCheckbox.checked = false;
+            updateSMSRecipientCount();
+        }
+        updateConfirmation();
+    }
+
+
+
+
+        // Program Mode Functions
+        function toggleSubmissionType() {
+            const submissionType = document.querySelector('input[name="submissionType"]:checked').value;
+            const isProgramMode = submissionType === 'program';
+            
+            const programEditor = document.getElementById('programModeEditor');
+            programEditor.style.display = isProgramMode ? 'block' : 'none';
+            
+            // Hide the main priority field in Program mode
+            const priorityField = document.getElementById('problemPriority');
+            if (priorityField) {
+                const priorityContainer = priorityField.closest('.form-group');
+                if (priorityContainer) {
+                    priorityContainer.style.display = isProgramMode ? 'none' : 'block';
+                }
+            }
+            
+            if (isProgramMode) {
+                renderSetAllButtons();
+                initializeProgramMode();
+            } else {
+                // Clear any stored priorities when switching back to Problem mode
+                window.unitPriorities = {};
+            }
+            
+            updateConfirmation();
+        }
+
+        // Priority levels for Program mode come from dropdownData.priority (Dropdowns
+        // sheet, same source as the main Priority field) rather than a hardcoded list --
+        // V2.3.1, fixes Urgent missing from the per-unit selector and Set All buttons.
+        function getProgramPriorityOptions() {
+            return (dropdownData.priority && dropdownData.priority.length)
+                ? dropdownData.priority
+                : ['Low', 'Medium', 'High'];
+        }
+
+        function renderSetAllButtons() {
+            const container = document.getElementById('programSetAllButtons');
+            if (!container) return;
+            container.innerHTML = getProgramPriorityOptions().map(p =>
+                `<button type="button" class="glass-btn" onclick="applyPriorityToAll('${p}')">Set All to ${p}</button>`
+            ).join('\n');
+        }
+
+        function initializeProgramMode() {
+            const selectedUnits = getSelectedUnits();
+            const priorityGrid = document.getElementById('unitPriorityGrid');
+            
+            priorityGrid.innerHTML = '';
+            
+            if (selectedUnits.length === 0) {
+                priorityGrid.innerHTML = '<div style="text-align: center; padding: 20px;">Select units above to set individual priorities</div>';
+                return;
+            }
+            
+            const priorityOptions = getProgramPriorityOptions();
+            const defaultPriority = priorityOptions.includes('Medium') ? 'Medium' : priorityOptions[0];
+
+            selectedUnits.forEach(unit => {
+                const unitPriorityDiv = document.createElement('div');
+                unitPriorityDiv.className = 'priority-card';
+                
+                // Get existing priority, or default (Medium, else whatever the first
+                // configured priority level is)
+                const existingPriority = (window.unitPriorities && window.unitPriorities[unit])
+                    ? window.unitPriorities[unit]
+                    : defaultPriority;
+                
+                const optionsHtml = priorityOptions.map(p =>
+                    `<option value="${p}" ${existingPriority === p ? 'selected' : ''}>${p} Priority</option>`
+                ).join('');
+                
+                unitPriorityDiv.innerHTML = `
+                    <div>${unit}</div>
+                    <select class="form-select unit-priority-select" data-unit="${unit}" 
+                            onchange="updateUnitPriority('${unit}', this.value)">
+                        ${optionsHtml}
+                    </select>
+                `;
+                priorityGrid.appendChild(unitPriorityDiv);
+                
+                // Initialize the priority in our storage
+                if (!window.unitPriorities) {
+                    window.unitPriorities = {};
+                }
+                window.unitPriorities[unit] = existingPriority;
+            });
+        }
+
+        function getSelectedUnits() {
+            return Array.from(document.querySelectorAll('.unit-checkbox input[type="checkbox"]:checked'))
+                .map(cb => cb.value);
+        }
+
+        function updateUnitPriority(unit, priority) {
+            if (!window.unitPriorities) {
+                window.unitPriorities = {};
+            }
+            window.unitPriorities[unit] = priority;
+            console.log(`Set ${unit} priority to: ${priority}`);
+            updateConfirmation();
+        }
+
+        function applyPriorityToAll(priority) {
+            const selects = document.querySelectorAll('.unit-priority-select');
+            selects.forEach(select => {
+                select.value = priority;
+                const unit = select.dataset.unit;
+                updateUnitPriority(unit, priority);
+            });
+            
+            alert(`All units set to ${priority} priority`);
+        }
+
+        async function handleSubmit(e) {
+            e.preventDefault();
+            
+            if (isLoading) return;
+            
+            const submitBtn = document.getElementById('submitBtn');
+            const loading = document.getElementById('loading');
+            const result = document.getElementById('result');
+            
+            // Gather selected units
+            const selectedUnits = getSelectedUnits();
+            
+            if (selectedUnits.length === 0) {
+                alert('Please select at least one unit');
+                return;
+            }
+
+            // Validate required fields
+            if (!document.getElementById('reportedBy').value) {
+                alert('Please select your name');
+                return;
+            }
+
+            if (!document.getElementById('category').value) {
+                alert('Please select a category');
+                return;
+            }
+
+            // Get submission type
+            const submissionType = document.querySelector('input[name="submissionType"]:checked').value;
+            const isProgramMode = submissionType === 'program';
+            
+            // For Program mode, ensure priorities are set
+            if (isProgramMode) {
+                if (!window.unitPriorities || Object.keys(window.unitPriorities).length === 0) {
+                    alert('Please set priorities for all units in the Program');
+                    return;
+                }
+                
+                // Verify all selected units have priorities
+                const missingPriorities = selectedUnits.filter(unit => !window.unitPriorities[unit]);
+                if (missingPriorities.length > 0) {
+                    alert(`Please set priorities for: ${missingPriorities.join(', ')}`);
+                    return;
+                }
+            }
+            
+            // Confirm submission with appropriate message
+            const confirmMessage = isProgramMode 
+                ? `Create ${selectedUnits.length} program reports with individual priorities?` 
+                : `Create ${selectedUnits.length} problem reports with same settings?`;
+            
+            if (!confirm(confirmMessage)) {
+                return;
+            }
+            
+            isLoading = true;
+            submitBtn.disabled = true;
+            loading.style.display = 'block';
+            result.style.display = 'none';
+            
+            // Prepare data
+            const formData = {
+                action: 'bulkSubmitWithDelays',
+                reportedBy: document.getElementById('reportedBy').value,
+                problemDescription: document.getElementById('problemDescription').value,
+                category: document.getElementById('category').value,
+                subCategory: document.getElementById('subCategory').value || '',
+                units: JSON.stringify(selectedUnits),
+                submissionType: submissionType
+            };
+            
+            // Add unitPriorities for Program mode
+            if (isProgramMode && window.unitPriorities) {
+                formData.unitPriorities = JSON.stringify(window.unitPriorities);
+                console.log('✅ Sending unitPriorities to backend:', window.unitPriorities);
+            }
+            
+            // Admin fields
+            formData.problemStatus = document.getElementById('problemStatus').value || 'Reported';
+            if (!isProgramMode) {
+                formData.problemPriority = document.getElementById('problemPriority').value || 'Medium';
+            }
+            formData.assignedTo = document.getElementById('assignedTo').value || '';
+            formData.emailUnits = document.getElementById('emailUnits').checked;
+formData.emailReporter = document.getElementById('emailReporter').checked;
+formData.emailMaintenance = document.getElementById('emailMaintenance').checked;
+formData.emailZoneReps = document.getElementById('emailZoneReps').checked; 
+formData.includeSMS = document.getElementById('smsNotifications').checked;
+formData.silentCompletion = document.getElementById('silentCompletion').checked;
+formData.consolidateEmails = true;
+            
+            // DEBUG: Log what we're sending
+            console.log('=== FINAL FORM DATA SENT TO BACKEND ===');
+            console.log('FormData:', formData);
+            
+            try {
+                const response = await callScript(formData);
+                loading.style.display = 'none';
+                
+                if (response.success) {
+                    result.className = 'result success';
+                    
+                    const trackingList = response.trackingNumbers
+                        .map(tn => `${tn.unit}: ${tn.pid}`)
+                        .join('<br>');
+                    
+                    result.innerHTML = `
+                        <strong>Success! ${response.count} ${isProgramMode ? 'program' : 'problem'} reports created</strong><br><br>
+                        ${response.message}<br><br>
+                        <div style="margin-top: 16px; font-size: 14px;">
+                            <strong>Tracking Numbers:</strong><br>
+                            ${trackingList}
+                        </div>
+                        <div style="margin-top: 16px; font-size: 14px;">
+                            ${response.emailResults?.summary ? `<strong>Email Summary:</strong> ${response.emailResults.summary}<br>` : ''}
+                            All reports include complete timeline history.
+                        </div>
+                    `;
+                    
+                    // Reset form and clear program data
+                    document.getElementById('bulkForm').reset();
+                    deselectAllUnits();
+                    toggleSubmissionType();   // V2.6.3: reset() changes the radio without telling the page
+                    
+                } else {
+                    result.className = 'result error';
+                    result.innerHTML = `
+                        <strong>Submission Failed</strong><br><br>
+                        ${response.message || 'Please try again or contact support.'}<br><br>
+                        ${response.failures && response.failures.length > 0 ? `<strong>Failed units:</strong> ${response.failures.join(', ')}` : ''}
+                    `;
+                }
+                
+                result.style.display = 'block';
+                result.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+                
+            } catch (error) {
+                loading.style.display = 'none';
+                result.className = 'result error';
+                if (error && error.reason === 'url-too-long') {
+                    // V2.4.0 - nothing was sent; the request is simply too big
+                    result.innerHTML = `
+                        <strong>Submission Too Large</strong><br><br>
+                        The description is too long to send for this many units.
+                        Please shorten the description, or select fewer units and submit in batches.
+                    `;
+                } else if (error && error.outcomeUnknown) {
+                    // V2.4.0 - no reply: reports may exist already. Lock Submit
+                    // (isLoading stays true, button stays disabled) until reload,
+                    // so a second submit cannot duplicate records and emails.
+                    result.innerHTML = `
+                        <strong>No Confirmation Received</strong><br><br>
+                        The server did not confirm this submission. Some or all of these
+                        ${selectedUnits.length} reports may already have been created, and emails may
+                        have been sent.<br><br>
+                        <strong>Do not submit again yet.</strong> Check the Problem Queue for these units,
+                        then reload this page and submit only any that are missing.<br><br>
+                        <strong>Units:</strong> ${selectedUnits.join(', ')}
+                    `;
+                    result.style.display = 'block';
+                    result.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+                    return;
+                } else {
+                    result.innerHTML = `
+                        <strong>Network Error</strong><br><br>
+                        Please check your connection and try again.<br>
+                        ${error.toString()}
+                    `;
+                }
+                result.style.display = 'block';
+                result.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+            }
+            
+            isLoading = false;
+            submitBtn.disabled = false;
+        }
+
+        // V2.4.0: thin wrapper over the shared ApiClient (see header). Same name
+        // and one-argument form as before; `data.action` is split out and the
+        // rest travels as parameters. Only actions listed here are READS (and
+        // retried). EVERYTHING ELSE IS A WRITE and is never resent -- so a new
+        // action is safe by default until it is added to this list.
+        const READ_ACTIONS = ['getAdminBulkDropdowns', 'getSMSRecipientCount'];
+
+        // bulkSubmitWithDelays waits 2.5s between units on the server, so the
+        // time to wait for its reply scales with the number of units.
+        function bulkTimeoutMs(unitCount) {
+            return Math.min(300000, 45000 + 5000 * unitCount);
+        }
+
+        async function callScript(data, opts) {
+            if (typeof ApiClient === 'undefined') {
+                throw new Error('ApiClient.js is not loaded');
+            }
+            const params = Object.assign({}, data);
+            const action = params.action;
+            delete params.action;
+            const isRead = READ_ACTIONS.indexOf(action) !== -1;
+            const o = opts || {};
+            const callOpts = { write: !isRead, onRetry: o.onRetry };
+            if (action === 'getSMSRecipientCount') {
+                callOpts.retries = 1;        // best-effort display only
+                callOpts.timeout = 15000;
+            } else if (action === 'bulkSubmitWithDelays') {
+                let n = 0;
+                try { n = JSON.parse(params.units || '[]').length; } catch (e) {}
+                callOpts.timeout = bulkTimeoutMs(n);
+            }
+            return ApiClient.call(WEB_APP_URL, action, params, callOpts);
+        }
+
+        console.log('🚀 Bulk Submission Form V2.6.3 loaded');
+
+    </script>
+</body>
+</html>
