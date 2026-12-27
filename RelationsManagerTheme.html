@@ -1,0 +1,2313 @@
+<!--
+  V1.3.1 (Dec 2026): Printing no longer opens a pop-up window. Dispute records and the Register print through a hidden frame in the same page (same method as Relations Chronicle V1.4.2), so Firefox no longer shows its pop-up bar / about:blank and Safari no longer needs a second click. Printer icon changed to a more widely supported character (&#128424;). No other change.
+  V1.3.0 (Nov 2026, tidy-up): Tidy-up: logo, title and subtitle follow the Design System header standard; Back button reads "Back to Portal". "Admin" removed from the subtitle.
+  (Older history follows in the header block below.)
+-->
+<!--
+=====================================================================
+RelationsManager.html - RELATIONS MANAGER MODULE
+=====================================================================
+DOCUMENT INFORMATION:
+  File Name:        RelationsManager.html
+  System:           Lake Illawong Management Central System
+  Component Type:   Admin Module
+  Frontend Version: V1.3.1
+  Status:           DEVELOPMENT
+  Created:          Aug 2026
+
+PURPOSE:
+  Board-facing case management for the Relations Manager module -- the
+  unified consolidation of ComplaintsManager (Resident-to-Management)
+  and DisputesManager (Resident-to-Resident). Option B build: started
+  from a copy of DisputesManager_V3_2_4.html (the more mature of the
+  two source frontends), then deliberately modified. See
+  Relations_Manager_Build_Log.md for the full decision record this
+  build implements.
+
+KEY STRUCTURAL CHANGES FROM DisputesManager.html:
+  - The entire "Log Dispute" modal and resident-lookup machinery
+    (searchParty, selectParty, enablePartyBManual, resetPartyBToLookup,
+    openLogModal/closeLogModal/clearLogForm, submitDispute,
+    loadResidentList) is REMOVED. Board direct-entry is superseded by
+    the shared RelationsForm.html (per Build Log: "Board would navigate
+    to the shared form rather than stay inside the Manager, trading
+    'stay on one page' for 'one field set, zero duplication risk'") --
+    not ported here. "+ Log Dispute" links out to RelationsForm.html
+    rather than opening an inline modal.
+  - Acknowledge (silent, no notification) is REPLACED by Triage: a
+    single richer action, available only on Open, that asks Management
+    or Resident, captures Party B + Board-authored Issue Detail if
+    Resident, and fires the full triage-completion notification bundle
+    server-side. There is no separate "Acknowledge" click any more.
+  - Status set: Open / Acknowledged / Under Review / Closed - Resolved
+    / Closed - Unresolved. No Referred/Closed - Referred (Disputes'
+    external-referral machinery never applied to Relations -- it was
+    already removed from Disputes itself before this build started).
+  - Early Resolution: standalone action (not nested inside the Resolve
+    flow -- see V1.0.2), honoured only within 72 hours of LoggedAt
+    (computed client-side to show/lock the control; enforced again
+    server-side as the source of truth). Resolved-only, matches the
+    schema's EarlyResolution column.
+  - Detail grid gains the Complaints-sourced fields (Description,
+    Desired Outcome, Previous Actions, Location, People Involved),
+    always shown when present, alongside the schema's MatterType-
+    conditional Issue Detail (Resident-to-Resident only, populated at
+    triage).
+  - Card/pill CSS uses the new Relations schema documented in the
+    Design System V2.4 addendum (.relations-card, .rel-pill-*) --
+    teal accent retained from Disputes per Tony's explicit direction,
+    new values only added where the merged 5-status set + 3-tier
+    overdue treatment had no existing equivalent.
+  - RoleTag: 'Relations-Manager' (Build Log: small, one-time UnitList
+    change for Gary/Sue, renamed from 'Complaints-Manager').
+  - SESSION_KEY: 'portalAdminVerified' -- unchanged, inherited
+    deliberately (Build Log: AdminPortal.html and DisputesManager.html
+    already share this key; RelationsManager.html/RelationsForm.html
+    must both use it too, not invent a new one).
+
+VERSION HISTORY:
+  V1.2.0 (Nov 2026): Operations Portal access. The role check now uses the shared session (VerificationModal.checkAccess, V2.2.1+): Relations-Manager (Developer always passes); the page loads data only after it passes. Added ?portal=operations: uses the Operations Portal session (portalOperationsVerified) and Back returns to the Operations Portal; the default (Admin Portal) behaviour is unchanged. Nothing else changed. The + Log Dispute link carries ?portal=operations so its Back returns here.
+  V1.1.3 (Nov 2026, also): display name corrected to "Lake Illawong Residential Village" (3 places; was "Retirement Village").
+  V1.1.3 (Nov 2026): Script tag changed from VerificationModal_V1_0.js to the generic VerificationModal.js (identical code; V2.1.0 adds a quiet warm-up call that cuts slow first verification codes). No other change.
+  V1.1.2 (Nov 2026): FIX -- after Add Event on a Resident-to-Management
+    dispute, an event tagged Resident was not added to the Resident Events
+    pane until the list was refreshed and the card reopened (reported by
+    Tony; Resident-to-Resident disputes were fine). Cause: handleNewEvent()
+    only ever checked the 'Party A' tag when updating the first party's
+    pane, but Management disputes tag that party 'Resident' -- the tag
+    loadAllEvents() already uses for the same pane. handleNewEvent() now
+    picks the tag the same way (Party A for Resident-to-Resident,
+    Resident otherwise). No other change.
+  V1.1.1 (Nov 2026): Paired with EventEntryModal.js V1.5.0 (the modal now
+    uses ApiClient and has a generic filename). (1) Script tag changed
+    from EventEntryModal_V1_4.js to EventEntryModal.js. (2) openEventEntry()
+    passes the new optional onOutcomeUnknown callback, which re-loads the
+    dispute's Events panes (loadAllEvents) when an Add Event save got no
+    reply -- the modal then tells the user the event may have been saved
+    and to check the list, rather than inviting a resend that could record
+    it twice. No other change.
+  V1.1.0 (Oct 2026): MIGRATED TO SHARED ApiClient.js -- part of the API
+    reliability work (one hardened transport instead of ~40 hand-rolled
+    copies). The local jsonp() helper is now a thin wrapper over
+    ApiClient.call(), keeping its (params, onSuccess, onError) signature
+    so none of the ~15 call sites change. Previously every request here
+    was a single attempt with no retry; now READS (getRelations,
+    getRelationByRef, getEvents) retry up to 3 times (4 attempts, 30s
+    each, backoff 2s/4s/6s). WRITES (triageMatter, updateRelation) are
+    deliberately NEVER auto-retried: a retried triage or closure can
+    re-send the party-facing notification bundle, and these actions are
+    not idempotent. Any action not on the explicit READ_ACTIONS list is
+    treated as a write (fail-safe). loadResidentList() (Party B lookup
+    data, ManagementCentral backend) also goes through the client now, so
+    it gains the same read retries; it still fails silently as before.
+    ONE VISIBLE WORDING CHANGE: when a write gets no response, the old
+    message was "Server did not respond. Please try again." -- which
+    invited a retry of an action that may already have succeeded
+    server-side (Tony saw exactly this in V1.0.10: the retry reported
+    "already registered"). That case now says the action may have gone
+    through and to refresh and check before trying again. A request too
+    long to send (URL over the Apps Script GET limit) now gets its own
+    clear message instead of a silent failure. Requires ApiClient.js
+    deployed alongside this file. No layout, workflow or backend change.
+  V1.0.20 (Aug 2026): Deep-link (?ref=) refined -- shows ONLY the
+    target dispute (renderList([rel]), filter bar and summary strip
+    hidden, replaced by a small banner) rather than the full filtered
+    list scrolled to one expanded card. Tony's point after using
+    V1.0.19: landing partway down the whole list wasn't really less
+    friction than opening the Manager directly and searching -- the
+    actual benefit is not having to cross-reference the annual report's
+    sequential No. against an internal reference number, which only
+    works if the rest of the list isn't sitting there to search through
+    anyway. "Show All Disputes" (clearDeepLink) restores the normal
+    view and strips ?ref from the URL so a refresh doesn't re-trigger
+    single-record mode.
+  V1.0.19 (Aug 2026): Deep-link support -- an optional ?ref=REL-...
+    URL parameter, checked once after the initial getRelations load,
+    clears any filter state and auto-expands that specific card (via
+    the existing toggleCard, unchanged -- same lazy activity-log load
+    as a normal click), then scrolls to it. Built for
+    RelationsAnnualReport.html's "Open in RelationsManager" link, so
+    the Board can see a dispute's full case -- Process Statement, full
+    Activity Log, everything -- while writing that dispute's annual
+    report Dispute Summary/Action Taken text, instead of relying on the
+    report modal's own compact context panel. No effect on a normal
+    page load with no ref parameter. Read-only -- doesn't touch triage,
+    Process Statement, resolution, or closure.
+  V1.0.18 (Aug 2026): Party copy disclaimer reworked and repositioned,
+    per Tony's review of the print output. Two problems with the old
+    banner: (1) it itemised exactly what was excluded ("Internal
+    Description, contact details for the other party, Board Notes, All
+    Events and System Events are not included in this copy") -- naming
+    specific categories reads as "what are they hiding" to a resident,
+    inviting suspicion rather than reassurance. (2) even setting that
+    aside, "All Events"/"System Events"/"Board Notes" are the Board's
+    own internal pane names -- a resident has no framework for what
+    "Events" means in this system, so the itemisation didn't actually
+    inform them either. Replaced with a plain statement that this is a
+    personal extract, not the complete file ("This is your personal
+    copy of the record, prepared for [Party A/Party B]. The Board
+    retains the complete case file.") -- honest about being partial
+    without naming what's withheld. Given its own .copy-disclaimer
+    style (amber left-border, distinct from the teal party-block/
+    content-block styling) with a small uppercase "Disclaimer" label,
+    so it reads unambiguously as a disclaimer rather than another
+    content section. Repositioned from directly under the header to
+    directly above the footer -- Tony's point: a disclaimer belongs
+    after the content it qualifies has been read, not before. Also:
+    loadMatterHistory()/matterHistoryBlock renamed to loadAllEvents()/
+    allEventsBlock -- "Matter" had already been purged from every
+    user-visible string (see V1.0.12), these were the two remaining
+    internal identifiers still carrying the old name. Zero behaviour
+    change; caught by Tony while reviewing the disclaimer, not a
+    functional bug -- the rendered pane title was already "All Events"
+    everywhere, only the JS identifiers lagged.
+  V1.0.17 (Aug 2026): Early Resolution now visible at a glance -- new
+    statusDisplayLabel(r) appends " (ER)" to the status text wherever
+    it's shown (card pill, detail grid, print output, register table)
+    when r.earlyResolution is true. Applies to either closure outcome
+    (Resolved or Unresolved), matching the V1.0.15 redesign covering
+    both. Text suffix chosen over a new pill colour, per Tony's own
+    framing of it as an open choice -- avoids relying on colour alone
+    to carry meaning and avoids adding another colour to the palette.
+  V1.0.16 (Aug 2026): "Back to Admin Portal" button repositioned from
+    centered to left-aligned (.portal-back-btn's margin changed from
+    "0 auto 20px auto" to "0 0 20px 0"). Cosmetic, per Tony.
+  V1.0.15 (Aug 2026): Acknowledged action flow redesigned -- Tony's
+    "biggie": the old structure had two different ways to reach
+    Resolved (a standalone Early Resolution button, and a separate
+    Status Review's "Resolved" choice), which was confusing and didn't
+    reflect that Early Resolution is really a *time-gated* alternative
+    to the standard flow, not an extra option sitting alongside it.
+    New structure, purely time-based:
+    - Within 72 hours of LoggedAt: single "Closure" step, two buttons
+      only -- "Resolved — Early Resolution" and "Not Resolved — Early
+      Resolution" (new -- covers a resident withdrawing/cancelling
+      their own report within the window, or other early-closure-
+      without-resolution cases; a single free-text Closure Notes field
+      covers the variants without needing further subdivision). No
+      "Status Review" language anywhere. Choosing either reveals its
+      dialogue directly (buildEarlyResolvedSection / new
+      buildEarlyUnresolvedSection + new doEarlyUnresolvedClose()).
+    - Past 72 hours: the choice screen doesn't appear at all -- the
+      Process Statement pane shows automatically, since it's the only
+      remaining valid path. No button needed to reach it.
+    Also removed: the standalone Early Resolution button/panel from the
+    Under Review branch entirely -- not explicitly requested, but a
+    direct logical consequence of the new design: reaching Under Review
+    means a Process Statement was already written, i.e. the fast/
+    bypass-the-full-process path was already foregone, so offering
+    Early Resolution there no longer makes sense. Flagged clearly to
+    Tony as an inference, not an explicit instruction.
+    Renamed for clarity, matching the dropped "Status Review" language:
+    relationsPathChoice -> earlyClosureChoice, doStatusReview() ->
+    selectEarlyChoice(). buildEarlyResolutionButton()/
+    buildEarlyResolutionPanel()/toggleEarlyPanel() removed (dead code
+    after the rewrite) -- replaced by buildEarlyResolvedSection()/
+    buildEarlyUnresolvedSection(), rendered directly rather than
+    toggled, since the new design shows exactly one relevant dialogue
+    at a time rather than a togglable extra option.
+  V1.0.14 (Aug 2026): Concurrent-request reduction, investigating the
+    intermittent Apps Script response-delivery failure (server
+    completes every doGet call successfully -- confirmed via Executions
+    log and Apps Script's own project analytics, 0% error rate across
+    299 executions -- but the browser occasionally never receives the
+    response). Tony's sharp observation: DisputesManager's Add Dispute
+    is an inline modal (stays on one page, one initial load); Relations'
+    equivalent flow navigates out to RelationsForm.html and back, so
+    RelationsManager.html's page-load burst of JSONP calls fires far
+    more often during a real testing/usage session than Disputes' ever
+    does. Two changes: (1) loadRelationsCategories() removed entirely
+    -- found to be genuinely dead code, its success callback did
+    nothing with the returned categories, and RelationsManager.html has
+    no category filter/dropdown anywhere to consume it (confirmed by
+    search, not assumed). This directly eliminates one of two
+    concurrent same-backend calls that fired on every single page load.
+    (2) loadRelations() and loadResidentList() (the remaining two page-
+    load calls) now sequenced -- loadResidentList() only fires once
+    loadRelations() completes, via a new optional onDone callback
+    parameter (backward compatible -- the plain onclick="loadRelations()"
+    Refresh button call is unaffected). loadResidentList() targets a
+    different backend (ManagementCentral) so isn't implicated by the
+    same-backend theory specifically, but sequenced anyway given the
+    stakes (this is intended for production). Not a confirmed fix --
+    root cause still unconfirmed, this removes a genuine, testable
+    difference from the one comparison script (Disputes) that hasn't
+    shown the issue, rather than accepting it as an unexplained
+    platform limitation.
+  V1.0.13 (Aug 2026): FIX for the same outage as backend V1.0.5 --
+    toggleCard() now lazy-loads activityLog via getRelationByRef() on
+    first card expand only (mirroring the existing Events-pane lazy-
+    load pattern already in this function), since the bulk
+    getRelations() list response no longer includes it. New
+    `_activityLoaded` flag (per-record, client-side only) tracks
+    whether the full value has been fetched yet; refreshCard() (which
+    already does a full getRelationByRef() fetch after any action)
+    also sets this flag so its result isn't needlessly re-fetched.
+    buildActivityLogPane() shows a "Loading..." placeholder instead of
+    a false "No system events recorded" before the fetch completes.
+    showRelationsPrintDialog()'s "Print Full Record" path also fetches
+    fresh first if the card was never expanded, so a Full Record print
+    can't silently omit System Events just because nobody happened to
+    open that card first -- Party A/Party B copies don't include
+    System Events at all (confirmed against the print code, unaffected
+    either way) so they proceed immediately, unchanged.
+  V1.0.12 (Aug 2026): "MATTER" purged from every user-visible spot --
+    Tony's actual, narrower ask after stepping back from the full
+    Relations->Disputes rename: fix the word wherever it's genuinely
+    seen (Board or resident), leave internal-only references alone.
+    First pass was incomplete (only caught the capitalised "Matter"
+    pattern, missing a large set of lowercase "matter" occurrences in
+    confirm() dialogs, alert() messages, placeholders, and action
+    notes) -- caught on review, redone properly as a full word-boundary
+    sweep (matter/Matter/matters/Matters/MATTER -> dispute equivalents,
+    same safe technique already proven on the backend: \bmatter\b skips
+    camelCase identifiers like matterType/matterRef/submitMatter/
+    triageMatter automatically, confirmed and applied consistently this
+    time rather than cherry-picked). Notable outcomes: "Matter History"
+    pane renamed to "All Events" (Tony's point -- it's a consolidated
+    view of the other panes, not really "the matter" as a single
+    thing); "Matter Type" -> "Dispute Type" (detail grid + print
+    record); "+ Log Matter" -> "+ Log Dispute"; CSS classes
+    .btn-log-matter/.card-matter-type renamed to .btn-log-dispute/
+    .card-dispute-type, consistently across definition and every usage
+    (verified, not assumed). One follow-up fix while reviewing the
+    result: the Resident-to-Resident triage choice card's "(was:
+    Dispute)" annotation became circular now that "dispute" is the
+    live term too -- dropped; the Management card's "(was: Complaint)"
+    stays, since "Complaint" is untouched by this sweep and still
+    useful context. Internal identifiers, comments, and historical
+    changelog entries left alone throughout, per the established
+    scoping (only what's actually seen changes).
+  V1.0.11 (Aug 2026): JSONP timeouts increased 15s -> 30s (main jsonp()
+    default and loadResidentList()'s own timeout) -- Tony reported list-
+    load failures on opening the Manager (needing 2-3 refreshes) and a
+    submission that timed out client-side while actually succeeding
+    server-side (confirmed via retry showing "already registered").
+    Checked against the actual precedent first, not assumed safe:
+    recalled the ReportsHub/ZoneRepReports investigation, where
+    increasing the timeout (even to 120s) did NOT fix a similar-
+    sounding symptom -- that root cause was Apps Script's ContentService
+    failing on oversized payloads, not slowness. Confirmed this isn't
+    the same mechanism here (Tony has 8 records in the list; ReportsHub
+    was hundreds with richer fields), so a genuine cold-start-latency
+    explanation is plausible and a timeout increase is a reasonable,
+    evidence-informed response here, unlike there. Not fully diagnosed
+    (Tony deferred checking the Apps Script Executions log unless it
+    recurs) -- noted as a watch item, not closed as solved.
+    Separately: the "Resident list still loading" message on the Party
+    B search is NOT a timeout issue and this change doesn't address it
+    -- it fires whenever a search happens before loadResidentList()'s
+    background call has finished populating allResidents, regardless of
+    how long the timeout is. Left as-is; the existing message already
+    handles it gracefully (clear text, works on retry).
+  V1.0.10 (Aug 2026): Under Review pane restructured to choice-then-
+    reveal, matching the pattern already used on Acknowledged's Status
+    Review screen. Previously showed "Resolve & Close" (Resolution
+    Summary textarea) and "Close as Unresolved" (Closure Notes
+    textarea) simultaneously -- Tony's point: pick one first, then only
+    the relevant form appears. New underReviewChoice state (per ref,
+    same pattern as relationsPathChoice) and selectUnderReviewChoice().
+    Early Resolution stays visible on the initial no-choice view only
+    (matching its Acknowledged-pane positioning) -- once a closure path
+    is chosen, only that section shows, with a "Back to Closure" link
+    matching the existing "Back to Status Review" pattern.
+    Also investigated, not code changes: (1) Tony raised a valid
+    concern about a repeated "bug disappears once logging is added"
+    pattern -- checked for an actual race condition (backend
+    updateRelation() flushes before returning; jsonp() helper's unique
+    per-call callback names rule out self-collision) and found none;
+    the last retest's matching, complete console log is positive
+    evidence the code executes correctly, pointing to stale caching
+    rather than a timing bug. Offered a visible version indicator as a
+    permanent fix for the ambiguity -- Tony has his own established
+    verification process (checks Netlify publish status after each
+    GitHub commit) and doesn't need it. (2) Tony reported intermittent
+    "Unable to reach server" errors where the operation had actually
+    succeeded server-side (confirmed by retry showing "already
+    registered") -- consistent with the 15-second jsonp() timeout being
+    shorter than occasional Apps Script cold-start response times.
+    Described by Tony as a longstanding pattern predating this build,
+    not something introduced here -- flagged rather than changed
+    unprompted; offered to increase the timeout if wanted.
+  V1.0.9 (Aug 2026): Diagnostic console logging added to
+    doEarlyResolutionClose() and refreshCard() -- Tony reports Early
+    Resolution on a Resident-to-Resident dispute writes correctly and
+    fires notifications (confirmed via manual page reload showing the
+    correct Closed - Resolved status) but the pane doesn't update in
+    place, staying on the same view until a manual refresh. Code review
+    found no obvious cause -- doEarlyResolutionClose() is structurally
+    identical to the working doResolveClose()/doCloseUnresolved(), same
+    refreshCard() call, same success handling. Per "assume nothing",
+    added logging rather than guess a fix. Also fixed a real gap found
+    in the same review regardless of what the actual cause turns out to
+    be: refreshCard()'s inner getRelationByRef callback had a silent
+    `if (!data.success || !data.relation) return;` -- no error surfaced
+    anywhere if that call ever failed, which would produce exactly this
+    symptom (nothing visibly happens). Now falls back to updating the
+    Activity Log with the data already in hand from the original
+    updateRelation response, and logs an error either way instead of
+    failing silently.
+  V1.0.8 (Aug 2026): EventEntryModal coordination fix -- resolves the
+    "Resident/Party B Events panes don't show newly-added events"
+    finding documented above, confirmed live by Tony testing (Add Event
+    on a triaged Resident-to-Resident dispute showed only Dispute/
+    Resident/Board panes, no Party A/Party B options at all). Paired
+    with EventEntryModal.js V1.4.1 (new 'Relations-Resident' recognised
+    value, additive) and RelationsManager.js (no changes needed --
+    addEvent already just persists whatever matterType/visibility it's
+    given). Changes here: openEventEntry() now passes 'Relations-
+    Resident' for triaged Resident-to-Resident disputes (matching
+    EventEntryModal's Party A/Party B/Board checkbox set) and 'Relations'
+    unchanged for Management disputes; the Resident/Party A Events pane
+    filter (loadMatterHistory and the print-output equivalent) now
+    checks 'Party A' vs 'Resident' depending on r.matterType, matching
+    whichever tag EventEntryModal actually wrote. Also corrected two
+    pane subtitles ("Visibility: Party A, Shared, or All") that were
+    already stale before this fix -- "Shared" hasn't existed as a
+    distinct option since EventEntryModal V1.3 replaced it with
+    checkbox multi-select; reworded to "Includes events tagged X",
+    found and fixed in the same pass while already touching this code.
+  V1.0.7 (Aug 2026): Party B entry at triage overhauled -- three
+    related fixes from Tony's testing, addressed together since they're
+    the same underlying gap:
+    (1) Party B is now a type-ahead resident search (same
+    getUnitListData pattern already proven in RelationsForm.html's
+    Board-mode search and DisputesManager.html's original searchParty)
+    instead of four manual free-text fields -- selecting a result
+    auto-fills name/unit/email/mobile, no re-typing.
+    (2) Triage could previously submit for a Resident-to-Resident
+    dispute with Party B completely blank. Now enforced two ways: the
+    "Confirm Triage & Notify" button is disabled until a genuine
+    selection exists (triagePartyBSelected[ref] populated via the
+    lookup, not just any typed text), and doTriage() itself still
+    validates server-request-side as a backstop, consistent with the
+    defense-in-depth pattern already used elsewhere (e.g. Early
+    Resolution's 72-hour gate).
+    (3) Required asterisk added to the Party B search label, matching
+    the existing convention (Issue Detail, Process Statement, etc.).
+    New globals: allResidents (loaded once via loadResidentList() after
+    auth success), triagePartyBSelected (keyed by ref, holds the
+    normalised name/unit/email/mobile once chosen). New CSS
+    (.lookup-results/.lookup-result-item/.unit-tag/.prefilled-note)
+    ported from RelationsForm.html's own definitions, didn't exist in
+    this file before since it had no resident search until now.
+  V1.0.6 (Aug 2026): Early Resolution positioning corrected. V1.0.3's
+    "prominent button" fix restyled it correctly but moved it into the
+    same button row as "Resolved -- Proceed to Closure", losing the
+    original positioning. Restored to its own titled section, sitting
+    between "Next Step" and "Status Review" (matching what the Under
+    Review branch already did correctly) -- exactly where it was before
+    the styling change. Raised by Tony.
+  V1.0.5 (Aug 2026): Party label made conditional on dispute type,
+    correcting V1.0.3's universal rename. Tony's pushback: "Resident"/
+    "Other Resident" wrongly implies one party is more central than the
+    other for a Resident-to-Resident dispute -- both are equally
+    residents, and neutral, symmetric labels are the correct call there.
+    "Resident" only made sense for Management disputes, which genuinely
+    have one party and no ambiguity. New partyALabel() helper: 'Party A'
+    for Resident-to-Resident disputes, 'Resident' for Management
+    (untriaged defaults to 'Resident', the safer generic term pending
+    triage). Applied throughout -- detail grid, Events pane titles
+    (incl. the empty-state text in loadMatterHistory(), which needed an
+    allRelations lookup since that function only has the ref), triage-
+    time Party B field labels (reverted to plain "Party B" -- always
+    Resident-to-Resident context there, no ambiguity to resolve), print
+    dialog button labels, print output section titles/printTitle/
+    banner, and the register table headers (kept as fixed "Party A"/
+    "Party B" columns there, since the register mixes dispute types in
+    one list and per-row conditional headers aren't meaningfully
+    possible in a single HTML table header row).
+  V1.0.4 (Aug 2026): "+ Log Dispute" button and its .btn-log-dispute CSS
+    restored -- reasoned reversal of V1.0.3's removal, not a revert of
+    that decision's logic. Removed at V1.0.3 on the grounds it was
+    redundant now that AdminPortal.html has its own "Log a Dispute"
+    card, and out of caution given an unexplained re-verification
+    prompt seen while it existed. Tony clarified the actual goal was
+    one-stop-shop convenience -- being able to log a dispute without
+    leaving the Manager -- not eliminating a duplicate path, and
+    separately confirmed via testing the AdminPortal card path that
+    the shared portalAdminVerified session genuinely works with no
+    re-prompt on either route. With the re-prompt concern resolved as
+    unrelated to the shared-session design (see Build Log), safe to
+    restore. Link unchanged: plain href to RelationsForm.html, no
+    query param, same as before removal.
+  V1.0.3 (Aug 2026): Four fixes from Tony's first end-to-end test round.
+    (1) Early Resolution restyled from a small checkbox nested inside
+    the "Resolve & Close" panel to a standalone, prominently-styled
+    button (matching "Resolved -- Proceed to Closure") in the same
+    button row on Acknowledged, and above the Resolve section on Under
+    Review -- clicking it opens the lightweight confirm panel directly,
+    no detour through the standard flow. Still locked (disabled, not
+    hidden) once 72 hours from LoggedAt has passed. (2) Redundant "+
+    Log Dispute" button and its now-dead .btn-log-dispute CSS removed --
+    superseded by AdminPortal.html's own "Log a Dispute" card (V2.2.9).
+    (3) "Party A"/"Party B" display labels renamed to "Resident"/
+    "Other Resident" throughout (detail grid, Events pane titles, print
+    dialog/output, register table) -- display text only; internal
+    visibility-tag matching (visMatch against 'Party A'/'Party B',
+    matching what EventEntryModal actually writes) left unchanged,
+    pending the EventEntryModal.js coordination noted below. (4) Board
+    triage-completion email now includes Description (Management
+    disputes) or Issue Detail (Resident disputes) content, not just
+    metadata -- RC and Zone Rep notifications deliberately left
+    minimal, per the locked privacy decision, pending Tony confirming
+    whether that should also change.
+    KNOWN ISSUE, FIXED V1.0.8: the Resident/Party B Events panes
+    filtered on visMatch(e.visibility, 'Party A'/'Party B') -- but
+    EventEntryModal.js only ever wrote that tag scheme when matterType
+    === 'Dispute' exactly, and this file passed matterType: 'Relations'
+    unconditionally, so EventEntryModal fell into its else-branch (tags
+    'Resident'/'Board') for every Relations dispute regardless of type.
+    See V1.0.8 below for the fix.
+  V1.0.2 (Aug 2026): Early Resolution corrected to a standalone action.
+    Was nested inside the "Resolve & Close" panel, only reachable after
+    first clicking "Resolved -- Proceed to Closure" on the Status
+    Review screen -- contradicted the locked design ("Ticking it opens
+    a lightweight Resolved panel", i.e. the checkbox itself is the
+    entry point). Caught by Tony testing directly. Now rendered via a
+    new buildEarlyResolutionSection(), shown immediately on the
+    Acknowledged pane before any Status Review choice, and on Under
+    Review above the standard Resolve & Close section. Ticking it
+    reveals its own lightweight panel (short Resolution Summary + one
+    confirm button, doEarlyResolutionClose()) -- no detour through the
+    standard flow. Still locked (disabled, not hidden) once 72 hours
+    from LoggedAt has passed, reason stated on the control itself. The
+    standard Resolve & Close path (doResolveClose()) no longer carries
+    its own early-resolution checkbox.
+  V1.0.1 (Aug 2026): "+ Log Dispute" link's ?portal=admin query param
+    dropped -- vestigial after RelationsForm.html V1.0.1's mode-
+    detection correction, which reads roleTags rather than the URL.
+    Found and fixed in passing while adding the AdminPortal.html
+    Relations Manager card.
+  V1.0.0 (Aug 2026): Initial build.
+
+=====================================================================
+-->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<!-- TRIAL COPY of RelationsManager.html using lake.css + theme.js. RelationsManagerTheme V1.0.0 (27 Dec 2026). LIVE backend: actions are real and send notices. The live page is unchanged. -->
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Relations Manager - Lake Illawong</title>
+<script src="ApiClient.js"></script>
+<script src="VerificationModal.js"></script>
+<script src="EventEntryModal.js"></script>
+<link rel="stylesheet" href="lake.css">
+<script src="theme.js"></script>
+<style>
+    /* Only what is special to Relations Manager. Everything else is in lake.css. */
+    .container .btn-back-glass { display: inline-block; }
+    .summary-strip { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 16px; }
+    .summary-strip .stat-card { flex: 1; min-width: 110px; padding: 12px 10px; }
+    .tile-count { font-size: 1.8rem; font-weight: 700; line-height: 1; }
+    .tile-count.overdue { color: #fca5a5; }
+    .tile-label { margin-top: 4px; font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.4px; color: var(--lake-muted); }
+    .filter-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 14px; padding: 12px 16px; }
+    .filter-bar label { font-size: 0.82rem; font-weight: 600; white-space: nowrap; }
+    .filter-bar .glass-select { width: auto; min-width: 0; }
+    .filter-bar .glass-input { width: 220px; }
+    .filter-bar .btn-primary { margin-left: auto; text-decoration: none; }
+
+    .card-row { cursor: pointer; user-select: none; }
+    .card-row:hover { background: rgba(255,255,255,0.05); }
+    .card-dispute-type, .overdue-badge {
+        display: inline-block; padding: 3px 12px; border-radius: var(--lake-pill); white-space: nowrap;
+        font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px;
+    }
+    .overdue-badge { background: var(--lake-urgent); color: #991b1b; }
+    .card-chevron, .accordion-chevron { flex-shrink: 0; font-size: 0.85rem; color: var(--lake-muted); transition: transform 0.2s; }
+    .relations-card.expanded .card-chevron, .accordion-pane.open .accordion-chevron { transform: rotate(180deg); }
+    .card-detail { display: none; padding: 0 16px 16px; }
+    .relations-card.expanded .card-detail { display: block; }
+
+    .detail-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 20px; margin-bottom: 6px; }
+    .detail-field.full-width { grid-column: 1 / -1; }
+    .detail-label { margin-bottom: 3px; font-size: 0.72rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.4px; color: var(--lake-muted); }
+    .detail-value { font-size: 0.88rem; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+    .detail-section-title { margin: 16px 0 10px; padding-top: 14px; border-top: 1px solid var(--lake-line); font-size: 0.75rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px; color: var(--lake-muted); }
+    .party-block { margin-bottom: 8px; padding: 10px 12px; background: var(--lake-glass); border: 1px solid var(--lake-line); border-radius: var(--lake-radius); }
+
+    .accordion-pane { margin-top: 8px; overflow: hidden; background: var(--lake-glass); border: 1px solid var(--lake-line); border-radius: var(--lake-radius); }
+    .accordion-pane-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 44px; padding: 10px 14px; cursor: pointer; user-select: none; }
+    .pane-title { font-size: 0.8rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.4px; }
+    .pane-date { margin-left: 8px; font-size: 0.75rem; color: var(--lake-muted); }
+    .accordion-body { display: none; padding: 12px 14px; border-top: 1px solid var(--lake-line); }
+    .accordion-pane.open .accordion-body { display: block; }
+    .pane-text { font-size: 0.85rem; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
+    .activity-log-entry { padding: 8px 0; border-bottom: 1px solid var(--lake-line); }
+    .activity-log-entry:last-child { border-bottom: none; }
+    .event-header, .event-detail { font-size: 0.78rem; color: var(--lake-muted); }
+    .event-header { margin-bottom: 4px; }
+    .event-user { font-weight: 600; color: var(--lake-text); }
+    .event-type { font-weight: 600; color: var(--theme-link, #bfdbfe); }
+    .event-visibility { margin-left: 4px; padding: 1px 5px; border-radius: var(--lake-radius); font-size: 0.72rem; background: var(--lake-glass-strong); }
+    .event-summary { margin-bottom: 4px; font-size: 0.85rem; }
+    .event-notes { margin-top: 4px; font-style: italic; }
+
+    .action-panel { margin: 4px 0 16px; padding: 16px; background: var(--lake-glass); border: 1px solid var(--lake-line); border-radius: var(--lake-radius); }
+    .action-title { margin-bottom: 12px; font-size: 0.78rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px; color: var(--lake-muted); }
+    .action-row { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 10px; margin-bottom: 10px; }
+    .action-field { display: flex; flex-direction: column; gap: 5px; flex: 1; min-width: 180px; }
+    .action-field label { font-size: 0.78rem; font-weight: 600; }
+    .action-field .form-textarea { min-height: 90px; font-size: 0.9rem; }
+    .save-feedback { display: inline-block; margin-left: 10px; font-size: 0.82rem; font-weight: 600; }
+    .save-feedback.success { color: #6ee7b7; }
+    .save-feedback.error   { color: #fecaca; }
+    .action-note { margin-top: 6px; font-size: 0.8rem; line-height: 1.5; color: var(--lake-muted); }
+    .action-separator { margin: 14px 0; border: none; border-top: 1px solid var(--lake-line); }
+    .back-link { font-size: 0.82rem; font-weight: 600; text-decoration: none; }
+    .mini { min-height: 36px; padding: 6px 14px; font-size: 0.82rem; }
+
+    .triage-choice-row { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 14px; }
+    .triage-choice-btn { flex: 1; min-width: 220px; padding: 14px 16px; cursor: pointer; background: var(--lake-glass); border: 1px solid var(--lake-line-hover); border-radius: var(--lake-radius); }
+    .triage-choice-btn:hover { background: var(--lake-glass-strong); }
+    .triage-choice-btn.selected { background: #ffffff; color: var(--theme-bg-1, #1e40af); }
+    .triage-choice-title { margin-bottom: 4px; font-size: 0.92rem; font-weight: 700; }
+    .triage-choice-desc { font-size: 0.78rem; line-height: 1.4; opacity: 0.8; }
+    .description-reference-block { margin-bottom: 14px; padding: 10px 12px; font-size: 0.85rem; line-height: 1.5; white-space: pre-wrap; background: var(--lake-glass); border: 1px solid var(--lake-line); border-radius: var(--lake-radius); }
+    .description-reference-label { margin-bottom: 6px; font-size: 0.72rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.4px; color: var(--lake-muted); }
+
+    .lookup-results { display: none; max-height: 220px; margin-top: 4px; overflow-y: auto; background: #fff; border-radius: var(--lake-radius); box-shadow: 0 4px 12px rgba(0,0,0,0.25); }
+    .lookup-result-item { padding: 10px 14px; color: #1e293b; font-size: 0.9rem; cursor: pointer; border-bottom: 1px solid #f1f5f9; }
+    .lookup-result-item:hover { background: #f1f5f9; }
+    .lookup-result-item .unit-tag { margin-left: 8px; }
+    .prefilled-note { margin-top: 4px; font-size: 0.8rem; color: var(--theme-link, #bfdbfe); }
+
+    .notify-pending-banner { display: flex; align-items: flex-start; gap: 10px; margin-bottom: 14px; padding: 10px 14px; background: rgba(251,191,36,0.12); border: 1px solid rgba(251,191,36,0.35); border-radius: var(--lake-radius); }
+    .notify-pending-icon { flex-shrink: 0; color: #fbbf24; }
+    .notify-pending-text { font-size: 0.82rem; line-height: 1.5; }
+    .notify-pending-text strong { color: #fef08a; }
+
+    .loading-state, .error-state { text-align: center; padding: 48px 20px; }
+    .state-text { font-size: 0.9rem; color: var(--lake-muted); }
+    .state-icon { margin-bottom: 10px; font-size: 2.5rem; }
+    .denied h2 { margin-bottom: 10px; color: #fecaca; }
+    .denied button { margin-top: 18px; }
+
+    @media (max-width: 600px) {
+        .detail-grid { grid-template-columns: 1fr; }
+        .filter-bar .glass-input, .filter-bar .glass-select { width: 100%; }
+        .filter-bar .btn-primary { margin-left: 0; }
+        .accordion-pane-header { flex-wrap: wrap; }
+        .action-row + .btn-danger, .action-panel button { max-width: 100%; }
+    }
+</style>
+</head>
+<body>
+<div class="container">
+
+    <!-- Header - system standard -->
+    <div class="header">
+        <div class="header-content">
+            <div class="logo-container">
+                <img src="logo.png" alt="Lake Illawong Logo" class="logo-image">
+            </div>
+            <div class="header-text">
+                <h1 class="header-title">Relations Manager</h1>
+                <p class="header-subtitle">Lake Illawong Residential Village</p>
+            </div>
+        </div>
+        <div class="header-divider"></div>
+    </div>
+
+    <!-- Back button -->
+    <button class="btn-back-glass" data-portal-back onclick="window.location.href=PORTAL_PAGE">
+        &#8592; Back to Portal
+    </button>
+
+    <!-- Access denied view -->
+    <div id="deniedView" class="denied hidden">
+        <h2>&#128683; Access Denied</h2>
+        <p>You do not have permission to access Relations Manager.</p>
+        <p>Signed in as: <strong id="deniedName"></strong></p>
+        <p>Role: <strong id="deniedRoles"></strong></p>
+        <button class="glass-btn" onclick="reVerify()">Try Again</button>
+    </div>
+
+    <!-- Main content (hidden until auth) -->
+    <div id="mainContent" class="hidden">
+
+        <!-- Summary strip -->
+        <div class="summary-strip" id="summaryStrip" style="display:none">
+            <div class="stat-card"><div class="tile-count" id="countOpen">—</div><div class="tile-label">Open</div></div>
+            <div class="stat-card"><div class="tile-count" id="countAcknowledged">—</div><div class="tile-label">Acknowledged</div></div>
+            <div class="stat-card"><div class="tile-count" id="countUnderReview">—</div><div class="tile-label">Under Review</div></div>
+            <div class="stat-card"><div class="tile-count" id="countResolved">—</div><div class="tile-label">Resolved</div></div>
+            <div class="stat-card"><div class="tile-count" id="countUnresolved">—</div><div class="tile-label">Unresolved</div></div>
+            <div class="stat-card"><div class="tile-count overdue" id="countOverdue">—</div><div class="tile-label">Overdue</div></div>
+        </div>
+
+        <!-- Filter bar -->
+        <div class="glass-panel filter-bar" id="filterBar">
+            <input type="text" id="filterSearch" class="glass-input" placeholder="&#128269; Search name or unit&hellip;" oninput="applyFilters()">
+            <label for="filterStatus">Status:</label>
+            <select class="glass-select" id="filterStatus" onchange="applyFilters()">
+                <option value="">All</option>
+                <option value="Open">Open</option>
+                <option value="Acknowledged">Acknowledged</option>
+                <option value="Under Review">Under Review</option>
+                <option value="Closed - Resolved">Closed - Resolved</option>
+                <option value="Closed - Unresolved">Closed - Unresolved</option>
+            </select>
+            <label for="filterMatterType">Type:</label>
+            <select class="glass-select" id="filterMatterType" onchange="applyFilters()">
+                <option value="">All</option>
+                <option value="Management">Resident-to-Management</option>
+                <option value="Resident">Resident-to-Resident</option>
+                <option value="">Untriaged</option>
+            </select>
+            <label for="filterOverdue">Show:</label>
+            <select class="glass-select" id="filterOverdue" onchange="applyFilters()">
+                <option value="">All disputes</option>
+                <option value="overdue">Overdue only</option>
+            </select>
+            <button class="glass-btn" onclick="loadRelations()">&#8635; Refresh</button>
+            <button class="glass-btn" onclick="printRelationsRegister()">&#128424; Print Register</button>
+            <a class="btn-primary" id="logDisputeLink" href="RelationsForm.html">+ Log Dispute</a>
+        </div>
+
+        <!-- Deep-link banner (shown only when ?ref= opened this page directly
+             at a single dispute -- see openDeepLinkIfPresent) -->
+        <div class="glass-panel filter-bar hidden" id="deepLinkBanner">
+            <span>Showing dispute <strong id="deepLinkRefLabel"></strong> only.</span>
+            <button class="glass-btn" onclick="clearDeepLink()">&#8634; Show All Disputes</button>
+        </div>
+
+        <!-- Relations list -->
+        <div id="relationsList">
+            <div class="loading-state">
+                <div class="loading-spinner"></div>
+                <div class="state-text">Loading disputes...</div>
+            </div>
+        </div>
+
+    </div><!-- end mainContent -->
+</div><!-- end container -->
+
+<script>
+    const IN_OPERATIONS = new URLSearchParams(window.location.search).get('portal') === 'operations';
+    const PORTAL_PAGE = IN_OPERATIONS ? 'OperationsPortal.html' : 'AdminPortal.html';
+    const CONFIG = {
+        BACKEND_URL:   'https://script.google.com/macros/s/AKfycbyTuaQ90JhsVxgzD7olxO_MicP5JNlcTiQk2gQd7cwi0prHSBtx8TVl2GZQTTFT7jVN-A/exec',
+        MGMT_URL:      'https://script.google.com/macros/s/AKfycbzVF25ss7kEmhE42Sf-i_vpLIL1FpTe2AjNeb0b8MqP_eBXAxV9ghWcuwe25hdEuqBFjw/exec',
+        SESSION_KEY:   IN_OPERATIONS ? 'portalOperationsVerified' : 'portalAdminVerified',
+        PORTAL_URL:    PORTAL_PAGE,
+        ALLOWED_ROLES: ['Relations-Manager', 'Developer'],
+        REVIEW_DAYS:   28,
+        EARLY_RESOLUTION_HOURS: 72,
+        TRIAGE_REMINDER_HOURS:  24
+    };
+
+    let allRelations = [];
+    let allResidents = [];  // for the Party B lookup at triage -- loaded once after auth
+
+    // Tracks the Status Review decision (Resolved / Not Resolved) per
+    // dispute reference, local to this page load only -- same session-
+    // state-only pattern DisputesManager used (disputePathChoice).
+    // Tracks the early-closure choice (Resolved / Not Resolved), both
+    // "Early Resolution" outcomes, available only within 72 hours of
+    // LoggedAt on Acknowledged -- see buildActionPanel. Renamed from
+    // relationsPathChoice (was tied to "Status Review" language, now
+    // dropped entirely per the V1.0.15 redesign).
+    let earlyClosureChoice = {};
+
+    // Tracks the Under Review closure choice (Resolve & Close / Close as
+    // Unresolved) per dispute reference, same choice-then-reveal pattern
+    // as relationsPathChoice above -- applied here too so both textareas
+    // aren't shown simultaneously.
+    let underReviewChoice = {};
+
+    // Tracks the in-progress Triage selection (Management / Resident)
+    // per dispute reference, local only, cleared once triage submits.
+    let triagePathChoice = {};
+
+    // Tracks the selected Party B resident (name/unit/email/mobile,
+    // normalised) per dispute reference, once chosen from the triage
+    // lookup. Required -- triage cannot submit for a Resident-to-
+    // Resident dispute without a genuine selection here.
+    let triagePartyBSelected = {};
+
+    // ── AUTH ──────────────────────────────────────────────────────────────
+
+    document.addEventListener('DOMContentLoaded', function () {
+        if (IN_OPERATIONS) document.querySelectorAll('[data-portal-back]').forEach(function (el) { el.textContent = '\u2190 Back to Portal'; });
+        if (IN_OPERATIONS) { var ldl = document.getElementById('logDisputeLink'); if (ldl) ldl.href = 'RelationsForm.html?portal=operations'; }
+        const alreadyVerified = VerificationModal.init({
+            moduleName: 'Relations Manager',
+            moduleIcon: '🤝',
+            sessionKey: CONFIG.SESSION_KEY,
+            onSuccess:  handleVerificationSuccess
+        });
+        if (!alreadyVerified) { VerificationModal.show(); }
+    });
+
+    function handleVerificationSuccess(userData) {
+        window._sessionUser = userData;
+        const roles = userData.roleTags || [];
+        const hasAccess = VerificationModal.checkAccess(CONFIG.ALLOWED_ROLES).ok;
+        if (!hasAccess) {
+            document.getElementById('deniedName').textContent  = userData.name || 'Unknown';
+            document.getElementById('deniedRoles').textContent = roles.join(', ') || 'None';
+            document.getElementById('deniedView').classList.remove('hidden');
+            return;
+        }
+        document.getElementById('mainContent').classList.remove('hidden');
+        // Sequenced deliberately, not fired concurrently -- investigating
+        // an intermittent Apps Script response-delivery failure (server
+        // completes successfully every time per Executions log/analytics,
+        // but the browser occasionally never receives it). Concurrent
+        // same-backend JSONP calls on every page load were a real,
+        // testable difference from DisputesManager (whose modal-based
+        // Add Dispute flow never triggers repeat page loads the way
+        // navigating out to RelationsForm.html and back does here).
+        // loadResidentList() targets a different backend (ManagementCentral)
+        // so isn't part of the same-backend theory, but sequenced too as
+        // a belt-and-braces precaution given the stakes.
+        loadRelations(function() {
+            loadResidentList();
+            openDeepLinkIfPresent();
+        });
+    }
+
+    function reVerify() {
+        document.getElementById('deniedView').classList.add('hidden');
+        VerificationModal.clearVerification();
+        VerificationModal.show();
+    }
+
+    // ── API HELPER (via shared ApiClient.js, v1.1.0) ──────────────────────
+    // Keeps the old jsonp(params, onSuccess, onError, timeoutMs) signature
+    // so every call site below is unchanged; transport (timeout, retries,
+    // callback cleanup, settled-guard) is owned by ApiClient.
+    //
+    // Only actions listed here are treated as reads and auto-retried.
+    // EVERYTHING ELSE IS A WRITE and is never retried -- triageMatter and
+    // updateRelation fire party-facing notification bundles and are not
+    // idempotent, so a blind retry could notify twice. If a new action is
+    // added, it is safe-by-default (write) until added to this list.
+    const READ_ACTIONS = ['getRelations', 'getRelationByRef', 'getEvents'];
+
+    function transportMessage(err) {
+        if (err && err.reason === 'url-too-long') {
+            return 'That text is too long to send. Please shorten it and try again.';
+        }
+        if (err && err.outcomeUnknown) {
+            // A write that got no response may still have reached the
+            // backend -- never tell the user to simply try again.
+            return 'No confirmation received from the server -- this may have gone through. Refresh and check the dispute before trying again.';
+        }
+        return (err && err.reason === 'network') ? 'Could not reach the server.' : 'Server did not respond. Please try again.';
+    }
+
+    function jsonp(params, onSuccess, onError, timeoutMs) {
+        const action = params.action;
+        const rest = {};
+        Object.keys(params).forEach(function (k) { if (k !== 'action') rest[k] = params[k]; });
+        const isWrite = READ_ACTIONS.indexOf(action) === -1;
+        ApiClient.call(CONFIG.BACKEND_URL, action, rest, { write: isWrite, timeout: timeoutMs })
+            .then(
+                function (data) { if (onSuccess) onSuccess(data); },
+                function (err)  { if (onError) onError(transportMessage(err)); }
+            );
+    }
+
+    // ── LOAD RELATIONS ────────────────────────────────────────────────────
+
+    function loadRelations(onDone) {
+        const list = document.getElementById('relationsList');
+        list.innerHTML = '<div class="loading-state"><div class="loading-spinner"></div><div class="state-text">Loading disputes...</div></div>';
+        document.getElementById('summaryStrip').style.display = 'none';
+
+        jsonp({ action: 'getRelations' }, function(data) {
+            if (!data.success) { showPageError(data.error || 'Failed to load disputes.'); if (onDone) onDone(); return; }
+            allRelations = data.relations || [];
+            updateSummary(allRelations);
+            document.getElementById('summaryStrip').style.display = 'flex';
+            applyFilters();
+            if (onDone) onDone();
+        }, function(err) {
+            showPageError(err);
+            if (onDone) onDone();
+        });
+    }
+    function showPageError(msg) {
+        document.getElementById('relationsList').innerHTML =
+            '<div class="error-state"><div class="state-icon">&#9888;</div><div class="state-text">' + escHtml(msg) + '</div></div>';
+    }
+
+    // ── DEEP LINK (?ref=REL-...) ──────────────────────────────────────────
+    // V1.0.19: opened from RelationsAnnualReport.html's preparation modal
+    // ("Open in RelationsManager") so the Board has the full case --
+    // Process Statement, full Activity Log, everything -- while writing
+    // that dispute's annual report Dispute Summary/Action Taken text,
+    // rather than just the modal's own compact context panel.
+    // V1.0.20: shows ONLY the target dispute (renderList([rel]), filter
+    // bar hidden) rather than the full list scrolled to one expanded
+    // card -- the whole point was avoiding the rest of the list, not
+    // just landing partway down it. "Show All Disputes" (clearDeepLink)
+    // restores the normal filtered view and strips ?ref from the URL so
+    // a refresh doesn't re-trigger single-record mode. Read-only either
+    // way -- doesn't touch triage, Process Statement, resolution, or
+    // closure. No effect on a normal page load with no ref parameter.
+    function openDeepLinkIfPresent() {
+        const params = new URLSearchParams(window.location.search);
+        const ref = params.get('ref');
+        if (!ref) return;
+
+        const rel = allRelations.find(function(r) { return r.referenceNumber === ref; });
+        if (!rel) { console.warn('openDeepLinkIfPresent: reference not found -- ' + ref); return; }
+
+        document.getElementById('filterBar').classList.add('hidden');
+        document.getElementById('summaryStrip').style.display = 'none';
+        document.getElementById('deepLinkRefLabel').textContent = ref;
+        document.getElementById('deepLinkBanner').classList.remove('hidden');
+
+        renderList([rel]);
+
+        setTimeout(function() {
+            const card = document.getElementById('card-' + ref);
+            if (!card) return;
+            if (!card.classList.contains('expanded')) toggleCard(ref);
+            card.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }, 50);
+    }
+
+    function clearDeepLink() {
+        document.getElementById('deepLinkBanner').classList.add('hidden');
+        document.getElementById('filterBar').classList.remove('hidden');
+        document.getElementById('summaryStrip').style.display = 'flex';
+        if (window.history && window.history.replaceState) {
+            const url = new URL(window.location.href);
+            url.searchParams.delete('ref');
+            window.history.replaceState({}, '', url.toString());
+        }
+        applyFilters();
+    }
+
+    // ── SUMMARY STRIP ─────────────────────────────────────────────────────
+
+    function updateSummary(relations) {
+        var counts = { Open: 0, Acknowledged: 0, UnderReview: 0, Resolved: 0, Unresolved: 0, overdue: 0 };
+        relations.forEach(function(r) {
+            if (r.status === 'Open')                   counts.Open++;
+            if (r.status === 'Acknowledged')           counts.Acknowledged++;
+            if (r.status === 'Under Review')           counts.UnderReview++;
+            if (r.status === 'Closed - Resolved')      counts.Resolved++;
+            if (r.status === 'Closed - Unresolved')    counts.Unresolved++;
+            if (isOverdue(r))                          counts.overdue++;
+        });
+        document.getElementById('countOpen').textContent         = counts.Open;
+        document.getElementById('countAcknowledged').textContent = counts.Acknowledged;
+        document.getElementById('countUnderReview').textContent  = counts.UnderReview;
+        document.getElementById('countResolved').textContent     = counts.Resolved;
+        document.getElementById('countUnresolved').textContent   = counts.Unresolved;
+        document.getElementById('countOverdue').textContent      = counts.overdue;
+    }
+
+    // ── FILTER ────────────────────────────────────────────────────────────
+
+    function applyFilters() {
+        const statusF  = document.getElementById('filterStatus').value;
+        const typeF    = document.getElementById('filterMatterType').value;
+        const overdueF = document.getElementById('filterOverdue').value;
+        const searchF  = (document.getElementById('filterSearch').value || '').trim().toLowerCase();
+        // 'Untriaged' option shares value '' with 'All' in the markup above
+        // -- distinguish by selectedIndex instead of value.
+        const typeSel  = document.getElementById('filterMatterType');
+        const untriagedOnly = typeSel.selectedIndex === 3;
+
+        const filtered = allRelations.filter(function(r) {
+            if (statusF && r.status !== statusF) return false;
+            if (untriagedOnly) { if (r.matterType) return false; }
+            else if (typeF && r.matterType !== typeF) return false;
+            if (overdueF === 'overdue' && !isOverdue(r)) return false;
+            if (searchF) {
+                var partyA = (r.partyAName || '').toLowerCase();
+                var partyB = (r.partyBName || '').toLowerCase();
+                var unitA  = (r.partyAUnit || '').toLowerCase();
+                var unitB  = (r.partyBUnit || '').toLowerCase();
+                if (partyA.indexOf(searchF) === -1 && partyB.indexOf(searchF) === -1 &&
+                    unitA.indexOf(searchF)  === -1 && unitB.indexOf(searchF)  === -1) return false;
+            }
+            return true;
+        });
+
+        renderList(filtered);
+    }
+
+    // ── OVERDUE (three-tier) ─────────────────────────────────────────────
+    // Returns null if not overdue on any tier, else 'triage'|'process'|'review'.
+    function overdueTier(r) {
+        const TERMINAL = ['Closed - Resolved', 'Closed - Unresolved'];
+        if (TERMINAL.indexOf(r.status) !== -1) return null;
+        const now = new Date();
+
+        if (r.status === 'Open') {
+            if (!r.loggedAt) return null;
+            const deadline = new Date(new Date(r.loggedAt).getTime() + CONFIG.TRIAGE_REMINDER_HOURS * 3600000);
+            return now > deadline ? 'triage' : null;
+        }
+        if (r.status === 'Acknowledged' && !r.processStatementAt) {
+            if (!r.loggedAt) return null;
+            const deadline = new Date(new Date(r.loggedAt).getTime() + CONFIG.EARLY_RESOLUTION_HOURS * 3600000);
+            if (now > deadline) return 'process';
+        }
+        if (r.reviewDue && now > new Date(r.reviewDue)) return 'review';
+        return null;
+    }
+
+    function isOverdue(r) { return overdueTier(r) !== null; }
+
+    // ── RENDER LIST ───────────────────────────────────────────────────────
+
+    function renderList(relations) {
+        const list = document.getElementById('relationsList');
+        if (relations.length === 0) {
+            list.innerHTML = '<div class="empty-state"><div class="state-icon">&#129309;</div><div class="state-text">No disputes found.</div></div>';
+            return;
+        }
+        list.innerHTML = relations.map(function(r) { return buildCard(r); }).join('');
+    }
+
+    function matterTypeLabel(r) {
+        if (r.matterType === 'Management') return 'Resident-to-Management';
+        if (r.matterType === 'Resident')   return 'Resident-to-Resident';
+        return 'Untriaged';
+    }
+    function matterTypeClass(r) {
+        if (r.matterType === 'Management') return 'mt-management';
+        if (r.matterType === 'Resident')   return 'mt-resident';
+        return 'mt-untriaged';
+    }
+    // Party label: 'Party A'/'Party B' for Resident-to-Resident disputes
+    // (neither party is more "the resident" than the other -- neutral,
+    // symmetric labels are correct there). 'Resident' for Management
+    // disputes, where there's only one party and no ambiguity at all.
+    // Untriaged (matterType blank) defaults to 'Resident' -- the safer
+    // generic term until triage confirms which framing applies.
+    function partyALabel(r) { return r.matterType === 'Resident' ? 'Party A' : 'Resident'; }
+
+    // Status label with an "(ER)" suffix when EarlyResolution is flagged
+    // -- applies to either closure outcome (Resolved or Unresolved,
+    // since the V1.0.15 redesign covers both). Text suffix rather than
+    // a new pill colour: unambiguous at a glance without relying on
+    // colour alone, and avoids adding another colour to the palette.
+    function statusDisplayLabel(r) {
+        return r.status + (r.earlyResolution ? ' (ER)' : '');
+    }
+
+    function buildCard(r) {
+        const ref      = r.referenceNumber;
+        const tier     = overdueTier(r);
+        const statusCls = tier ? 'overdue-' + tier : statusCardClass(r.status);
+        const pillCls   = statusPillClass(r.status);
+        const loggedStr = r.loggedAt ? fmtDate(new Date(r.loggedAt)) : '—';
+        const dueStr    = r.reviewDue ? fmtDate(new Date(r.reviewDue)) : '—';
+
+        const partyLabel = [escHtml(r.partyAName), r.partyAUnit ? '(' + escHtml(r.partyAUnit) + ')' : ''].filter(Boolean).join(' ') +
+            (r.partyBName ? ' &mdash; ' + escHtml(r.partyBName) + (r.partyBUnit ? ' (' + escHtml(r.partyBUnit) + ')' : '') : '');
+
+        return '<div class="relations-card ' + statusCls + '" id="card-' + escHtml(ref) + '">' +
+            '<div class="card-row" onclick="toggleCard(\'' + escHtml(ref) + '\')">' +
+                '<div class="card-ref">' + escHtml(ref) + '</div>' +
+                '<div class="card-title">' + partyLabel + '</div>' +
+                '<span class="card-dispute-type ' + matterTypeClass(r) + '">' + matterTypeLabel(r) + '</span>' +
+                (tier ? '<span class="overdue-badge">&#9888; Overdue</span>' : '') +
+                '<span class="status-pill ' + pillCls + '">' + escHtml(statusDisplayLabel(r)) + '</span>' +
+                '<div class="card-date">Logged ' + loggedStr + ' &bull; Due ' + dueStr + '</div>' +
+                '<div class="card-chevron">&#9660;</div>' +
+            '</div>' +
+            '<div class="card-detail" id="detail-' + escHtml(ref) + '">' +
+                buildCardDetail(r) +
+            '</div>' +
+        '</div>';
+    }
+
+    function buildCardDetail(r) {
+        const ref = r.referenceNumber;
+        const isResident = r.matterType === 'Resident';
+        var html = '';
+
+        // ── NOTIFICATIONS PENDING BANNER (Open, pre-triage) ──
+        if (r.status === 'Open') {
+            html += '<div class="notify-pending-banner">' +
+                '<div class="notify-pending-icon">&#9432;</div>' +
+                '<div class="notify-pending-text">' +
+                '<strong>Awaiting triage</strong> — the Board alert has already been sent for this dispute. ' +
+                'No resident/party-facing notification fires until this dispute is triaged below.' +
+                '</div>' +
+            '</div>';
+        }
+
+        // ── PARTY BLOCKS ──
+        html += '<div class="detail-section-title">Parties</div>';
+        html += '<div class="party-block">' +
+            '<div class="detail-label">' + escHtml(partyALabel(r)) + '</div>' +
+            '<div class="detail-value">' + escHtml(r.partyAName || '—') + (r.partyAUnit ? ' &bull; ' + escHtml(r.partyAUnit) : '') + '</div>' +
+            (r.partyAEmail ? '<div class="detail-value" style="font-size:0.82rem;opacity:0.75">' + escHtml(r.partyAEmail) + (r.partyAMobile ? ' &bull; ' + escHtml(r.partyAMobile) : '') + '</div>' : '') +
+        '</div>';
+
+        if (isResident && r.partyBName) {
+            html += '<div class="party-block">' +
+                '<div class="detail-label">Party B</div>' +
+                '<div class="detail-value">' + escHtml(r.partyBName) + (r.partyBUnit ? ' &bull; ' + escHtml(r.partyBUnit) : '') + '</div>' +
+                (r.partyBEmail ? '<div class="detail-value" style="font-size:0.82rem;opacity:0.75">' + escHtml(r.partyBEmail) + (r.partyBMobile ? ' &bull; ' + escHtml(r.partyBMobile) : '') + '</div>' : '') +
+            '</div>';
+        }
+
+        // ── DETAILS GRID ──
+        html += '<div class="detail-grid">';
+        html += detailField('Logged', r.loggedAt ? fmtDateLong(new Date(r.loggedAt)) : '—');
+        html += detailField('Logged By', r.loggedBy || '—');
+        html += detailField('Dispute Type', matterTypeLabel(r));
+        if (r.triagedAt) html += detailField('Triaged', fmtDateLong(new Date(r.triagedAt)) + ' by ' + (r.triagedBy || '—'));
+        html += detailField('Review Due', r.reviewDue ? fmtDateLong(new Date(r.reviewDue)) : '—');
+        html += detailField('Status', statusDisplayLabel(r) || '—');
+        html += detailField('Category', r.category || '—');
+        html += detailField('Submission Method', r.submissionMethod || '—');
+        if (r.incidentDateTime) html += detailField('Incident Date/Time', fmtDateLong(new Date(r.incidentDateTime)));
+        // Complaints-sourced fields -- always shown when present, regardless
+        // of dispute type (per Build Log: Description and the other new
+        // fields display alongside Issue Detail, not instead of it).
+        if (r.description)      html += detailField('Description (raw, internal only)', r.description, true);
+        if (r.desiredOutcome)   html += detailField('Desired Outcome', r.desiredOutcome, true);
+        if (r.previousActions)  html += detailField('Previous Actions', r.previousActions, true);
+        if (r.location)         html += detailField('Location', r.location, true);
+        if (r.peopleInvolved)   html += detailField('People Involved (informal)', r.peopleInvolved, true);
+        // Issue Detail -- Resident-to-Resident only, populated at triage.
+        if (isResident && r.issueDetail) html += detailField('Issue Detail (sent to both parties)', r.issueDetail, true);
+        html += '</div>';
+
+        // ── ACTION PANEL (Next Step -- first) ──
+        html += buildActionPanel(r);
+
+        // ── ACCORDION PANES (case record) ──
+        html += buildAccordion(r);
+
+        // ── FILTERED EVENT PANES (from Events tab) ──
+        html += buildFilteredPane(r, 'all',    'All Events', 'All board-recorded events');
+        html += buildFilteredPane(r, 'partyA', partyALabel(r) + ' Events',  'Includes events tagged ' + partyALabel(r));
+        if (isResident) html += buildFilteredPane(r, 'partyB', 'Party B Events', 'Includes events tagged Party B');
+        html += buildFilteredPane(r, 'board',  'Board Notes',     'Visibility: Board or All');
+
+        // ── SYSTEM EVENTS (read-only, auto-generated) ──
+        html += buildActivityLogPane(r);
+
+        // ── ADD EVENT BUTTON ──
+        html += '<div style="margin-top:12px;text-align:right;">' +
+            '<button class="glass-btn" onclick="openEventEntry(\'' + escHtml(ref) + '\')">+ Add Event</button>' +
+        '</div>';
+
+        return html;
+    }
+
+    function buildAccordion(r) {
+        const ref = r.referenceNumber;
+        var html  = '';
+
+        if (r.processStatement) {
+            html += accordionPane('pane-ps-' + ref, 'Process Statement',
+                r.processStatementAt ? fmtDate(new Date(r.processStatementAt)) : '',
+                '<div class="pane-text">' + escHtml(r.processStatement) + '</div>', false);
+        }
+        if (r.resolutionSummary) {
+            html += accordionPane('pane-res-' + ref, 'Resolution Summary',
+                r.resolvedAt ? fmtDate(new Date(r.resolvedAt)) : '',
+                '<div class="pane-text">' + escHtml(r.resolutionSummary) + (r.earlyResolution ? '<br><br><em>Flagged as Early Resolution.</em>' : '') + '</div>', true);
+        }
+        if (r.closureNotes) {
+            html += accordionPane('pane-cn-' + ref, 'Closure Notes',
+                r.closedAt ? fmtDate(new Date(r.closedAt)) : '',
+                '<div class="pane-text">' + escHtml(r.closureNotes) + '</div>', true);
+        }
+
+        return html;
+    }
+
+    function buildActivityLogPane(r) {
+        const ref = r.referenceNumber;
+        // activityLog is stripped from the bulk list response (see
+        // backend V1.0.5) and lazy-loaded on first card expand (see
+        // toggleCard()) -- show a loading placeholder rather than
+        // falsely claiming "no events" before that fetch completes.
+        if (!r._activityLoaded) {
+            return accordionPane('pane-sysevents-' + ref, 'System Events', 'Auto-generated only',
+                '<div class="pane-text" style="opacity:0.7;">Loading&hellip;</div>', false);
+        }
+        const logEntries = r.activityLog
+            ? r.activityLog.split('\n\n').map(function(e) { return e.trim(); }).filter(Boolean).reverse()
+            : [];
+        const logHtml = logEntries.length
+            ? renderLogEntries(logEntries)
+            : '<div class="pane-text" style="opacity:0.7;">No system events recorded.</div>';
+        return accordionPane('pane-sysevents-' + ref, 'System Events', 'Auto-generated only', logHtml, false);
+    }
+
+    function buildFilteredPane(r, filter, title, subtitle) {
+        const ref     = r.referenceNumber;
+        const paneId  = 'pane-' + filter + '-' + ref;
+        const entryId = 'events-' + filter + '-' + ref;
+        const isOpen  = filter === 'all';
+        return '<div class="accordion-pane' + (isOpen ? ' open' : '') + '" id="' + paneId + '" style="margin-bottom:12px;">' +
+            '<div class="accordion-pane-header" onclick="togglePane(\'' + paneId + '\')">' +
+                '<span class="pane-title">' + escHtml(title) + '</span>' +
+                '<span class="pane-date">' + escHtml(subtitle) + '</span>' +
+                '<span class="accordion-chevron">&#9660;</span>' +
+            '</div>' +
+            '<div class="accordion-body">' +
+                '<div id="' + entryId + '" class="pane-text" style="opacity:0.7;">Loading\u2026</div>' +
+            '</div>' +
+        '</div>';
+    }
+
+    function accordionPane(id, title, dateStr, bodyHtml, openByDefault) {
+        return '<div class="accordion-pane' + (openByDefault ? ' open' : '') + '" id="' + id + '">' +
+            '<div class="accordion-pane-header" onclick="togglePane(\'' + id + '\')">' +
+                '<span class="pane-title">' + escHtml(title) + '</span>' +
+                (dateStr ? '<span class="pane-date">' + escHtml(dateStr) + '</span>' : '') +
+                '<span class="accordion-chevron">&#9660;</span>' +
+            '</div>' +
+            '<div class="accordion-body">' + bodyHtml + '</div>' +
+        '</div>';
+    }
+
+    // ── ACTION PANEL ──────────────────────────────────────────────────────
+
+    function buildCloseUnresolvedSection(r) {
+        const ref = r.referenceNumber;
+        return '<div class="action-title" style="color:var(--lake-high);">&#9888; Close as Unresolved</div>' +
+            '<div class="action-note" style="margin-bottom:8px;">Use this if the Board has not been able to resolve the dispute internally. All parties will automatically be sent the standard advice on their options, with VicAssist suggested as a first step -- a suggestion, not a direction -- and the Board\'s offer to help with that application.</div>' +
+            '<div class="action-row"><div class="action-field">' +
+                '<label>Closure Notes <span style="font-weight:400;opacity:0.7;">(optional)</span></label>' +
+                '<textarea class="form-textarea" id="closeun-' + ref + '" placeholder="Any context on what was tried and why it couldn\'t be resolved internally, including a withdrawal reason if applicable. Included in the closure notice sent to all parties.">' + escHtml(r.closureNotes || '') + '</textarea>' +
+            '</div></div>' +
+            '<div class="action-note" style="margin-bottom:8px;"><i>Use <strong>Save Draft</strong> to save your notes without notifying parties. When ready, click <strong>Close as Unresolved &amp; Notify</strong> to finalise.</i></div>' +
+            '<button class="glass-btn" onclick="saveRelationsDraft(\'' + ref + '\', \'closureNotes\')">Save Draft</button>' +
+            '<button class="btn-danger" style="margin-left:8px;" onclick="doCloseUnresolved(\'' + ref + '\')">Close as Unresolved &amp; Notify</button>' +
+            '<span id="fb-cu-' + ref + '" class="save-feedback"></span>';
+    }
+
+    function buildResolveSection(r, headerLabel) {
+        const ref = r.referenceNumber;
+        return '<div class="action-title" style="color:var(--lake-low);">&#10003; ' + headerLabel + '</div>' +
+        '<div class="action-row"><div class="action-field">' +
+            '<label>Resolution Summary <span class="required">*</span></label>' +
+            '<textarea class="form-textarea" id="res-' + ref + '" placeholder="Summarise how the dispute was resolved and what was agreed.">' + escHtml(r.resolutionSummary || '') + '</textarea>' +
+        '</div></div>' +
+        '<div class="action-note" style="margin-bottom:8px;"><i>Use <strong>Save Draft</strong> to save your text without notifying parties. When ready, click <strong>Resolve &amp; Close &amp; Notify</strong> to finalise.</i></div>' +
+        '<button class="glass-btn" onclick="saveRelationsDraft(\'' + ref + '\', \'resolution\')">Save Draft</button>' +
+        '<button class="btn-primary" style="margin-left:8px;" onclick="doResolveClose(\'' + ref + '\')">Resolve &amp; Close &amp; Notify</button>' +
+        '<span id="fb-res-' + ref + '" class="save-feedback"></span>';
+    }
+
+    // ── EARLY CLOSURE (within 72 hours of lodgement) ────────────────────
+    // Two outcomes, both "Early Resolution" -- a fast Resolved, or a
+    // fast Not Resolved (e.g. resident withdraws/cancels their own
+    // report). Shown only within the 72-hour window; past it, the
+    // Process Statement pane takes over automatically -- see
+    // buildActionPanel's Acknowledged branch.
+
+    function buildEarlyResolvedSection(r) {
+        const ref = r.referenceNumber;
+        return '<div class="action-title" style="color:var(--lake-low);">&#10003; Resolved — Early Resolution</div>' +
+        '<div class="action-row"><div class="action-field">' +
+            '<label>Resolution Summary <span class="required">*</span></label>' +
+            '<textarea class="form-textarea" id="earlyres-' + ref + '" placeholder="Briefly summarise how the dispute was resolved.">' + escHtml(r.resolutionSummary || '') + '</textarea>' +
+        '</div></div>' +
+        '<button class="btn-primary" onclick="doEarlyResolutionClose(\'' + ref + '\')">Confirm Resolved &amp; Close</button>' +
+        '<span id="fb-early-' + ref + '" class="save-feedback"></span>';
+    }
+
+    function buildEarlyUnresolvedSection(r) {
+        const ref = r.referenceNumber;
+        return '<div class="action-title" style="color:var(--lake-high);">&#9888; Not Resolved — Early Resolution</div>' +
+        '<div class="action-note" style="margin-bottom:8px;">Use this if the dispute is closing early without a full resolution -- for example, the resident withdrawing or cancelling their own report.</div>' +
+        '<div class="action-row"><div class="action-field">' +
+            '<label>Closure Notes <span style="font-weight:400;opacity:0.7;">(optional)</span></label>' +
+            '<textarea class="form-textarea" id="earlyun-' + ref + '" placeholder="Briefly note why this is closing early without resolution (e.g. resident withdrew the report).">' + escHtml(r.closureNotes || '') + '</textarea>' +
+        '</div></div>' +
+        '<button class="btn-danger" onclick="doEarlyUnresolvedClose(\'' + ref + '\')">Confirm Not Resolved &amp; Close</button>' +
+        '<span id="fb-earlyun-' + ref + '" class="save-feedback"></span>';
+    }
+
+
+
+    function buildTriageSection(r) {
+        const ref = r.referenceNumber;
+        const choice = triagePathChoice[ref];
+
+        var html = '<div class="action-title">Triage This Dispute</div>';
+        html += '<div class="action-note" style="margin-bottom:12px;">Choose whether this is a dispute between the resident and Management, or between two residents. This is a one-time decision -- it sets the dispute type, moves status to Acknowledged, and sends the first resident/party-facing notification, all in one action.</div>';
+
+        if (r.description) {
+            html += '<div class="description-reference-block">' +
+                '<div class="description-reference-label">Submitter\'s Description (raw, internal reference only)</div>' +
+                escHtml(r.description) +
+            '</div>';
+        }
+
+        html += '<div class="triage-choice-row">' +
+            '<div class="triage-choice-btn' + (choice === 'Management' ? ' selected' : '') + '" onclick="selectTriageChoice(\'' + ref + '\', \'Management\')">' +
+                '<div class="triage-choice-title">Resident-to-Management</div>' +
+                '<div class="triage-choice-desc">The resident\'s issue is with the Board/Operator (was: Complaint).</div>' +
+            '</div>' +
+            '<div class="triage-choice-btn' + (choice === 'Resident' ? ' selected' : '') + '" onclick="selectTriageChoice(\'' + ref + '\', \'Resident\')">' +
+                '<div class="triage-choice-title">Resident-to-Resident</div>' +
+                '<div class="triage-choice-desc">The dispute is between two residents; the Board mediates.</div>' +
+            '</div>' +
+        '</div>';
+
+        if (choice === 'Resident') {
+            const selected = triagePartyBSelected[ref];
+            html += '<div class="action-row">' +
+                '<div class="action-field" style="flex:2;">' +
+                    '<label>Search Party B by name <span class="required">*</span></label>' +
+                    '<input type="text" class="form-input" id="triage-partyBSearch-' + ref + '" placeholder="Type name to search…" autocomplete="off" value="' + escHtml(selected ? selected.name : '') + '"' +
+                        ' oninput="searchTriagePartyB(\'' + ref + '\')" onkeydown="if(event.key===\'Enter\'){event.preventDefault();}">' +
+                '</div>' +
+            '</div>' +
+            '<div id="triage-partyBResults-' + ref + '" class="lookup-results"></div>' +
+            (selected
+                ? '<div class="prefilled-note">&#10003; ' + escHtml(selected.name) + (selected.unit ? ' (' + escHtml(selected.unit) + ')' : '') + ' selected as Party B.</div>'
+                : '') +
+            '<div class="action-row" style="margin-top:10px;"><div class="action-field">' +
+                '<label>Issue Detail — Board\'s tactful, blame-neutral summary <span class="required">*</span></label>' +
+                '<textarea class="form-textarea" id="triage-issueDetail-' + ref + '" placeholder="Write a neutral, factual, tactful summary of the dispute, drawing on the Description above. This is sent verbatim to both parties -- do not attribute blame."></textarea>' +
+            '</div></div>';
+        }
+
+        if (choice) {
+            const partyBReady = choice !== 'Resident' || !!triagePartyBSelected[ref];
+            html += '<button class="btn-primary" onclick="doTriage(\'' + ref + '\')"' + (partyBReady ? '' : ' disabled title="Search and select Party B before confirming triage"') + '>Confirm Triage &amp; Notify</button>' +
+                (partyBReady ? '' : '<span class="action-note" style="margin-left:8px;">Select Party B above to enable.</span>') +
+                '<span id="fb-triage-' + ref + '" class="save-feedback"></span>';
+        }
+
+        return html;
+    }
+
+    function buildActionPanel(r) {
+        const ref    = r.referenceNumber;
+        const status = r.status;
+        const terminal = ['Closed - Resolved', 'Closed - Unresolved'];
+
+        var html = '<div class="action-panel glass-form">';
+        html += '<div class="action-title">Next Step</div>';
+
+        if (status === 'Open') {
+            html += buildTriageSection(r);
+        }
+
+        else if (status === 'Acknowledged') {
+            const hoursElapsed = r.loggedAt ? (Date.now() - new Date(r.loggedAt).getTime()) / 3600000 : 999;
+            const within72h = hoursElapsed <= CONFIG.EARLY_RESOLUTION_HOURS;
+            const choice = earlyClosureChoice[ref];
+
+            if (!within72h) {
+                // 72-hour window has passed -- Process Statement is the
+                // only remaining path, shown automatically. No button
+                // needed to reach it; there's nothing else to choose.
+                html += '<div class="action-title">Process Statement</div>' +
+                '<div class="action-note" style="margin-bottom:12px;">The 72-hour early resolution window has passed. Record the process the Board will follow.</div>' +
+                '<div class="action-row"><div class="action-field full-width">' +
+                    '<label>Process Statement — describe the process the Board will follow <span class="required">*</span></label>' +
+                    '<textarea class="form-textarea" id="ps-' + ref + '" placeholder="e.g. The Board will meet with both parties separately within 7 days and provide a written summary of the meeting to each party. Both parties will be given an opportunity to respond before any determination is made."></textarea>' +
+                '</div></div>' +
+                '<div style="margin-top:10px;">' +
+                    '<button class="btn-primary" onclick="doProcessStatement(\'' + ref + '\')">Send Process Statement &amp; Notify</button>' +
+                    '<span id="fb-' + ref + '" class="save-feedback"></span>' +
+                '</div>';
+                html += '<hr class="action-separator">';
+                html += '<button class="glass-btn mini" onclick="showRelationsPrintDialog(\'' + ref + '\')">&#128424; Print Record</button>';
+                return html + '</div>';
+            }
+
+            // Within 72 hours -- Early Resolution choice.
+            if (!choice) {
+                html += '<div class="action-title">Closure</div>' +
+                '<div class="action-note" style="margin-bottom:12px;">This dispute is within 72 hours of lodgement. Choose an outcome below to close it early, or leave it -- if neither is actioned within the window, this will move to a Process Statement instead.</div>' +
+                '<button class="btn-primary" onclick="selectEarlyChoice(\'' + ref + '\', \'resolved\')">&#10003; Resolved — Early Resolution</button>' +
+                '<button class="btn-danger" style="margin-left:8px;" onclick="selectEarlyChoice(\'' + ref + '\', \'not_resolved\')">&#9888; Not Resolved — Early Resolution</button>';
+                html += '<hr class="action-separator">';
+                html += '<button class="glass-btn mini" onclick="showRelationsPrintDialog(\'' + ref + '\')">&#128424; Print Record</button>';
+                return html + '</div>';
+            }
+
+            if (choice === 'not_resolved') {
+                html += buildEarlyUnresolvedSection(r) +
+                '<div style="margin-top:10px;">' +
+                    '<a href="#" class="back-link" onclick="earlyClosureChoice[\'' + ref + '\']=null; renderCard(\'' + ref + '\'); return false;">&larr; Back to Closure</a>' +
+                '</div>';
+                html += '<hr class="action-separator">';
+                html += '<button class="glass-btn mini" onclick="showRelationsPrintDialog(\'' + ref + '\')">&#128424; Print Record</button>';
+                return html + '</div>';
+            }
+
+            // choice === 'resolved'
+            html += buildEarlyResolvedSection(r) +
+            '<div style="margin-top:10px;">' +
+                '<a href="#" class="back-link" onclick="earlyClosureChoice[\'' + ref + '\']=null; renderCard(\'' + ref + '\'); return false;">&larr; Back to Closure</a>' +
+            '</div>';
+            html += '<hr class="action-separator">';
+            html += '<button class="glass-btn mini" onclick="showRelationsPrintDialog(\'' + ref + '\')">&#128424; Print Record</button>';
+            return html + '</div>';
+        }
+
+        else if (status === 'Under Review') {
+            // No Early Resolution here, deliberately -- reaching Under
+            // Review means a Process Statement was already written, i.e.
+            // the fast/bypass-the-full-process path was already
+            // foregone. Plain Resolve & Close / Close as Unresolved
+            // choice only, no early flag, standard end-of-process
+            // framing -- matches the pre-redesign behaviour, unchanged.
+            const urChoice = underReviewChoice[ref];
+
+            if (!urChoice) {
+                html += '<div class="action-title">Closure</div>' +
+                '<div class="action-note" style="margin-bottom:12px;">Choose how this dispute is being closed.</div>' +
+                '<button class="btn-primary" onclick="selectUnderReviewChoice(\'' + ref + '\', \'resolved\')">&#10003; Resolve &amp; Close</button>' +
+                '<button class="btn-danger" style="margin-left:8px;" onclick="selectUnderReviewChoice(\'' + ref + '\', \'unresolved\')">&#9888; Close as Unresolved</button>';
+            } else if (urChoice === 'resolved') {
+                html += buildResolveSection(r, 'Resolve & Close') +
+                '<div style="margin-top:10px;">' +
+                    '<a href="#" class="back-link" onclick="underReviewChoice[\'' + ref + '\']=null; renderCard(\'' + ref + '\'); return false;">&larr; Back to Closure</a>' +
+                '</div>';
+            } else {
+                html += buildCloseUnresolvedSection(r) +
+                '<div style="margin-top:10px;">' +
+                    '<a href="#" class="back-link" onclick="underReviewChoice[\'' + ref + '\']=null; renderCard(\'' + ref + '\'); return false;">&larr; Back to Closure</a>' +
+                '</div>';
+            }
+        }
+
+        else if (terminal.indexOf(status) !== -1) {
+            html += '<div class="action-note">This dispute is <strong>' + escHtml(status) + '</strong> and no further actions are available.</div>';
+        }
+
+        html += '<hr class="action-separator">';
+        html += '<button class="glass-btn mini" onclick="showRelationsPrintDialog(\'' + ref + '\')">&#128424; Print Record</button>';
+        html += '</div>';
+        return html;
+    }
+
+    // ── CARD / PANE TOGGLE ────────────────────────────────────────────────
+
+    function toggleCard(ref) {
+        const card = document.getElementById('card-' + ref);
+        if (!card) return;
+        card.classList.toggle('expanded');
+        if (card.classList.contains('expanded')) {
+            const container = document.getElementById('events-all-' + ref);
+            if (container && container.classList.contains('pane-text')) {
+                loadAllEvents(ref);
+            }
+            // System Events (activityLog) is deliberately stripped from
+            // the bulk getRelations() list response to keep that payload
+            // small (see backend V1.0.5) -- lazy-load it here on first
+            // expand only, same pattern as the Events panes above.
+            const relForActivity = allRelations.find(function(x) { return x.referenceNumber === ref; });
+            if (relForActivity && !relForActivity._activityLoaded) {
+                jsonp({ action: 'getRelationByRef', ref: ref }, function(data) {
+                    if (data.success && data.relation) {
+                        relForActivity.activityLog = data.relation.activityLog || '';
+                        relForActivity._activityLoaded = true;
+                        updateActivityLog(ref, relForActivity.activityLog);
+                    }
+                }, function(err) {
+                    console.error('toggleCard: failed to lazy-load activity log for ' + ref, err);
+                });
+            }
+        }
+    }
+
+    function togglePane(id) {
+        const pane = document.getElementById(id);
+        if (!pane) return;
+        pane.classList.toggle('open');
+    }
+
+    // ── PARTY B LOOKUP (triage) ──────────────────────────────────────────
+    // Same getUnitListData pattern as RelationsForm.html's Board-mode
+    // resident search -- field names (residentName/unitNumber/email/
+    // phone) confirmed against DisputesManager.html's own working
+    // searchParty(), not assumed (see "assume nothing" working
+    // principle in the Build Log).
+
+    function loadResidentList() {
+        // Read via ApiClient (gains read retries, v1.1.0). Still fails
+        // silently -- searchTriagePartyB already tells the user the list
+        // is "still loading" if allResidents hasn't populated yet.
+        ApiClient.call(CONFIG.MGMT_URL, 'getUnitListData').then(function(data) {
+            if (data && data.success && data.residents) {
+                allResidents = data.residents.filter(function(r) { return r.stage === 'Stage 1' || r.stage === 1; });
+            }
+        }, function(err) {
+            console.warn('loadResidentList failed', err && err.reason);
+        });
+    }
+
+    function searchTriagePartyB(ref) {
+        var query = (document.getElementById('triage-partyBSearch-' + ref).value || '').trim().toLowerCase();
+        var resultsEl = document.getElementById('triage-partyBResults-' + ref);
+        if (!query) { resultsEl.style.display = 'none'; resultsEl.innerHTML = ''; return; }
+
+        if (allResidents.length === 0) {
+            resultsEl.innerHTML = '<div class="lookup-result-item" style="color:#9ca3af;cursor:default;">Resident list still loading — please try again in a moment.</div>';
+            resultsEl.style.display = 'block';
+            return;
+        }
+
+        var matches = allResidents.filter(function(r) {
+            return (r.residentName || '').toLowerCase().indexOf(query) !== -1;
+        }).slice(0, 8);
+
+        if (matches.length === 0) {
+            resultsEl.innerHTML = '<div class="lookup-result-item" style="color:#9ca3af;cursor:default;">No matching residents</div>';
+            resultsEl.style.display = 'block';
+            return;
+        }
+
+        resultsEl.innerHTML = matches.map(function(r, i) {
+            return '<div class="lookup-result-item" onclick="selectTriagePartyB(\'' + ref + '\', ' + i + ')">' + escHtml(r.residentName) +
+                '<span class="unit-tag">' + escHtml(r.unitNumber || '') + '</span></div>';
+        }).join('');
+        resultsEl.style.display = 'block';
+        window['_triagePartyBMatches_' + ref] = matches;
+    }
+
+    function selectTriagePartyB(ref, i) {
+        var r = window['_triagePartyBMatches_' + ref][i];
+        triagePartyBSelected[ref] = {
+            name:   r.residentName || '',
+            unit:   r.unitNumber   || '',
+            email:  r.email        || '',
+            mobile: r.phone || r.mobile || ''
+        };
+        renderCard(ref);
+    }
+
+    // ── TRIAGE ────────────────────────────────────────────────────────────
+
+    function selectTriageChoice(ref, choice) {
+        triagePathChoice[ref] = choice;
+        renderCard(ref);
+    }
+
+    function doTriage(ref) {
+        const choice = triagePathChoice[ref];
+        if (!choice) return;
+        const userName = currentUserName();
+        const fbId = 'fb-triage-' + ref;
+
+        var payload = { action: 'triageMatter', ref: ref, userName: userName, matterType: choice };
+
+        if (choice === 'Resident') {
+            const partyB = triagePartyBSelected[ref];
+            if (!partyB || !partyB.name) { feedback(fbId, 'Party B is required for a Resident-to-Resident dispute -- search and select the other resident before triaging.', false); return; }
+            const issueDetail = val('triage-issueDetail-' + ref);
+            if (!issueDetail) { feedback(fbId, 'Issue Detail is required for a Resident-to-Resident dispute.', false); return; }
+            payload.issueDetail   = issueDetail;
+            payload.partyBName    = partyB.name;
+            payload.partyBUnit    = partyB.unit;
+            payload.partyBEmail   = partyB.email;
+            payload.partyBMobile  = partyB.mobile;
+        }
+
+        if (!confirm('Confirm triage as ' + (choice === 'Management' ? 'Resident-to-Management' : 'Resident-to-Resident') + '? This sends the first resident/party-facing notification and cannot be undone.')) return;
+
+        feedback(fbId, 'Submitting…', null);
+        jsonp(payload, function(data) {
+            if (data.success) {
+                delete triagePathChoice[ref];
+                delete triagePartyBSelected[ref];
+                refreshCard(ref);
+            } else {
+                feedback(fbId, '✗ ' + (data.error || 'Triage failed.'), false);
+            }
+        }, function(err) { feedback(fbId, '✗ ' + err, false); });
+    }
+
+    // ── ACTIONS ───────────────────────────────────────────────────────────
+
+    function doProcessStatement(ref) {
+        const ps = val('ps-' + ref);
+        if (!ps) { feedback('fb-' + ref, 'Process statement is required.', false); return; }
+        const userName = currentUserName();
+        const fbId = 'fb-' + ref;
+        const btnEl = getSendBtn(fbId);
+        btnSending(fbId, btnEl);
+        jsonp({ action: 'updateRelation', ref: ref, status: 'Under Review', processStatement: ps, userName: userName, andSend: 'true' },
+            function(data) {
+                if (data.success) { btnDone(fbId, btnEl, true, ''); refreshCard(ref, data.activityLog); }
+                else { btnDone(fbId, btnEl, false, data.error || 'Update failed.'); }
+            }, function(err) { btnDone(fbId, btnEl, false, err); });
+    }
+
+    function doResolveClose(ref) {
+        const res = val('res-' + ref);
+        if (!res) { feedback('fb-res-' + ref, 'Resolution summary is required.', false); return; }
+        if (!confirm('Resolve and close this dispute, and notify all parties? This cannot be undone.')) return;
+        const userName = currentUserName();
+        const fbIdRes = 'fb-res-' + ref;
+        const btnElRes = getSendBtn(fbIdRes);
+        btnSending(fbIdRes, btnElRes);
+        jsonp({ action: 'updateRelation', ref: ref, status: 'Closed - Resolved', resolutionSummary: res, earlyResolution: 'false', userName: userName, andSend: 'true' },
+            function(data) {
+                if (data.success) { btnDone(fbIdRes, btnElRes, true, ''); refreshCard(ref, data.activityLog); }
+                else { btnDone(fbIdRes, btnElRes, false, data.error || 'Update failed.'); }
+            }, function(err) { btnDone(fbIdRes, btnElRes, false, err); });
+    }
+
+    function doEarlyResolutionClose(ref) {
+        const res = val('earlyres-' + ref);
+        if (!res) { feedback('fb-early-' + ref, 'Resolution summary is required.', false); return; }
+        if (!confirm('Confirm Early Resolution and close this dispute, notifying all parties? This cannot be undone.')) return;
+        const userName = currentUserName();
+        const fbId = 'fb-early-' + ref;
+        const btnEl = getSendBtn(fbId);
+        console.log('doEarlyResolutionClose: submitting for ' + ref);
+        btnSending(fbId, btnEl);
+        jsonp({ action: 'updateRelation', ref: ref, status: 'Closed - Resolved', resolutionSummary: res, earlyResolution: 'true', userName: userName, andSend: 'true' },
+            function(data) {
+                console.log('doEarlyResolutionClose: updateRelation response', data);
+                if (data.success) { btnDone(fbId, btnEl, true, ''); refreshCard(ref, data.activityLog); }
+                else { btnDone(fbId, btnEl, false, data.error || 'Update failed.'); }
+            }, function(err) {
+                console.error('doEarlyResolutionClose: updateRelation error', err);
+                btnDone(fbId, btnEl, false, err);
+            });
+    }
+
+    function doEarlyUnresolvedClose(ref) {
+        const notes = val('earlyun-' + ref);
+        if (!confirm('Confirm this dispute is Not Resolved (Early Resolution) and close it, notifying all parties? This cannot be undone.')) return;
+        const userName = currentUserName();
+        const fbId = 'fb-earlyun-' + ref;
+        const btnEl = getSendBtn(fbId);
+        btnSending(fbId, btnEl);
+        jsonp({ action: 'updateRelation', ref: ref, status: 'Closed - Unresolved', closureNotes: notes, earlyResolution: 'true', userName: userName, andSend: 'true' },
+            function(data) {
+                if (data.success) { btnDone(fbId, btnEl, true, ''); refreshCard(ref, data.activityLog); }
+                else { btnDone(fbId, btnEl, false, data.error || 'Update failed.'); }
+            }, function(err) { btnDone(fbId, btnEl, false, err); });
+    }
+
+    function saveRelationsDraft(ref, type) {
+        var fbId, fieldVal, payload;
+        if (type === 'resolution') {
+            fieldVal = val('res-' + ref);
+            fbId     = 'fb-res-' + ref;
+            if (!fieldVal) { feedback(fbId, 'Please enter a resolution summary before saving.', false); return; }
+            payload  = { action: 'updateRelation', ref: ref, resolutionSummary: fieldVal, userName: currentUserName(), skipLog: 'true' };
+        } else {
+            fieldVal = val('closeun-' + ref);
+            fbId     = 'fb-cu-' + ref;
+            payload  = { action: 'updateRelation', ref: ref, closureNotes: fieldVal, userName: currentUserName(), skipLog: 'true' };
+        }
+        feedback(fbId, 'Saving…', null);
+        jsonp(payload, function(data) {
+            if (data.success) {
+                var timeStr = new Date().toLocaleTimeString('en-AU', { hour: '2-digit', minute: '2-digit' });
+                feedback(fbId, '✓ Draft saved — ' + timeStr, true);
+                if (data.activityLog) updateActivityLog(ref, data.activityLog);
+            } else { feedback(fbId, '✗ ' + (data.error || 'Save failed.'), false); }
+        }, function(err) { feedback(fbId, '✗ ' + err, false); });
+    }
+
+    function doCloseUnresolved(ref) {
+        const notes = val('closeun-' + ref);
+        if (!confirm('Close this dispute as Unresolved?\n\nAll parties will be sent the standard advice on their options and notified. This cannot be undone.')) return;
+        const userName = currentUserName();
+        const fbId  = 'fb-cu-' + ref;
+        const btnEl = getSendBtn(fbId);
+        btnSending(fbId, btnEl);
+        jsonp({ action: 'updateRelation', ref: ref, status: 'Closed - Unresolved', closureNotes: notes, userName: userName, andSend: 'true' },
+            function(data) {
+                if (data.success) { btnDone(fbId, btnEl, true, ''); refreshCard(ref, data.activityLog); }
+                else { btnDone(fbId, btnEl, false, data.error || 'Update failed.'); }
+            }, function(err) { btnDone(fbId, btnEl, false, err); });
+    }
+
+    function selectEarlyChoice(ref, path) {
+        earlyClosureChoice[ref] = path;
+        renderCard(ref);
+    }
+
+    function selectUnderReviewChoice(ref, choice) {
+        underReviewChoice[ref] = choice;
+        renderCard(ref);
+    }
+
+    // ── DISPUTE HISTORY -- load events from Events tab ─────────────────────
+    const _eventCache = {};
+
+    function loadAllEvents(ref) {
+        const panes = {
+            all:    document.getElementById('events-all-'    + ref),
+            partyA: document.getElementById('events-partyA-' + ref),
+            partyB: document.getElementById('events-partyB-' + ref),
+            board:  document.getElementById('events-board-'  + ref)
+        };
+        const relForLabel = allRelations.find(function(x) { return x.referenceNumber === ref; });
+        const aLabel = relForLabel ? partyALabel(relForLabel) : 'Resident';
+        // Tag actually written by EventEntryModal depends on which
+        // checkbox set it showed, which depends on the matterType passed
+        // to it (see openEventEntry) -- must match here or newly-added
+        // events won't be found by this filter. 'Party A' for triaged
+        // Resident-to-Resident disputes, 'Resident' otherwise (Management,
+        // or untriaged pending triage).
+        const residentTag = (relForLabel && relForLabel.matterType === 'Resident') ? 'Party A' : 'Resident';
+
+        jsonp({ action: 'getEvents', matterRef: ref },
+            function(data) {
+                const events = (data.success && data.events) ? data.events : [];
+                _eventCache[ref] = events;
+
+                if (panes.all) {
+                    panes.all.innerHTML = events.length
+                        ? events.map(renderEventEntry).join('')
+                        : '<div class="pane-text" style="opacity:0.7;">No events recorded yet.</div>';
+                }
+                const partyAEvents = events.filter(function(e) { return visMatch(e.visibility, residentTag); });
+                if (panes.partyA) {
+                    panes.partyA.innerHTML = partyAEvents.length
+                        ? partyAEvents.map(renderEventEntry).join('')
+                        : '<div class="pane-text" style="opacity:0.7;">No ' + aLabel + ' events recorded yet.</div>';
+                }
+                const partyBEvents = events.filter(function(e) { return visMatch(e.visibility, 'Party B'); });
+                if (panes.partyB) {
+                    panes.partyB.innerHTML = partyBEvents.length
+                        ? partyBEvents.map(renderEventEntry).join('')
+                        : '<div class="pane-text" style="opacity:0.7;">No Party B events recorded yet.</div>';
+                }
+                const boardEvents = events.filter(function(e) { return visMatch(e.visibility, 'Board'); });
+                if (panes.board) {
+                    panes.board.innerHTML = boardEvents.length
+                        ? boardEvents.map(renderEventEntry).join('')
+                        : '<div class="pane-text" style="opacity:0.7;">No board notes recorded yet.</div>';
+                }
+            },
+            function(err) {
+                Object.values(panes).forEach(function(p) {
+                    if (p) p.innerHTML = '<div class="pane-text" style="opacity:0.7;">Error loading events: ' + escHtml(err) + '</div>';
+                });
+            });
+    }
+
+    function renderEventEntry(ev) {
+        const isEmail = ['Email Received', 'Email Sent'].indexOf(ev.eventType) !== -1;
+        let detail = '';
+        if (isEmail) {
+            if (ev.emailDate)    detail += '<div class="event-detail">Date: '    + escHtml(ev.emailDate)    + '</div>';
+            if (ev.emailFrom)    detail += '<div class="event-detail">From: '    + escHtml(ev.emailFrom)    + '</div>';
+            if (ev.emailTo)      detail += '<div class="event-detail">To: '      + escHtml(ev.emailTo)      + '</div>';
+            if (ev.emailSubject) detail += '<div class="event-detail">Subject: ' + escHtml(ev.emailSubject) + '</div>';
+        } else if (ev.reference) {
+            detail += '<div class="event-detail">Ref: ' + escHtml(ev.reference) + '</div>';
+        }
+        if (ev.extendedNotes) detail += '<div class="event-detail event-notes">' + escHtml(ev.extendedNotes) + '</div>';
+        var visLabel = (ev.visibility || '').split(',').map(function(v) { return v.trim(); }).join(' + ');
+
+        return '<div class="activity-log-entry">' +
+            '<div class="event-header">' +
+                '<span class="event-timestamp">' + escHtml(ev.timestamp) + '</span>' +
+                ' <span class="event-user">' + escHtml(ev.user) + '</span>' +
+                ' &mdash; <span class="event-type">[' + escHtml(ev.eventType) + ']</span>' +
+                ' <span class="event-visibility">' + escHtml(visLabel) + '</span>' +
+            '</div>' +
+            '<div class="event-summary">' + escHtml(ev.summary) + '</div>' +
+            detail +
+        '</div>';
+    }
+
+    function openEventEntry(ref) {
+        const userName = currentUserName();
+        const relation = allRelations.find(function(x) { return x.referenceNumber === ref; });
+        // 'Relations-Resident' triggers EventEntryModal's Party A/Party B/
+        // Board checkbox set (matches its existing 'Dispute' branch);
+        // 'Relations' (unchanged) keeps the Resident/Board set for
+        // Management disputes. See EventEntryModal.js's own version
+        // history for the corresponding change this pairs with.
+        const eemMatterType = (relation && relation.matterType === 'Resident') ? 'Relations-Resident' : 'Relations';
+        EventEntryModal.open({
+            matterRef:  ref,
+            matterType: eemMatterType,
+            backendUrl: CONFIG.BACKEND_URL,
+            userName:   userName,
+            onSuccess:  function(event) { handleNewEvent(ref, event); },
+            onOutcomeUnknown: function() { loadAllEvents(ref); }
+        });
+    }
+
+    function handleNewEvent(ref, event) {
+        const html = renderEventEntry(event);
+        if (!_eventCache[ref]) _eventCache[ref] = [];
+        _eventCache[ref].unshift(event);
+
+        function prependTo(containerId) {
+            const container = document.getElementById(containerId);
+            if (!container) return;
+            const div = document.createElement('div');
+            div.innerHTML = html;
+            const emptyEl = container.querySelector('.pane-text');
+            if (emptyEl && emptyEl.parentElement === container) container.innerHTML = '';
+            container.insertBefore(div.firstChild, container.firstChild);
+        }
+
+        // First-party pane tag must match loadAllEvents(): 'Party A' for
+        // Resident-to-Resident disputes, 'Resident' for Management / untriaged.
+        const relForTag = allRelations.find(function(x) { return x.referenceNumber === ref; });
+        const residentTag = (relForTag && relForTag.matterType === 'Resident') ? 'Party A' : 'Resident';
+
+        prependTo('events-all-' + ref);
+        if (visMatch(event.visibility, residentTag)) prependTo('events-partyA-' + ref);
+        if (visMatch(event.visibility, 'Party B')) prependTo('events-partyB-' + ref);
+        if (visMatch(event.visibility, 'Board'))   prependTo('events-board-' + ref);
+    }
+
+    // ── RELATIONS CATEGORIES (for print/reference; no intake form here) ──
+
+    // ── REFRESH / RE-RENDER ───────────────────────────────────────────────
+
+    function refreshCard(ref, activityLog) {
+        console.log('refreshCard: fetching latest for ' + ref);
+        jsonp({ action: 'getRelationByRef', ref: ref }, function(data) {
+            console.log('refreshCard: getRelationByRef response', data);
+            if (!data.success || !data.relation) {
+                console.error('refreshCard: getRelationByRef did not return a relation -- falling back to activity log update only', data);
+                if (activityLog) updateActivityLog(ref, activityLog);
+                return;
+            }
+            var r = data.relation;
+            r._activityLoaded = true;  // getRelationByRef returns full activityLog, unlike the list endpoint
+            for (var i = 0; i < allRelations.length; i++) {
+                if (allRelations[i].referenceNumber === ref) { allRelations[i] = r; break; }
+            }
+            var card = document.getElementById('card-' + ref);
+            if (!card) { console.error('refreshCard: no card element found for id card-' + ref); return; }
+            var wasExpanded = card.classList.contains('expanded');
+            var wrapper = document.createElement('div');
+            wrapper.innerHTML = buildCard(r);
+            var newCard = wrapper.firstChild;
+            if (wasExpanded) newCard.classList.add('expanded');
+            if (card.parentNode) {
+                card.parentNode.replaceChild(newCard, card);
+                console.log('refreshCard: card replaced, new status = ' + r.status);
+            } else {
+                console.error('refreshCard: card has no parentNode, could not replace');
+            }
+            updateSummary(allRelations);
+        }, function(err) {
+            console.error('refreshCard: getRelationByRef request failed', err);
+            if (activityLog) updateActivityLog(ref, activityLog);
+        });
+    }
+
+    function renderCard(ref) {
+        var r = allRelations.find(function(x) { return x.referenceNumber === ref; });
+        if (!r) return;
+        var card = document.getElementById('card-' + ref);
+        var wasExpanded = card && card.classList.contains('expanded');
+        var wrapper = document.createElement('div');
+        wrapper.innerHTML = buildCard(r);
+        var newCard = wrapper.firstChild;
+        if (wasExpanded) newCard.classList.add('expanded');
+        if (card && card.parentNode) card.parentNode.replaceChild(newCard, card);
+    }
+
+    function renderLogEntries(entries) {
+        return entries.map(function(e) {
+            var isBoardLog = e.indexOf('[BOARD LOG]') !== -1;
+            var isInbound  = e.indexOf('[INBOUND]')   !== -1;
+            var isSystem   = e.indexOf('| SYSTEM |')  !== -1;
+            var isComment  = !isSystem;
+
+            var borderColor, pillBg, pillColor, pillLabel;
+            if (isBoardLog) {
+                borderColor = 'rgba(59,130,246,0.6)'; pillBg = 'rgba(59,130,246,0.3)'; pillColor = '#bfdbfe'; pillLabel = 'Board Log';
+            } else if (isInbound) {
+                borderColor = 'rgba(245,158,11,0.6)'; pillBg = 'rgba(245,158,11,0.3)'; pillColor = '#fde68a'; pillLabel = 'Inbound';
+            } else if (isComment) {
+                borderColor = 'rgba(168,85,247,0.6)'; pillBg = 'rgba(168,85,247,0.3)'; pillColor = '#e9d5ff'; pillLabel = 'Board Comment';
+            } else {
+                borderColor = 'rgba(255,255,255,0.15)'; pillBg = 'rgba(255,255,255,0.1)'; pillColor = 'rgba(255,255,255,0.6)'; pillLabel = 'System';
+            }
+
+            var pill = '<span style="display:inline-block;padding:1px 7px;border-radius:10px;font-size:0.68rem;font-weight:700;text-transform:uppercase;letter-spacing:0.05em;margin-right:6px;background:' + pillBg + ';color:' + pillColor + ';">' + pillLabel + '</span>';
+
+            var headerMatch = e.match(/^(\d{4}-\d{2}-\d{2} \d{2}:\d{2})\s*\|\s*([^|]+)\|\s*([\s\S]*)$/);
+            var metaLine = '';
+            var bodyText = e;
+            if (headerMatch) {
+                var ts    = headerMatch[1].trim();
+                var actor = headerMatch[2].trim();
+                var body  = headerMatch[3].trim();
+                var actorDisplay = actor === 'SYSTEM' ? '' : ' \u2014 ' + escHtml(actor);
+                metaLine = '<div style="font-size:0.75rem;color:var(--lake-muted);margin-bottom:3px;">' + pill + ts + actorDisplay + '</div>';
+                bodyText = body;
+            }
+
+            return '<div style="padding:6px 8px;border-bottom:1px solid rgba(255,255,255,0.06);border-left:3px solid ' + borderColor + ';margin-bottom:2px;background:rgba(255,255,255,0.03);">'
+                + metaLine
+                + '<div style="font-size:0.8rem;color:rgba(255,255,255,0.8);white-space:pre-wrap;">' + escHtml(bodyText) + '</div>'
+                + '</div>';
+        }).join('');
+    }
+
+    function updateActivityLog(ref, logText) {
+        const pane = document.getElementById('pane-sysevents-' + ref);
+        if (!pane) return;
+        const body = pane.querySelector('.accordion-body');
+        if (!body) return;
+        const entries = logText.split('\n\n').map(function(e) { return e.trim(); }).filter(Boolean).reverse();
+        body.innerHTML = entries.length
+            ? renderLogEntries(entries)
+            : '<div class="pane-text" style="opacity:0.7;">No system events recorded.</div>';
+    }
+
+    // ── UTILITY ───────────────────────────────────────────────────────────
+
+    function statusCardClass(status) {
+        return {
+            'Open':                   'status-open',
+            'Acknowledged':           'status-acknowledged',
+            'Under Review':           'status-under-review',
+            'Closed - Resolved':      'status-closed-resolved',
+            'Closed - Unresolved':    'status-closed-unresolved'
+        }[status] || 'status-open';
+    }
+
+    function statusPillClass(status) {
+        return {
+            'Open':                   'rel-pill-open',
+            'Acknowledged':           'rel-pill-acknowledged',
+            'Under Review':           'rel-pill-under-review',
+            'Closed - Resolved':      'rel-pill-closed-resolved',
+            'Closed - Unresolved':    'rel-pill-closed-unresolved'
+        }[status] || 'rel-pill-open';
+    }
+
+    function detailField(label, value, fullWidth) {
+        return '<div class="detail-field' + (fullWidth ? ' full-width' : '') + '">' +
+            '<div class="detail-label">' + escHtml(label) + '</div>' +
+            '<div class="detail-value">' + escHtml(value) + '</div>' +
+        '</div>';
+    }
+
+    function fmtDate(d) {
+        if (!d || isNaN(d)) return '—';
+        return d.toLocaleDateString('en-AU', { day: 'numeric', month: 'short', year: 'numeric' });
+    }
+    function fmtDateLong(d) {
+        if (!d || isNaN(d)) return '—';
+        return d.toLocaleDateString('en-AU', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+    }
+    function val(id) { var el = document.getElementById(id); return el ? el.value.trim() : ''; }
+    function escHtml(str) {
+        if (str === null || str === undefined) return '';
+        return String(str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    }
+    function visMatch(visibility, tag) {
+        if (!visibility) return false;
+        return visibility.split(',').map(function(v) { return v.trim(); }).indexOf(tag) !== -1;
+    }
+    function feedback(id, msg, ok) {
+        var el = document.getElementById(id);
+        if (!el) return;
+        el.textContent  = msg;
+        el.className    = 'save-feedback' + (ok === true ? ' success' : ok === false ? ' error' : '');
+        if (ok !== null && msg) setTimeout(function() { if (el.textContent === msg) el.textContent = ''; }, 5000);
+    }
+    function btnSending(fbId, btnEl, sendingText) {
+        if (btnEl) { btnEl._origText = btnEl.textContent; btnEl.textContent = (sendingText || 'Sending…'); btnEl.disabled = true; }
+        feedback(fbId, '', null);
+    }
+    function btnDone(fbId, btnEl, ok, msg, doneText) {
+        if (btnEl) { btnEl.textContent = btnEl._origText || btnEl.textContent; btnEl.disabled = false; }
+        var now = new Date();
+        var timeStr = now.toLocaleTimeString('en-AU', { hour: '2-digit', minute: '2-digit' });
+        var fullMsg = ok ? '✓ ' + (doneText || 'Sent') + ' — ' + timeStr : '✗ ' + msg;
+        feedback(fbId, fullMsg, ok);
+    }
+    function getSendBtn(fbId) {
+        var el = document.getElementById(fbId);
+        if (!el) return null;
+        var prev = el.previousElementSibling;
+        return (prev && prev.tagName === 'BUTTON') ? prev : null;
+    }
+    function currentUserName() {
+        return (window._sessionUser && window._sessionUser.name) ? window._sessionUser.name : 'Admin';
+    }
+
+    // ── PRINT FUNCTIONS ───────────────────────────────────────────────────
+
+    // Prints an HTML string through a hidden frame in this page -- no
+    // pop-up window (V1.3.1). Same method as RelationsChronicle V1.4.2.
+    function printInFrame(html, title) {
+        var old = document.getElementById('relPrintFrame');
+        if (old) old.remove();
+        var f = document.createElement('iframe');
+        f.id = 'relPrintFrame';
+        f.setAttribute('aria-hidden', 'true');
+        f.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden;';
+        document.body.appendChild(f);
+        var fw = f.contentWindow;
+        fw.document.open();
+        fw.document.write(html);
+        fw.document.close();
+        var prevTitle = document.title;
+        var restore = function() { document.title = prevTitle; };
+        document.title = title;
+        fw.addEventListener('afterprint', restore);
+        window.addEventListener('afterprint', restore);
+        // short wait so the frame has laid out (Safari needs it)
+        setTimeout(function() {
+            try { fw.focus(); fw.print(); }
+            catch (e) { restore(); alert('Could not open the print dialog. Please try again.'); }
+        }, 300);
+    }
+
+    function printRelationsStyles() {
+        return `
+            * { margin: 0; padding: 0; box-sizing: border-box; }
+            body { font-family: Arial, sans-serif; font-size: 11pt; color: #111; background: white; }
+            .print-header { border-bottom: 3px solid #0d9488; padding-bottom: 12px; margin-bottom: 20px; }
+            .print-village { font-size: 9pt; font-weight: 700; text-transform: uppercase; letter-spacing: 1px; color: #0d9488; margin-bottom: 4px; }
+            .print-title   { font-size: 16pt; font-weight: 700; color: #111; margin-bottom: 4px; }
+            .print-ref     { font-size: 10pt; color: #444; }
+            .print-confidential { font-size: 8pt; font-weight: 700; text-transform: uppercase; letter-spacing: 1px; color: #dc2626; float: right; margin-top: 6px; }
+            .status-badge  { display: inline-block; padding: 3px 10px; border-radius: 3px; font-size: 9pt; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px; margin-left: 10px; }
+            .rel-badge-open              { background: #ccfbf1; color: #0f766e; }
+            .rel-badge-acknowledged      { background: #bbf7d0; color: #047857; }
+            .rel-badge-under-review      { background: #fef3c7; color: #b45309; }
+            .rel-badge-closed-resolved   { background: #f1f5f9; color: #374151; }
+            .rel-badge-closed-unresolved { background: #f3f4f6; color: #374151; }
+            .section-title { font-size: 8pt; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px; color: #6b7280; border-bottom: 1px solid #e5e7eb; padding-bottom: 4px; margin: 16px 0 10px; }
+            .field-grid    { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 24px; margin-bottom: 8px; }
+            .field-full    { grid-column: 1 / -1; }
+            .field-label   { font-size: 8pt; font-weight: 700; color: #6b7280; text-transform: uppercase; letter-spacing: 0.3px; margin-bottom: 2px; }
+            .field-value   { font-size: 10pt; color: #111; line-height: 1.5; white-space: pre-wrap; }
+            .field-empty   { color: #9ca3af; font-style: italic; }
+            .party-block   { background: #f0fdfa; border: 1px solid #99f6e4; border-left: 4px solid #0d9488; padding: 10px 12px; border-radius: 3px; margin-bottom: 10px; }
+            .party-block .field-label { color: #0f766e; }
+            .content-block { background: #f8f9fa; border: 1px solid #e9ecef; border-left: 4px solid #0d9488; padding: 10px 12px; border-radius: 3px; margin-bottom: 10px; }
+            .copy-disclaimer { background: #fffbeb; border: 1px solid #fde68a; border-left: 4px solid #b45309; padding: 10px 12px; border-radius: 3px; margin-top: 20px; font-size: 9pt; color: #78350f; }
+            .copy-disclaimer .disclaimer-label { font-size: 8pt; font-weight: 700; text-transform: uppercase; letter-spacing: 0.6px; color: #b45309; margin-bottom: 3px; }
+            .activity-log-print { margin: 8px 0 16px 0; padding: 10px; background: #f8fafc; border-left: 3px solid #0d9488; }
+            .activity-log-entry-print { font-size: 8pt; font-family: monospace; padding: 3px 0; border-bottom: 1px solid #e5e7eb; color: #374151; white-space: pre-wrap; }
+            .activity-log-entry-print:last-child { border-bottom: none; }
+            .print-footer  { margin-top: 28px; padding-top: 10px; border-top: 1px solid #e5e7eb; font-size: 8pt; color: #374151; display: flex; justify-content: space-between; }
+            table  { width: 100%; border-collapse: collapse; font-size: 9.5pt; margin-top: 12px; }
+            thead  { background: #0d9488; color: white; }
+            th     { padding: 7px 8px; text-align: left; font-size: 8pt; text-transform: uppercase; letter-spacing: 0.4px; }
+            td     { padding: 6px 8px; border-bottom: 1px solid #e5e7eb; vertical-align: top; }
+            tr:nth-child(even) td { background: #f8fafc; }
+            .reg-overdue { color: #dc2626; font-weight: 700; }
+        `;
+    }
+
+    function printRelationsHeader(title, subtitle) {
+        return '<div class="print-header">'
+            + '<div class="print-confidential">Confidential</div>'
+            + '<div class="print-village">Lake Illawong Residential Village</div>'
+            + '<div class="print-title">' + title + '</div>'
+            + '<div class="print-ref">' + subtitle + '</div>'
+            + '</div>';
+    }
+
+    function printRelationsFooter() {
+        var now = new Date().toLocaleString('en-AU', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+        return '<div class="print-footer">'
+            + '<span>Lake Illawong Residential Village — Relations Register</span>'
+            + '<span>Printed ' + now + '</span>'
+            + '</div>';
+    }
+
+    function relationsFieldRow(label, value, full) {
+        var v = value ? escHtml(value) : '<span class="field-empty">—</span>';
+        return '<div class="field-group' + (full ? ' field-full' : '') + '">'
+            + '<div class="field-label">' + label + '</div>'
+            + '<div class="field-value">' + v + '</div>'
+            + '</div>';
+    }
+
+    function showRelationsPrintDialog(ref) {
+        var r = allRelations.find(function(x) { return x.referenceNumber === ref; });
+        if (!r) { alert('Dispute record not found.'); return; }
+        var isResident = r.matterType === 'Resident';
+
+        var existing = document.getElementById('relationsPrintDialog');
+        if (existing) existing.remove();
+
+        var dialog = document.createElement('div');
+        dialog.id = 'relationsPrintDialog';
+        dialog.style.cssText = 'position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,0.7);z-index:9999;display:flex;align-items:center;justify-content:center;';
+        dialog.innerHTML = '<div style="background:var(--theme-bg-2,#1e3a8a);border:1px solid rgba(255,255,255,0.2);border-radius:2px;padding:32px;max-width:400px;width:90%;text-align:center;">'
+            + '<div style="color:white;font-size:1.1rem;font-weight:600;margin-bottom:8px;">Print Dispute Record</div>'
+            + '<div style="color:rgba(255,255,255,0.7);font-size:0.85rem;margin-bottom:24px;">' + escHtml(ref) + '</div>'
+            + '<button id="rpb-full" style="display:block;width:100%;padding:12px;margin-bottom:10px;background:rgba(255,255,255,0.15);border:1px solid rgba(255,255,255,0.3);border-radius:2px;color:white;font-size:0.95rem;font-weight:600;cursor:pointer;">'
+            + '&#128424; Print Full Record'
+            + '<div style="font-size:0.78rem;font-weight:400;color:rgba(255,255,255,0.6);margin-top:3px;">All sections — Board only.</div>'
+            + '</button>'
+            + '<button id="rpb-partyA" style="display:block;width:100%;padding:12px;margin-bottom:10px;background:rgba(255,255,255,0.08);border:1px solid rgba(255,255,255,0.2);border-radius:2px;color:white;font-size:0.95rem;font-weight:600;cursor:pointer;">'
+            + '&#128196; Print ' + escHtml(partyALabel(r)) + ' Copy'
+            + '</button>'
+            + (isResident ? '<button id="rpb-partyB" style="display:block;width:100%;padding:12px;margin-bottom:20px;background:rgba(255,255,255,0.08);border:1px solid rgba(255,255,255,0.2);border-radius:2px;color:white;font-size:0.95rem;font-weight:600;cursor:pointer;">'
+            + '&#128196; Print Party B Copy'
+            + '</button>' : '<div style="margin-bottom:10px;"></div>')
+            + '<button id="rpb-cancel" style="background:none;border:none;color:rgba(255,255,255,0.5);cursor:pointer;font-size:0.85rem;">Cancel</button>'
+            + '</div>';
+        document.body.appendChild(dialog);
+
+        document.getElementById('rpb-full').addEventListener('click', function() {
+            // Full Record print includes System Events (activityLog),
+            // which is stripped from the bulk list response and only
+            // populated once a card's been expanded (see toggleCard()).
+            // Fetch fresh first if this card was never expanded, so the
+            // printed record is accurate rather than silently blank.
+            if (!r._activityLoaded) {
+                dialog.remove();
+                jsonp({ action: 'getRelationByRef', ref: ref }, function(data) {
+                    if (data.success && data.relation) {
+                        data.relation._activityLoaded = true;
+                        for (var i = 0; i < allRelations.length; i++) {
+                            if (allRelations[i].referenceNumber === ref) { allRelations[i] = data.relation; break; }
+                        }
+                    }
+                    doRelationsPrint(ref, 'full');
+                }, function() { doRelationsPrint(ref, 'full'); });
+            } else {
+                doRelationsPrint(ref, 'full');
+            }
+        });
+        document.getElementById('rpb-partyA').addEventListener('click', function() { doRelationsPrint(ref, 'partyA'); });
+        if (isResident) document.getElementById('rpb-partyB').addEventListener('click', function() { doRelationsPrint(ref, 'partyB'); });
+        document.getElementById('rpb-cancel').addEventListener('click', function() { dialog.remove(); });
+    }
+
+    function doRelationsPrint(ref, printType) {
+        var dlg = document.getElementById('relationsPrintDialog');
+        if (dlg) dlg.remove();
+
+        var r = allRelations.find(function(x) { return x.referenceNumber === ref; });
+        if (!r) { alert('Dispute record not found.'); return; }
+        var isResident = r.matterType === 'Resident';
+
+        var isFull   = printType === 'full';
+        var isPartyA = printType === 'partyA';
+        var isPartyB = printType === 'partyB';
+
+        var statusBadgeClass = {
+            'Open':                   'rel-badge-open',
+            'Acknowledged':           'rel-badge-acknowledged',
+            'Under Review':           'rel-badge-under-review',
+            'Closed - Resolved':      'rel-badge-closed-resolved',
+            'Closed - Unresolved':    'rel-badge-closed-unresolved'
+        }[r.status] || 'rel-badge-open';
+
+        var fmtD = function(dateStr) {
+            if (!dateStr) return '—';
+            var dt = new Date(dateStr);
+            return isNaN(dt) ? dateStr : dt.toLocaleDateString('en-AU', { day: 'numeric', month: 'long', year: 'numeric' });
+        };
+
+        var partyABlock = '<div class="section-title">' + escHtml(partyALabel(r)) + '</div>'
+            + '<div class="party-block"><div class="field-grid">'
+            + relationsFieldRow('Name', r.partyAName, false)
+            + relationsFieldRow('Unit', r.partyAUnit, false)
+            + (isFull || isPartyA ? relationsFieldRow('Email', r.partyAEmail, false) + relationsFieldRow('Mobile', r.partyAMobile, false) : '')
+            + '</div></div>';
+
+        var partyBBlock = (isResident && r.partyBName)
+            ? '<div class="section-title">Party B</div>'
+              + '<div class="party-block"><div class="field-grid">'
+              + relationsFieldRow('Name', r.partyBName, false)
+              + relationsFieldRow('Unit', r.partyBUnit, false)
+              + (isFull || isPartyB ? relationsFieldRow('Email', r.partyBEmail, false) + relationsFieldRow('Mobile', r.partyBMobile, false) : '')
+              + '</div></div>'
+            : '';
+
+        var timelineBlock = '<div class="section-title">Timeline</div>'
+            + '<div class="field-grid">'
+            + relationsFieldRow('Logged',            fmtD(r.loggedAt), false)
+            + relationsFieldRow('Logged By',          r.loggedBy, false)
+            + relationsFieldRow('Dispute Type',        r.matterType === 'Management' ? 'Resident-to-Management' : r.matterType === 'Resident' ? 'Resident-to-Resident' : 'Untriaged', false)
+            + relationsFieldRow('Triaged',            r.triagedAt ? fmtD(r.triagedAt) + ' by ' + (r.triagedBy || '') : 'Not yet triaged', false)
+            + relationsFieldRow('Review Due',         fmtD(r.reviewDue), false)
+            + relationsFieldRow('Process Statement',  r.processStatementAt ? fmtD(r.processStatementAt) : '—', false)
+            + relationsFieldRow('Resolved',           r.resolvedAt ? fmtD(r.resolvedAt) : '—', false)
+            + relationsFieldRow('Closed',             r.closedAt ? fmtD(r.closedAt) : '—', false)
+            + '</div>';
+
+        // Internal-only, full record only
+        var descBlock = (isFull && r.description)
+            ? '<div class="section-title">Description (raw, internal only)</div>'
+              + '<div class="content-block"><div class="field-value">' + escHtml(r.description) + '</div></div>'
+            : '';
+        var supportBlockFull = isFull
+            ? (r.desiredOutcome  ? '<div class="section-title">Desired Outcome</div><div class="content-block"><div class="field-value">' + escHtml(r.desiredOutcome) + '</div></div>' : '')
+            + (r.previousActions ? '<div class="section-title">Previous Actions</div><div class="content-block"><div class="field-value">' + escHtml(r.previousActions) + '</div></div>' : '')
+            + (r.location        ? '<div class="section-title">Location</div><div class="content-block"><div class="field-value">' + escHtml(r.location) + '</div></div>' : '')
+            + (r.peopleInvolved  ? '<div class="section-title">People Involved</div><div class="content-block"><div class="field-value">' + escHtml(r.peopleInvolved) + '</div></div>' : '')
+            : '';
+
+        // Issue Detail -- Resident-to-Resident only, shown to all print types
+        var issueDetailBlock = (isResident && r.issueDetail)
+            ? '<div class="section-title">Issue Detail</div>'
+              + '<div class="content-block" style="border-left-color:#6366f1;">'
+              + '<div class="field-value">' + escHtml(r.issueDetail) + '</div></div>'
+            : '';
+
+        var psBlock = r.processStatement
+            ? '<div class="section-title">Board Process Statement</div><div class="content-block"><div class="field-value">' + escHtml(r.processStatement) + '</div></div>'
+            : '';
+        var resBlock = r.resolutionSummary
+            ? '<div class="section-title">Resolution Summary' + (r.earlyResolution ? ' (Early Resolution)' : '') + '</div>'
+              + '<div class="content-block" style="border-left-color:#10b981;"><div class="field-value">' + escHtml(r.resolutionSummary) + '</div></div>'
+            : '';
+        var cnBlock = r.closureNotes
+            ? '<div class="section-title">Closure Notes</div><div class="content-block" style="border-left-color:#f97316;"><div class="field-value">' + escHtml(r.closureNotes) + '</div></div>'
+            : '';
+
+        var activityBlock = '';
+        if (isFull && r.activityLog) {
+            var allEntries = r.activityLog.split('\n\n').map(function(e) { return e.trim(); }).filter(Boolean).reverse();
+            if (allEntries.length > 0) {
+                activityBlock = '<div class="section-title">System Events</div><div class="activity-log-print">'
+                    + allEntries.map(function(e) { return '<div class="activity-log-entry-print">' + escHtml(e) + '</div>'; }).join('')
+                    + '</div>';
+            }
+        }
+
+        var cachedEvents = _eventCache[ref] || [];
+        function renderPrintEvent(ev) {
+            var isEmail = ['Email Received', 'Email Sent'].indexOf(ev.eventType) !== -1;
+            var detail = '';
+            if (isEmail) {
+                if (ev.emailDate)    detail += '<div class="field-label" style="margin:4px 0 1px;">Date: '    + escHtml(ev.emailDate)    + '</div>';
+                if (ev.emailFrom)    detail += '<div class="field-label" style="margin:1px 0;">From: '       + escHtml(ev.emailFrom)    + '</div>';
+                if (ev.emailTo)      detail += '<div class="field-label" style="margin:1px 0;">To: '         + escHtml(ev.emailTo)      + '</div>';
+                if (ev.emailSubject) detail += '<div class="field-label" style="margin:1px 0 4px;">Subject: ' + escHtml(ev.emailSubject) + '</div>';
+            } else if (ev.reference) {
+                detail += '<div class="field-label" style="margin:4px 0;">Ref: ' + escHtml(ev.reference) + '</div>';
+            }
+            if (ev.extendedNotes) detail += '<div style="font-style:italic;color:#4b5563;margin-top:4px;">' + escHtml(ev.extendedNotes) + '</div>';
+            var printVisLabel = (ev.visibility || '').split(',').map(function(v) { return v.trim(); }).join(' + ');
+            return '<div class="activity-log-entry-print" style="padding:6px 0;">'
+                + '<span style="color:#0d9488;font-weight:600;">' + escHtml(ev.timestamp) + '</span>'
+                + ' &mdash; <span style="font-weight:600;">' + escHtml(ev.user) + '</span>'
+                + ' [' + escHtml(ev.eventType) + ']'
+                + ' <span style="font-size:7.5pt;background:#e5e7eb;padding:1px 4px;border-radius:2px;">' + escHtml(printVisLabel) + '</span>'
+                + '<div style="margin-top:3px;">' + escHtml(ev.summary) + '</div>'
+                + detail + '</div>';
+        }
+
+        var partyAEvents = cachedEvents.filter(function(e) { return visMatch(e.visibility, isResident ? 'Party A' : 'Resident'); });
+        var partyAEventsBlock = (isFull || isPartyA) && partyAEvents.length
+            ? '<div class="section-title">' + escHtml(partyALabel(r)) + ' Events</div><div class="activity-log-print">' + partyAEvents.map(renderPrintEvent).join('') + '</div>'
+            : '';
+        var partyBEvents = cachedEvents.filter(function(e) { return visMatch(e.visibility, 'Party B'); });
+        var partyBEventsBlock = isResident && (isFull || isPartyB) && partyBEvents.length
+            ? '<div class="section-title">Party B Events</div><div class="activity-log-print">' + partyBEvents.map(renderPrintEvent).join('') + '</div>'
+            : '';
+        var allEventsBlock = isFull && cachedEvents.length
+            ? '<div class="section-title">All Events</div><div class="activity-log-print">' + cachedEvents.map(renderPrintEvent).join('') + '</div>'
+            : isFull
+              ? '<div class="section-title">All Events</div><div class="activity-log-print"><div class="activity-log-entry-print" style="color:#6b7280;font-style:italic;">No events recorded. Open the dispute card to load events before printing.</div></div>'
+              : '';
+        var boardEvents = cachedEvents.filter(function(e) { return visMatch(e.visibility, 'Board'); });
+        var boardNotesBlock = isFull && boardEvents.length
+            ? '<div class="section-title">Board Notes</div><div class="activity-log-print">' + boardEvents.map(renderPrintEvent).join('') + '</div>'
+            : '';
+
+        var printTitle = isFull ? 'Relations Record' : (isPartyA ? partyALabel(r) + ' Copy' : 'Party B Copy');
+        // Disclaimer -- states plainly that this is a personal extract,
+        // not the complete file, without naming the internal category
+        // names (All Events, System Events, Board Notes) that a party
+        // has no framework to interpret and that read as "what are they
+        // hiding" rather than as useful information. Repositioned to the
+        // bottom of the record (was directly under the header) -- Tony's
+        // point: a disclaimer belongs after the content it qualifies,
+        // not before it's even been seen.
+        var partyCopyBanner = !isFull
+            ? '<div class="copy-disclaimer"><div class="disclaimer-label">Disclaimer</div>'
+              + 'This is your personal copy of the record, prepared for ' + escHtml(isPartyA ? partyALabel(r) : 'Party B')
+              + '. The Board retains the complete case file.</div>'
+            : '';
+
+        var html = '<!DOCTYPE html><html><head><meta charset="UTF-8">'
+            + '<title>' + printTitle + ' — ' + escHtml(ref) + '</title>'
+            + '<style>' + printRelationsStyles() + '</style></head><body>'
+            + printRelationsHeader(
+                printTitle + ' <span class="status-badge ' + statusBadgeClass + '">' + escHtml(statusDisplayLabel(r)) + '</span>',
+                escHtml(ref)
+              )
+            + partyABlock + partyBBlock
+            + timelineBlock
+            + descBlock + supportBlockFull
+            + issueDetailBlock
+            + psBlock + resBlock + cnBlock
+            + partyAEventsBlock + partyBEventsBlock
+            + allEventsBlock + boardNotesBlock
+            + activityBlock
+            + partyCopyBanner
+            + printRelationsFooter()
+            + '</body></html>';
+
+        printInFrame(html, printTitle + ' — ' + ref);
+    }
+
+    function printRelationsRegister() {
+        var statusFilter  = document.getElementById('filterStatus').value;
+        var overdueFilter = document.getElementById('filterOverdue').value;
+        var list = allRelations.slice();
+        if (statusFilter)                list = list.filter(function(r) { return r.status === statusFilter; });
+        if (overdueFilter === 'overdue') list = list.filter(function(r) { return isOverdue(r); });
+
+        if (list.length === 0) { alert('No disputes match the current filter — nothing to print.'); return; }
+
+        var now = new Date().toLocaleDateString('en-AU', { day: 'numeric', month: 'short', year: 'numeric' });
+        var filterLabel  = statusFilter ? statusFilter + ' disputes' : 'All disputes';
+        var overdueLabel = overdueFilter === 'overdue' ? ' — Overdue only' : '';
+
+        var fmtD = function(dateStr) {
+            if (!dateStr) return '—';
+            var dt = new Date(dateStr);
+            return isNaN(dt) ? dateStr : dt.toLocaleDateString('en-AU', { day: 'numeric', month: 'short', year: 'numeric' });
+        };
+
+        var rows = list.map(function(r) {
+            var overdueMark = isOverdue(r) ? ' <span class="reg-overdue">OVERDUE</span>' : '';
+            var typeLabel = r.matterType === 'Management' ? 'Management' : r.matterType === 'Resident' ? 'Resident' : 'Untriaged';
+            return '<tr>'
+                + '<td>' + escHtml(r.referenceNumber) + '</td>'
+                + '<td>' + typeLabel + '</td>'
+                + '<td>' + escHtml(r.partyAName) + (r.partyAUnit ? ' (' + escHtml(r.partyAUnit) + ')' : '') + '</td>'
+                + '<td>' + escHtml(r.partyBName || '—') + (r.partyBUnit ? ' (' + escHtml(r.partyBUnit) + ')' : '') + '</td>'
+                + '<td>' + escHtml(statusDisplayLabel(r)) + overdueMark + '</td>'
+                + '<td>' + fmtD(r.loggedAt) + '</td>'
+                + '<td>' + fmtD(r.reviewDue) + '</td>'
+                + '</tr>';
+        }).join('');
+
+        var html = '<!DOCTYPE html><html><head><meta charset="UTF-8">'
+            + '<title>Relations Register — ' + now + '</title>'
+            + '<style>' + printRelationsStyles() + '</style></head><body>'
+            + printRelationsHeader(
+                'Relations Register',
+                filterLabel + overdueLabel + '   |   as at ' + now + '   |   ' + list.length + ' record' + (list.length !== 1 ? 's' : '')
+              )
+            + '<table><thead><tr>'
+            + '<th>Reference</th><th>Type</th><th>Party A</th><th>Party B</th><th>Status</th><th>Logged</th><th>Review Due</th>'
+            + '</tr></thead>'
+            + '<tbody>' + rows + '</tbody>'
+            + '</table>'
+            + printRelationsFooter()
+            + '</body></html>';
+
+        printInFrame(html, 'Relations Register — ' + now);
+    }
+</script>
+</body>
+</html>
