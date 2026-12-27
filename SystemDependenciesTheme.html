@@ -1,0 +1,537 @@
+<!-- TRIAL COPY of SystemDependencies.html using lake.css + theme.js. SystemDependenciesTheme V1.0.0 (27 Dec 2026). Reads live data; changes nothing. The live page is unchanged. -->
+<!--
+  V1.5.0 (Nov 2026, tidy-up): Added the 'operations' portal colour for the Operations Portal modules (the field, admin and sysadmin colours stay so old data still displays). Nothing else changed. 
+  (Older history follows in the header block below.)
+-->
+<!--
+  V1.5.0 (Nov 2026, tidy-up): Role tag renamed to System-Admin (the disused portal tags are gone from this module). Logo, title and subtitle now follow the Design System header standard. 
+  (Older history follows in the header block below.)
+-->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>System Dependencies - Lake Illawong</title>
+    <!--
+    =====================================================================
+    LAKE ILLAWONG - SYSTEM DEPENDENCIES
+    =====================================================================
+    PURPOSE: Dynamic architecture mapping and dependency tracking
+    PORTAL: SysAdmin Portal
+    VERSION: V1.4.0
+    LAST UPDATED: November 2026
+    DESIGN SYSTEM: Lake Illawong Unified v2.0
+    - Glass-morphism throughout (converted from white card design)
+    - JS-generated inline styles updated to glass equivalents
+    - Modals retain white background (popup detail views)
+    AUTHENTICATION: Shared session + role check (SysAdmin-Portal or Developer), see V1.3.0
+    BACKEND: SystemServices.js (getCompleteDependencyMap) -- corrected
+    from "SystemDependencies backend", confirmed via direct inspection.
+    SystemServices.js was renamed from PasswordManager V1.1 (May 2026)
+    and is also the backend behind SystemLogs.html.
+
+    CHANGES IN V1.3.0 (Nov 2026):
+    - CHANGED: Access control. The old guard only checked that
+      portalSysAdminVerified existed, which under the shared session no longer
+      proves a role (a signed-in resident would pass), and this page lists
+      every backend URL. Now uses the shared session and
+      VerificationModal.checkAccess (V2.2.1+): SysAdmin-Portal or Developer
+      only. Anyone else sees Access Not Authorised and nothing loads. The role
+      check runs on every load. Added ?portal=operations (Back goes to the
+      Operations Portal). Add VerificationModal.js (included). Map display
+      and wording unchanged.
+
+    CHANGES IN V1.2.0 (Nov 2026):
+    - CHANGED: API reliability -- transport moved to the shared
+      ApiClient.js (add <script src="ApiClient.js"> alongside this page).
+      getCompleteDependencyMap is a read, so it now retries automatically
+      (3 retries, 2s/4s/6s, 30s per attempt) and the loading text shows
+      "Connection slow, retrying... (n/4)". Previously a single attempt
+      with a 10-second limit, which a cold-starting backend could miss.
+      Map display and wording unchanged.
+
+    CHANGES IN V1.1.2 (Aug 2026):
+    - Removed all Version and Quota display (backend cards' badges, the
+      detail modal's Version/Quota rows, the URL-copy list's version
+      badge, and the "Most Used Backend" summary tile's version suffix)
+      -- both columns are being removed from the BackendAPIs sheet.
+      Quota never had real value on this page (nobody checks an
+      architecture-mapping tool to look up an email quota -- wrong page
+      for that data regardless of accuracy). Version was a manually
+      maintained duplicate of a fact each backend's own testConnection
+      response already knows authoritatively, and drifted stale
+      repeatedly in practice. A live testConnection-based version
+      lookup may replace this display in a future pass -- not built
+      here, this change only removes references to the departing sheet
+      columns so nothing renders "undefined" once they're gone.
+    - Status and Frontends remain in the detail modal (now a clean 2-up
+      grid instead of 4).
+
+    CHANGES IN V1.1.1 (Aug 2026):
+    - FIXED: System-wide JSONP audit -- loadSystemDependencies() had no
+      settled-guard between its timeout and success paths. A genuinely
+      late cold-start response arriving after the timeout already
+      removed the script tag would throw trying to remove it a second
+      time (this file uses a fixed, non-randomized callback name, so the
+      "callback is not defined" symptom seen elsewhere in this sweep
+      doesn't apply here -- this is the double-removeChild variant of
+      the same underlying race). No functional change to the dependency
+      map display.
+    - Corrected header BACKEND reference (see above).
+
+    CHANGE LOG
+    - V1.1.0 (May 2026): Glass-morphism conversion. All static CSS and
+                         JS-generated inline styles updated to glass.
+                         Header divider added. Back button standardised
+                         to portal-back-btn. All JS logic unchanged.
+    =====================================================================
+    -->
+    <link rel="stylesheet" href="lake.css">
+    <script src="theme.js"></script>
+    <style>
+        /* Only what is special to System Dependencies. Everything else is in lake.css. */
+        #loading-indicator { display: flex; flex-direction: column; align-items: center; padding: 60px; }
+        .nav-tabs { justify-content: center; }
+        .tab-content { display: none; }
+        .tab-content.active { display: block; }
+        .section-title { margin-bottom: 6px; font-size: 1.2rem; font-weight: 700; }
+        .section-desc { margin-bottom: 20px; font-size: 0.9rem; color: var(--lake-muted); }
+        .search-bar { margin-bottom: 20px; }
+        .search-bar .glass-input { width: 100%; }
+        .backends-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(400px, 100%), 1fr)); gap: 14px; }
+        .backend-card, .url-card { min-width: 0; padding: 18px; cursor: pointer; overflow-wrap: anywhere; background: var(--lake-glass); border: 1px solid var(--lake-line); border-radius: var(--lake-radius); }
+        .backend-card:hover, .url-card:hover { background: var(--lake-glass-strong); border-color: var(--lake-line-hover); }
+        .backend-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; margin-bottom: 12px; }
+        .backend-name { margin-bottom: 4px; font-size: 1.1rem; font-weight: 700; }
+        .backend-description, .url-note { font-size: 0.875rem; color: var(--lake-muted); }
+        .backend-stats { flex: none; min-width: 60px; text-align: center; }
+        .backend-stats .stat-label { margin: 2px 0 0; }
+        .backend-meta { display: flex; flex-wrap: wrap; gap: 6px; }
+        .meta-badge.badge { max-width: 100%; color: #fff; white-space: normal; overflow-wrap: anywhere; }
+        .meta-badge.plain { background: var(--lake-glass-strong); }
+        .url-text { margin-top: 10px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.72rem; color: var(--lake-muted); }
+        .url-list { display: flex; flex-direction: column; gap: 12px; }
+        .url-box { margin: 10px 0 8px; padding: 10px; font-family: monospace; font-size: 0.72rem; word-break: break-all; background: rgba(0,0,0,0.2); border-radius: var(--lake-radius); }
+        .most-used { padding: 20px; background: var(--lake-glass); border: 1px solid var(--lake-line); border-left: 4px solid var(--theme-link, #bfdbfe); border-radius: var(--lake-radius); overflow-wrap: anywhere; }
+        .last-updated { margin-top: 24px; padding-top: 16px; text-align: center; font-size: 0.85rem; color: var(--lake-muted); border-top: 1px solid var(--lake-line); }
+        .modal-content { max-width: 600px; overflow-wrap: anywhere; }
+        .dep-row { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 8px; padding: 10px 14px; font-weight: 600; background: #f8fafc; border-radius: var(--lake-radius); }
+        .dep-facts { display: flex; flex-wrap: wrap; gap: 8px 24px; margin-bottom: 18px; }
+        .modal-url { margin-bottom: 18px; padding: 12px; font-family: monospace; font-size: 0.75rem; word-break: break-all; background: #f8fafc; }
+        .dep-heading { display: block; margin-bottom: 12px; }
+        @media (max-width: 600px) {
+            .main-content.glass-panel { padding: 0; background: none; border: 0; backdrop-filter: none; }
+        }
+    </style>
+</head>
+<body style="display:none">
+    <div class="container w-wide">
+
+        <!-- HEADER -->
+        <div class="header">
+            <div class="header-content">
+                <div class="logo-container">
+                    <img src="logo.png" alt="Lake Illawong Logo" class="logo-image">
+                </div>
+                <div class="header-text">
+                    <h1 class="header-title">System Dependencies</h1>
+                    <p class="header-subtitle">Dynamic Architecture Mapping &amp; Dependency Tracking</p>
+                </div>
+            </div>
+            <div class="header-divider"></div>
+        </div>
+
+        <!-- BACK BUTTON -->
+        <button class="btn-back-glass" onclick="window.location.href=PORTAL_PAGE">&#8592; Back to Portal</button>
+
+        <!-- LOADING -->
+        <div id="loading-indicator">
+            <div class="loading-spinner"></div>
+            <p style="margin-top:20px; font-weight:600;">Loading System Dependencies...</p>
+        </div>
+
+        <!-- MAIN CONTENT -->
+        <div id="main-content" style="display:none;">
+
+            <div class="nav-tabs">
+                <button class="tab-btn active" onclick="switchTab('backend-impact')">Backend Impact</button>
+                <button class="tab-btn" onclick="switchTab('frontend-deps')">Frontend Dependencies</button>
+                <button class="tab-btn" onclick="switchTab('url-reference')">URL Reference</button>
+                <button class="tab-btn" onclick="switchTab('system-map')">System Map</button>
+            </div>
+
+            <div class="glass-panel main-content">
+                <div id="backend-impact" class="tab-content active">
+                    <div class="section-title">&#128295; Backend Impact Analysis</div>
+                    <p class="section-desc">Click any backend to see which frontends depend on it.</p>
+                    <div class="search-bar">
+                        <input type="text" id="backend-search" class="glass-input" placeholder="Search backends...">
+                    </div>
+                    <div id="backends-grid" class="backends-grid"></div>
+                </div>
+
+                <div id="frontend-deps" class="tab-content">
+                    <div class="section-title">&#128421; Frontend Dependencies</div>
+                    <p class="section-desc">View what backends each frontend module depends on.</p>
+                    <div class="search-bar">
+                        <input type="text" id="frontend-search" class="glass-input" placeholder="Search frontends...">
+                    </div>
+                    <div id="frontends-grid" class="backends-grid"></div>
+                </div>
+
+                <div id="url-reference" class="tab-content"></div>
+                <div id="system-map" class="tab-content"></div>
+            </div>
+        </div>
+
+    </div>
+
+    <script src="ApiClient.js"></script>
+    <script src="VerificationModal.js"></script>
+    <script>
+// SESSION GUARD + ROLE CHECK. Shared session; role check runs on every load.
+        // ?portal=operations -> Operations Portal; otherwise SysAdminPortal.html as before.
+        const IN_OPERATIONS = new URLSearchParams(window.location.search).get('portal') === 'operations';
+        const PORTAL_PAGE = IN_OPERATIONS ? 'OperationsPortal.html' : 'SysAdminPortal.html';
+        const ALLOWED_ROLES = ['System-Admin'];
+
+        function showDenied(name) {
+            document.body.style.display = '';
+            document.body.innerHTML =
+                '<div style="display:flex;align-items:center;justify-content:center;min-height:100vh;' +
+                'background:linear-gradient(135deg,var(--theme-bg-1,#1e40af),var(--theme-bg-2,#1e3a8a));padding:20px;">' +
+                '<div style="background:rgba(255,255,255,0.08);backdrop-filter:blur(15px);' +
+                'border:1px solid rgba(255,255,255,0.15);border-radius:2px;padding:40px;max-width:450px;' +
+                'width:100%;text-align:center;color:white;font-family:-apple-system,BlinkMacSystemFont,\'Segoe UI\',Roboto,sans-serif;">' +
+                '<div style="font-size:3rem;margin-bottom:16px;">&#128683;</div>' +
+                '<h2 style="font-size:1.4rem;font-weight:600;margin-bottom:12px;">Access Not Authorised</h2>' +
+                '<p style="color:rgba(255,255,255,0.8);margin-bottom:8px;">Verified as: <strong style="color:white;">' +
+                String(name || '').replace(/&/g, '&amp;').replace(/</g, '&lt;') + '</strong></p>' +
+                '<p style="color:rgba(255,255,255,0.7);font-size:0.9rem;margin-bottom:28px;">' +
+                'Your account does not have access to System Dependencies. Please contact management if you believe this is an error.</p>' +
+                '<button onclick="window.location.href=\'' + PORTAL_PAGE + '\'" ' +
+                'style="background:rgba(255,255,255,0.08);backdrop-filter:blur(15px);border:1px solid rgba(255,255,255,0.15);' +
+                'color:white;padding:10px 22px;border-radius:2px;font-weight:600;cursor:pointer;font-size:0.9rem;min-height:44px;">' +
+                'Back to Portal</button></div></div>';
+        }
+
+        let accessOk = false, domReady = false, pageStarted = false;
+        function maybeStartPage() {
+            if (accessOk && domReady && !pageStarted) {
+                pageStarted = true;
+                loadSystemDependencies();
+            }
+        }
+
+        const alreadyVerified = VerificationModal.init({
+            moduleName: 'System Dependencies',
+            sessionKey: IN_OPERATIONS ? 'portalOperationsVerified' : 'portalSysAdminVerified',
+            storageType: 'local',
+            expiryDays: 30,
+            onSuccess: function(userData) {
+                if (!VerificationModal.checkAccess(ALLOWED_ROLES).ok) {
+                    showDenied(userData && userData.name);
+                    return;
+                }
+                document.body.style.display = '';
+                accessOk = true;
+                maybeStartPage();
+            }
+        });
+        if (!alreadyVerified) {
+            window.location.href = PORTAL_PAGE;
+        }
+
+        const CONFIG = {
+            BACKEND_URL: 'https://script.google.com/macros/s/AKfycbyu0RdVfmlQEnr1wi5tfkPi-tGNLzKcs5H3R9DAnKXzZROwqEPhnCvpNq3CsjKGeaxXwA/exec',
+            TIMEOUT: 30000
+        };
+
+        let systemData = null;
+
+        const PORTAL_COLORS = {
+            'System': '#6b7280', 'residents': '#10b981', 'zonerep': '#f59e0b',
+            'operations': '#3b82f6', 'field': '#ef4444', 'admin': '#0e7490', 'sysadmin': '#ec4899', 'system/utility': '#6b7280'
+        };
+
+        function esc(v) {
+            return String(v === undefined || v === null ? '' : v).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
+        }
+
+        function loadSystemDependencies() {
+            showLoading(true);
+            const loadingText = document.querySelector('#loading-indicator p');
+            const originalText = loadingText ? loadingText.textContent : '';
+
+            if (typeof ApiClient === 'undefined') {
+                showError('ApiClient.js is not loaded.');
+                showLoading(false);
+                return;
+            }
+
+            ApiClient.call(CONFIG.BACKEND_URL, 'getCompleteDependencyMap', {}, {
+                timeout: CONFIG.TIMEOUT,
+                onRetry: function(info) {
+                    if (loadingText) loadingText.textContent = 'Connection slow, retrying... (' + (info.attempt + 1) + '/' + info.maxAttempts + ')';
+                }
+            }).then(function(response) {
+                if (loadingText) loadingText.textContent = originalText;
+                if (response.success) { systemData = response; initializeUI(); }
+                else { showError('Error loading dependencies: ' + response.error); }
+                showLoading(false);
+            }, function() {
+                if (loadingText) loadingText.textContent = originalText;
+                showError('Failed to load system dependencies after several attempts. Please check your connection and refresh the page to try again.');
+                showLoading(false);
+            });
+        }
+
+        function showLoading(show) {
+            const loadingDiv = document.getElementById('loading-indicator');
+            const mainContent = document.getElementById('main-content');
+            if (loadingDiv) loadingDiv.style.display = show ? 'flex' : 'none';
+            if (mainContent) mainContent.style.display = show ? 'none' : 'block';
+        }
+
+        function showError(message) { alert('Warning: ' + message); }
+
+        function initializeUI() {
+            if (!systemData) return;
+            renderBackendImpact(systemData.backends);
+            renderFrontendDeps(systemData.frontends);
+            renderURLReference(systemData.backends);
+            renderSystemMap(systemData);
+            setupSearch();
+            const lastUpdated = document.createElement('div');
+            lastUpdated.className = 'last-updated';
+            lastUpdated.textContent = `Last updated: ${new Date(systemData.generated_at).toLocaleString()}`;
+            document.querySelector('.main-content').appendChild(lastUpdated);
+        }
+
+        function switchTab(tabId) {
+            document.querySelectorAll('.tab-content').forEach(c => c.classList.remove('active'));
+            document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+            const selectedTab = document.getElementById(tabId);
+            if (selectedTab) selectedTab.classList.add('active');
+            event.target.classList.add('active');
+        }
+
+        function renderBackendImpact(backends) {
+            const grid = document.getElementById('backends-grid');
+            if (!grid) return;
+            grid.innerHTML = '';
+            if (!backends || backends.length === 0) {
+                grid.innerHTML = '<p style="grid-column:1/-1; text-align:center; color:var(--lake-muted);">No backends found.</p>';
+                return;
+            }
+            backends.forEach(backend => {
+                const card = document.createElement('div');
+                card.className = 'backend-card';
+                card.onclick = () => showBackendDetails(backend);
+                const statusColors = { 'production': '#10b981', 'deprecated': '#ef4444', 'development': '#f59e0b' };
+                const statusColor = statusColors[backend.status] || '#6b7280';
+                card.innerHTML = `
+                    <div class="backend-header">
+                        <div>
+                            <div class="backend-name">${esc(backend.backendname)}</div>
+                            <div class="backend-description">${esc(backend.description || 'No description')}</div>
+                        </div>
+                        <div class="backend-stats">
+                            <div class="stat-number">${esc(backend.frontendCount)}</div>
+                            <div class="stat-label">Frontends</div>
+                        </div>
+                    </div>
+                    <div class="backend-meta">
+                        <span class="badge meta-badge" style="background:${statusColor};">${esc(backend.status)}</span>
+                    </div>
+                    <div class="url-text">${esc(backend.backendurl || 'URL not available')}</div>`;
+                grid.appendChild(card);
+            });
+        }
+
+        function showBackendDetails(backend) {
+            const modal = document.createElement('div');
+            modal.className = 'modal-overlay';
+            modal.onclick = (e) => { if (e.target === modal) modal.remove(); };
+            const frontendsList = backend.frontends && backend.frontends.length > 0
+                ? backend.frontends.map(fe => `<div class="dep-row"><span>${esc(fe.name)}</span><span class="badge meta-badge" style="background:${PORTAL_COLORS[fe.portal] || '#6b7280'};">${esc(fe.portal)}</span></div>`).join('')
+                : '<p style="color:#9ca3af; text-align:center;">No frontends use this backend</p>';
+            modal.innerHTML = `
+                <div class="modal-content">
+                    <div class="modal-header"><div class="modal-title">${esc(backend.backendname)}</div></div>
+                    <div class="modal-body">
+                    <p style="margin-bottom:16px;">${esc(backend.description || '')}</p>
+                    <div class="dep-facts">
+                        <div><strong>Status:</strong> <span>${esc(backend.status)}</span></div>
+                        <div><strong>Frontends:</strong> <span>${esc(backend.frontendCount)}</span></div>
+                    </div>
+                    <div class="modal-url">${esc(backend.backendurl || 'URL not available')}</div>
+                    <strong class="dep-heading">Dependent Frontends (${esc(backend.frontendCount)}):</strong>
+                    ${frontendsList}
+                    <button onclick="this.closest('.modal-overlay').remove()" class="btn-primary btn-block" style="margin-top:16px;">Close</button>
+                    </div>
+                </div>`;
+            document.body.appendChild(modal);
+        }
+
+        function renderFrontendDeps(frontends) {
+            const grid = document.getElementById('frontends-grid');
+            if (!grid) return;
+            grid.innerHTML = '';
+            if (!frontends || frontends.length === 0) {
+                grid.innerHTML = '<p style="grid-column:1/-1; text-align:center; color:var(--lake-muted);">No frontends found.</p>';
+                return;
+            }
+            frontends.forEach(frontend => {
+                const card = document.createElement('div');
+                card.className = 'backend-card';
+                card.onclick = () => showFrontendDetails(frontend);
+                const portalColor = PORTAL_COLORS[frontend.portal?.toLowerCase()] || '#6b7280';
+                card.innerHTML = `
+                    <div class="backend-header">
+                        <div>
+                            <div class="backend-name">${esc(frontend.frontend)}</div>
+                            <div class="backend-description">${esc(frontend.portal)} Portal Module</div>
+                        </div>
+                        <div class="backend-stats">
+                            <div class="stat-number">${esc(frontend.backendCount)}</div>
+                            <div class="stat-label">Backends</div>
+                        </div>
+                    </div>
+                    <div class="backend-meta">
+                        <span class="badge meta-badge" style="background:${portalColor};">${esc(frontend.portal)}</span>
+                        ${frontend.backends.slice(0, 2).map(b => `<span class="badge meta-badge plain">${esc(b)}</span>`).join('')}
+                        ${frontend.backends.length > 2 ? `<span class="badge meta-badge plain">+${frontend.backends.length - 2} more</span>` : ''}
+                    </div>`;
+                grid.appendChild(card);
+            });
+        }
+
+        function showFrontendDetails(frontend) {
+            const modal = document.createElement('div');
+            modal.className = 'modal-overlay';
+            modal.onclick = (e) => { if (e.target === modal) modal.remove(); };
+            const backendsHTML = frontend.backends.length > 0
+                ? frontend.backends.map(b => `<div class="dep-row">${esc(b)}</div>`).join('')
+                : '<p style="color:#9ca3af; text-align:center;">No backend dependencies</p>';
+            modal.innerHTML = `
+                <div class="modal-content">
+                    <div class="modal-header"><div class="modal-title">${esc(frontend.frontend)}</div></div>
+                    <div class="modal-body">
+                    <p style="margin-bottom:16px;">${esc(frontend.portal)} Portal Module</p>
+                    <div class="dep-facts">
+                        <div><strong>Portal:</strong> <span>${esc(frontend.portal)}</span></div>
+                        <div><strong>Dependencies:</strong> <span>${esc(frontend.backendCount)}</span></div>
+                    </div>
+                    <strong class="dep-heading">Backend Dependencies (${esc(frontend.backendCount)}):</strong>
+                    ${backendsHTML}
+                    <button onclick="this.closest('.modal-overlay').remove()" class="btn-primary btn-block" style="margin-top:16px;">Close</button>
+                    </div>
+                </div>`;
+            document.body.appendChild(modal);
+        }
+
+        function renderURLReference(backends) {
+            const container = document.getElementById('url-reference');
+            if (!container) return;
+            container.innerHTML = `
+                <div class="section-title">&#128279; Quick URL Reference</div>
+                <p class="section-desc">All backend URLs. Click to copy.</p>`;
+            if (!backends || backends.length === 0) {
+                container.innerHTML += '<p style="text-align:center; color:var(--lake-muted);">No backend URLs available.</p>';
+                return;
+            }
+            const urlList = document.createElement('div');
+            urlList.className = 'url-list';
+            backends.forEach(backend => {
+                const urlCard = document.createElement('div');
+                urlCard.className = 'url-card';
+                urlCard.onclick = () => copyToClipboard(backend.backendurl, backend.backendname);
+                urlCard.innerHTML = `
+                    <div style="display:flex; justify-content:space-between; align-items:start; margin-bottom:10px;">
+                        <div>
+                            <strong>${esc(backend.backendname)}</strong>
+                            <div class="url-note">${esc(backend.description)}</div>
+                        </div>
+                    </div>
+                    <div class="url-box">${esc(backend.backendurl)}</div>
+                    <div class="url-note">Click to copy URL</div>`;
+                urlList.appendChild(urlCard);
+            });
+            container.appendChild(urlList);
+        }
+
+        function copyToClipboard(text, name) {
+            navigator.clipboard.writeText(text).then(() => { showToast(name + ' URL copied!'); }).catch(() => { showToast('Failed to copy'); });
+        }
+
+        function showToast(message) {
+            const toast = document.createElement('div');
+            toast.className = 'toast';
+            toast.textContent = message;
+            document.body.appendChild(toast);
+            setTimeout(() => toast.remove(), 2000);
+        }
+
+        function renderSystemMap(data) {
+            const container = document.getElementById('system-map');
+            if (!container) return;
+            container.innerHTML = `
+                <div class="section-title">&#128506; System Architecture Map</div>
+                <p class="section-desc">Visual overview of system dependencies.</p>`;
+            if (!data || !data.summary) {
+                container.innerHTML += '<p style="text-align:center; color:var(--lake-muted);">No system data available.</p>';
+                return;
+            }
+            const statsGrid = document.createElement('div');
+            statsGrid.className = 'stats-row';
+            const stats = [
+                { label: 'Total Backends', value: data.summary.totalBackends, color: '#a5b4fc' },
+                { label: 'Total Frontends', value: data.summary.totalFrontends, color: '#6ee7b7' },
+                { label: 'Active Backends', value: data.summary.activeBackends, color: '#6ee7b7' },
+                { label: 'Deprecated', value: data.summary.deprecatedBackends, color: '#fca5a5' }
+            ];
+            stats.forEach(stat => {
+                const statCard = document.createElement('div');
+                statCard.className = 'stat-card';
+                statCard.innerHTML = `
+                    <div class="stat-number" style="color:${stat.color};">${esc(stat.value)}</div>
+                    <div class="stat-label">${stat.label}</div>`;
+                statsGrid.appendChild(statCard);
+            });
+            container.appendChild(statsGrid);
+            if (data.summary.mostUsedBackend) {
+                const mostUsed = document.createElement('div');
+                mostUsed.className = 'most-used';
+                mostUsed.innerHTML = `
+                    <div style="font-size:1.1rem; font-weight:600; color:white; margin-bottom:8px;">Most Used Backend</div>
+                    <div style="font-size:1.4rem; font-weight:700; color:var(--theme-link,#bfdbfe); margin-bottom:4px;">${esc(data.summary.mostUsedBackend.backendname)}</div>
+                    <div style="color:rgba(255,255,255,0.6);">Used by ${esc(data.summary.mostUsedBackend.frontendCount)} frontend modules</div>`;
+                container.appendChild(mostUsed);
+            }
+        }
+
+        function setupSearch() {
+            const backendSearch = document.getElementById('backend-search');
+            const frontendSearch = document.getElementById('frontend-search');
+            if (backendSearch) backendSearch.addEventListener('input', (e) => filterCards('backends-grid', e.target.value));
+            if (frontendSearch) frontendSearch.addEventListener('input', (e) => filterCards('frontends-grid', e.target.value));
+        }
+
+        function filterCards(gridId, searchTerm) {
+            const grid = document.getElementById(gridId);
+            if (!grid) return;
+            const term = searchTerm.toLowerCase();
+            grid.querySelectorAll('.backend-card').forEach(card => {
+                card.style.display = card.textContent.toLowerCase().includes(term) ? 'block' : 'none';
+            });
+        }
+
+        document.addEventListener('DOMContentLoaded', function() {
+            domReady = true;
+            maybeStartPage();   // V1.3.0: only once the role check has passed
+        });
+    </script>
+</body>
+</html>
