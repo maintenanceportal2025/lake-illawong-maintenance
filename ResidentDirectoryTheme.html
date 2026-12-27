@@ -1,0 +1,1281 @@
+<!-- TRIAL COPY of ResidentDirectory.html using lake.css + theme.js. ResidentDirectoryTheme V1.0.0 (27 Dec 2026). Also: Print, Copy, CSV, PDF, the list view and search show only what the cards show. The live page is unchanged. -->
+<!--
+  VERSION: 3.9 (Dec 2026): LOADING SCREEN, same as the Maintenance Module, Noticeboard and Facilities Booking. Loading the directory uses the shared PageLoader.js (sailboat, 'Loading residents', 'Loading finished', slow cross fade). If it does not load: Try again / Back to Portal. Needs PageLoader.js V1.0.7 (without it the page works as V3.8). Search, filtering, privacy rules, PDF export and layout unchanged; no backend change.
+  (Older history follows below.)
+-->
+<!--
+  VERSION: 3.8 (Nov 2026, tidy-up): Tidy-up: logo, title and subtitle follow the Design System header standard (90px round cover, 70px mobile; title 2.2rem/700; subtitle 1rem/500); Back button reads "Back to Portal". 
+  (Older history follows in the header block below.)
+-->
+<!--
+=====================================================================
+LAKE ILLAWONG MANAGEMENT CENTRAL SYSTEM - RESIDENTS DIRECTORY
+=====================================================================
+PURPOSE: Searchable contact directory for all residents
+PORTAL: Residents Portal, Zone Rep Portal, Admin Portal
+VERSION: 3.9
+LAST UPDATED: December 2026
+ARCHITECTURE: V5.2
+
+DESIGN SYSTEM: Lake Illawong Unified V2.4
+BACKEND API: Explorer V1.2.1 (getResidents with privacy filtering)
+
+AUTHENTICATION: Standalone OTP via VerificationModal.js
+- VerificationModal.init() fires on DOMContentLoaded
+- Verification method: email or mobile (smsOnly: false)
+- No session -> OTP modal displays immediately
+- Session key: lakeIllawongVerified
+- Session shared with ResidentDetailsUpdate.html, ComplaintForm.html, ComplaintStatus.html
+- Verify once -> all modules accessible for browser session
+- No session guard, no portal dependency
+
+PRIVACY FEATURES:
+- Privacy filtering handled by Explorer V1.2.1 backend
+- hide-phone, hide-email, hide-contact role tags respected
+- Directory-Full-Access role tag overrides all hide tags
+- General access: emails always hidden, phones per tag
+
+KNOWN LIMITATIONS:
+- Brief blue screen flicker on first mobile load (accepted)
+- Double spinner on bfcache restore (accepted browser behaviour)
+
+RELATED FILES:
+- ResidentPortal.html (navigates here directly)
+- VerificationModal.js (OTP component), ApiClient.js (shared API transport)
+- ResidentDetailsUpdate.html (shares lakeIllawongVerified session)
+
+CHANGELOG:
+- V3.9 (Dec 2026): Shared loading screen (see the note at the top of the file).
+- V3.7 (Nov 2026): Transport moved to the shared ApiClient.js (API
+                   reliability initiative). makeApiCall(url) kept its name
+                   and signature but now calls ApiClient: getResidents is
+                   a READ and is retried automatically (3 retries, 2s/4s/6s
+                   backoff, 30s per attempt) with "Connection slow,
+                   retrying... (n/4)" on the loading screen; previously a
+                   single 15s attempt, so one lost reply meant "Unable to
+                   load resident directory". logDirectoryAccess() is a
+                   WRITE (sent once, never resent; failure ignored as
+                   before). Script tag changed from VerificationModal_V1_0.js
+                   to the generic VerificationModal.js (identical code).
+                   Also fixed (found in testing): a failed load never showed
+                   its error -- showError() wrote to a non-existent element
+                   and the catch called an undefined hideLoading(), so the
+                   spinner just ran forever. It now shows the error with a
+                   "Try again" button.
+                   Requires ApiClient.js in the same folder. Search,
+                   filtering, privacy rules, PDF export and layout unchanged.
+- V3.6 (Aug 2026): Design System compliance pass, raised by Tony ("only
+                   partially glass"). Back to Portal button was still the
+                   old superseded purple gradient (.btn-back-to-portal
+                   style) -- the Design System doc explicitly names this
+                   exact style as superseded since V5.8 (May 2026) and
+                   specifies .btn-back-glass as the replacement; applied
+                   verbatim. Search input, filter buttons, view toggle
+                   buttons, and their mobile-only overrides were all using
+                   solid white/light-gray "white-background module"
+                   styling sitting inside an already-correctly-glass
+                   controls panel -- replaced with the documented
+                   .glass-input/.glass-panel token values (--glass-bg,
+                   --glass-border, --glass-text). controlsSection's own
+                   border-radius corrected from 12px to 2px per the
+                   documented glass border-radius rule. Active-state
+                   accent color reuses this page's own header gradient
+                   (#1e40af/#1e3a8a) rather than inventing a new one.
+                   Export buttons (Print/Copy/CSV/PDF) and resident cards
+                   deliberately left untouched -- the former are
+                   semantically colour-coded actions, the latter are
+                   correctly white per the system's own "white content
+                   cards on gradient" convention for dense data display.
+- V3.5 (Aug 2026): Fixed filters/search/view controls being permanently
+                   invisible -- controlsSection had its own content-hidden
+                   class (display:none) that was never removed on
+                   successful load. The parent directoryView was correctly
+                   revealed, but the child's own hide class persisted
+                   regardless, so residents displayed but every control
+                   above them stayed hidden. Found by Tony testing.
+- V3.4 (Aug 2026): System-wide JSONP audit fix -- logDirectoryAccess()
+                   (onerror/redirect-chain race, no timeout) and
+                   makeApiCall() (compounding: weak `if (window[...])`
+                   timeout check, could race success/onerror and
+                   double-removeChild) both deleted their callback
+                   instead of replacing it with a no-op. Corrected stale
+                   "Design System: v1.4" label -- actual CSS confirmed
+                   current (2px corners, backdrop-filter), same pattern
+                   found elsewhere in this sweep. No functional change
+                   to directory search, filtering, or PDF export.
+- V3.3 (May 2026): smsOnly changed to false — email or mobile verification
+                   now available, consistent with other resident modules.
+- V3.2 (Apr 2026): Directory access logging added. logDirectoryAccess()
+                   fires on successful verification.
+- V3.1 (Mar 2026): Prior version.
+=====================================================================
+-->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Residents Directory - Lake Illawong</title>
+    <script src="ApiClient.js"></script>
+    <script src="VerificationModal.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.5.31/jspdf.plugin.autotable.min.js"></script>
+    <link rel="stylesheet" href="lake.css">
+    <script src="theme.js"></script>
+    <style>
+    /* Only what is special to the Resident Directory. Everything else is in lake.css. */
+    .loading-container { position: fixed; inset: 0; z-index: 9999; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 40px 20px; text-align: center; background: linear-gradient(135deg, var(--theme-bg-1, #1e40af), var(--theme-bg-2, #1e3a8a)); }
+    .back-row { margin-top: 20px; }
+    .view-buttons .toggle-btn { white-space: nowrap; }
+    .search-row { margin-bottom: 14px; }
+    .search-row .glass-input { width: 100%; }
+    .directory-filters { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
+    .directory-tools { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; margin: 14px 0 10px; }
+    .view-buttons, .export-buttons { display: flex; flex-wrap: wrap; gap: 8px; }
+    .search-results-count { text-align: center; font-size: 0.9rem; color: var(--lake-muted); }
+    .results-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 10px; }
+    .resident-card.record-card { margin-bottom: 0; min-width: 0; overflow-wrap: anywhere; }
+    .resident-header { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 6px; }
+    .resident-name { font-size: 1.05rem; font-weight: 700; }
+    .detail-item { display: flex; align-items: center; gap: 10px; margin-bottom: 4px; font-size: 0.9rem; }
+    .detail-value { flex: 1; color: var(--lake-text); }
+    .sms-inline, .contact-actions { display: none; }
+    .resident-card .privacy-hidden { color: var(--lake-subtle); font-style: italic; }
+    .directory-table .privacy-hidden { color: #64748b; }
+    .list-actions { display: flex; gap: 6px; }
+    .list-action-btn { padding: 4px 10px; border: 1px solid #cbd5e1; border-radius: var(--lake-radius); text-decoration: none; }
+    .list-action-btn.disabled { opacity: 0.4; }
+    .stage-divider { grid-column: 1 / -1; margin-top: 16px; padding-top: 8px; border-top: 1px solid var(--lake-line-hover); text-align: center; font-weight: 600; font-size: 0.9rem; color: var(--lake-muted); }
+    .stage-divider[data-section="Stage 1 Units"]::before { content: "Stage 1 Units"; }
+    .stage-divider[data-section="Stage 1 External"]::before { content: "Stage 1 External"; }
+    .stage-divider[data-section="Stage 2 Units"]::before { content: "Stage 2 Units"; }
+    .stage-divider[data-section="Stage 2 External"]::before { content: "Stage 2 External"; }
+    @media (min-width: 769px) { .list-action-btn.call, .list-action-btn.email { display: none; } }
+    @media (max-width: 768px) {
+        .results-grid { grid-template-columns: 1fr; gap: 8px; }
+        .view-buttons { display: none; }
+        .directory-filters .filter-btn { flex: 1 1 30%; padding: 8px 6px; white-space: normal; }
+        .export-buttons { width: 100%; }
+        .export-buttons .glass-btn { flex: 1; padding: 10px 4px; }
+        .detail-value { color: var(--theme-link, #bfdbfe); text-decoration: underline; }
+        .sms-inline { display: inline; }
+    }
+    </style>
+</head>
+
+
+<body>
+<div id="loadingScreen" class="loading-container" style="display: flex !important;">
+    <div class="loading-spinner"></div>
+    <div class="loading-text">Loading directory...</div>
+</div>
+<!-- V3.9: shared loading screen. The one above is only used if PageLoader.js is missing. -->
+<script src="PageLoader.js"></script>
+<script>
+function portalUrl() {
+    const destinations = {
+        'fieldops':  'FieldOperationsPortal.html',
+        'admin':     'AdminPortal.html',
+        'zonerep':   'ZoneRepPortal.html',
+        'residents': 'ResidentPortal.html'
+    };
+    return destinations[new URLSearchParams(window.location.search).get('portal')] || 'ResidentPortal.html';
+}
+function startCover() {
+    if (!window.PageLoader) return;
+    document.getElementById('loadingScreen').style.setProperty('display', 'none', 'important');
+    PageLoader.start({
+        title: 'Resident Directory',
+        theme: 'boat',
+        backUrl: portalUrl(),
+        steps: [{ id: 'residents', loading: 'Loading residents\u2026', done: 'Residents loaded' }]
+    });
+}
+startCover();
+</script>
+
+
+
+
+
+<!-- ===================================================================
+     DIRECTORY VIEW - SHOWN AFTER VERIFICATION
+     =================================================================== -->
+<div id="directoryView" style="display: none;">
+
+
+    <div class="container">
+        <!-- Header -->
+        <header class="header">
+    <div class="header-content">
+        <div class="logo-container">
+            <img src="logo.png" alt="Lake Illawong Logo" class="logo-image">
+        </div>
+        <div class="header-text">
+            <h1 class="header-title">Resident Directory</h1>
+            <p class="header-subtitle">Search and contact Lake Illawong residents</p>
+        </div>
+    </div>
+</header>
+		<!-- Header Divider -->
+<div class="header-divider"></div>
+
+        <!-- Back button -->
+        <div class="back-row"><button class="btn-back-glass" onclick="goBackToPortal()">← Back to Portal</button></div>
+
+        <!-- Filter and Export Controls -->
+        <section class="glass-panel content-hidden" id="controlsSection">
+    <div class="search-row">
+        <input type="text" id="searchInput" class="glass-input" placeholder="Search by name, unit, email, or phone..." autocomplete="off">
+    </div>
+    <div class="directory-filters">
+        <button class="filter-btn active" data-stage="all">All Residents</button>
+        <button class="filter-btn" data-stage="stage1">Stage 1</button>
+        <button class="filter-btn" data-stage="stage2">Stage 2</button>
+    </div>
+    <div class="directory-filters">
+        <button class="filter-btn committee-btn" data-committee="social">Social Committee</button>
+        <button class="filter-btn committee-btn" data-committee="resident">Resident Committee</button>
+        <button class="filter-btn committee-btn" data-committee="zonerep">Zone Reps</button>
+        <button class="filter-btn committee-btn" data-committee="fireward">Fire Wardens</button>
+    </div>
+    <div class="directory-tools">
+        <div class="view-buttons">
+            <button class="view-btn toggle-btn active" data-view="cards">📇 Cards</button>
+            <button class="view-btn toggle-btn" data-view="list">📋 List</button>
+        </div>
+        <div class="export-buttons">
+            <button class="glass-btn" onclick="printDirectory()">🖨️ Print</button>
+            <button class="glass-btn" onclick="copyToClipboard()">📋 Copy</button>
+            <button class="glass-btn" onclick="downloadCSV()">📥 CSV</button>
+            <button class="glass-btn" onclick="downloadPDF()">📄 PDF</button>
+        </div>
+    </div>
+    <div id="resultsCount" class="search-results-count">Loading residents...</div>
+</section>
+
+<!-- Results Section -->
+<section class="results-section" id="resultsSection">
+    
+    
+    <div id="resultsGrid" class="results-grid" style="display: none;">
+        <!-- Results will be populated by JavaScript -->
+    </div>
+    
+    <div id="resultsList" class="table-container" style="display: none;">
+        <table class="directory-table">
+            <thead>
+                <tr>
+                    <th>Unit</th>
+                    <th>Name</th>
+                    <th>Phone</th>
+                    <th>Email</th>
+                    <th>Actions</th>
+                </tr>
+            </thead>
+            <tbody id="listTableBody">
+                <!-- List results will be populated by JavaScript -->
+            </tbody>
+        </table>
+    </div>
+    
+    <div id="emptyState" class="empty-state" style="display: none;">
+        <div class="empty-state-icon">👥</div>
+        <h3 class="empty-state-title">No residents found</h3>
+        <p class="empty-state-description">Try adjusting your search terms</p>
+    </div>
+</section>
+    <script>
+	// ===================================================================
+// RESIDENT DIRECTORY V3.0 - STANDALONE OTP AUTHENTICATION
+// ===================================================================
+
+function goBackToPortal() {
+    window.location.href = portalUrl();
+}
+
+// Initialize verification on page load
+document.addEventListener('DOMContentLoaded', function() {
+    console.log('📖 Resident Directory V3.0 - Standalone OTP Authentication');
+
+    const alreadyVerified = VerificationModal.init({
+        moduleName: 'Resident Directory',
+        moduleIcon: '📖',
+        sessionKey: 'lakeIllawongVerified',
+        smsOnly: false,
+        onSuccess: handleVerificationSuccess
+    });
+
+    if (!alreadyVerified) {
+        if (window.PageLoader) PageLoader.remove();   // nothing is loading while the person signs in
+        VerificationModal.show();
+    }
+});
+
+function handleVerificationSuccess(userData) {
+    logDirectoryAccess(userData.name, userData.unit);
+    if (window.PageLoader && !document.querySelector('.pl-cover')) startCover();   // signed in just now
+    loadResidents();
+}
+
+function logDirectoryAccess(name, unit) {
+    var params = new URLSearchParams(window.location.search);
+    var portal = params.get('portal') || 'Resident Portal';
+    var detail = 'Resident Directory via ' + portal;
+    // V3.7: WRITE via ApiClient (sent once, never resent). Fire-and-forget.
+    if (typeof ApiClient === 'undefined') return;
+    ApiClient.call('https://script.google.com/macros/s/AKfycbzVF25ss7kEmhE42Sf-i_vpLIL1FpTe2AjNeb0b8MqP_eBXAxV9ghWcuwe25hdEuqBFjw/exec', 'logAccess', {
+        type: 'Directory-Access',
+        name: name || '',
+        unit: unit || '',
+        detail: detail
+    }, { write: true, timeout: 15000 }).catch(function() {});
+}
+
+
+function processResidentData(residents) {
+    // Check if current user has Full Access via OTP role tags
+    const roles = JSON.parse(sessionStorage.getItem('lakeIllawongVerified_roles') || 
+                             sessionStorage.getItem('portalZoneRepVerified_roles') || 
+                             sessionStorage.getItem('portalAdminVerified_roles') || '[]');
+    const hasFullAccess = roles.includes('Directory-Full-Access');
+    console.log('Processing ' + residents.length + ' residents. Full Access:', hasFullAccess);
+    
+    return residents.map(resident => {
+        const tags = (resident.roleTags || '').toLowerCase().split(',').map(t => t.trim());
+        
+        // Check for hide tags
+        const hasHidePhone = tags.includes('hide-phone');
+        const hasHideEmail = tags.includes('hide-email');
+        const hasHideContact = tags.includes('hide-contact');
+        
+        // Set hide flags (but DON'T blank the data!)
+        resident.hidePhone = hasHideContact || hasHidePhone;
+        resident.hideEmail = hasHideContact || hasHideEmail;
+        
+        // Debug log for first few residents
+        if (residents.indexOf(resident) < 3) {
+            console.log(`Processing ${resident.name}:`, {
+                hasHidePhone,
+                hasHideEmail,
+                hasHideContact,
+                hidePhone: resident.hidePhone,
+                hideEmail: resident.hideEmail,
+                phone: resident.phone ? '(has data)' : '(no data)',
+                email: resident.email ? '(has data)' : '(no data)'
+            });
+        }
+        
+        // CRITICAL: Apply access level rules
+        if (hasFullAccess) {
+            // Full Access: Show everything, ignore all hide tags
+            const hadHidePhone = resident.hidePhone;
+            const hadHideEmail = resident.hideEmail;
+            
+            resident.hidePhone = false;
+            resident.hideEmail = false;
+            
+            if (hadHidePhone || hadHideEmail) {
+                console.log(`Full Access override for ${resident.name}: Show all contacts`);
+            }
+        } else {
+            // General Access: ALWAYS hide emails, respect hide-phone for phones
+            resident.hideEmail = true;
+            // hidePhone stays as calculated from tags above
+        }
+        
+        return resident;
+    });
+}
+
+        // RESIDENTS DIRECTORY - WITH STAGE FILTERING & EXPORT
+        let allResidents = [];
+        let filteredResidents = [];
+        let currentStageFilter = 'all';
+	let currentCommitteeFilter = null;
+	
+
+        // API Configuration
+         const API_URL = 'https://script.google.com/macros/s/AKfycbzEWNgrtuamJxLUEo_dWCm9-WxoD-zDejn6LKwV3Vt8yCHv0CArlBVtzj1ad_JM0A6N/exec';
+
+async function loadResidents() {
+    try {
+        console.log('Loading residents from API...');
+        if (window.PageLoader) PageLoader.active('residents');
+        
+        const data = await makeApiCall(API_URL + '?action=getResidents', {
+            onRetry: function(info) {
+                if (window.PageLoader) PageLoader.note('Still trying (' + (info.attempt + 1) + ' of ' + info.maxAttempts + ')');
+                const lt = document.querySelector('#loadingScreen .loading-text');
+                if (lt) lt.textContent = 'Connection slow, retrying... (' + (info.attempt + 1) + '/' + info.maxAttempts + ')';
+            }
+        });
+        
+        if (data && data.success) {
+            // Filter to include proper units AND external entries
+            let processedResidents = (data.residents || []).filter(resident => {
+                const unit = (resident.unit || '').trim();
+                const name = (resident.name || '').trim();
+                
+                // Include if it's a proper unit number
+                if (/^Unit\s+\d+$/i.test(unit)) {
+                    return true;
+                }
+                
+                // Include if it has no unit (or "NO UNIT") but has a real name
+                if ((unit === '' || unit.toLowerCase() === 'no unit') && 
+                    name !== '' && 
+                    name.toLowerCase() !== 'unknown') {
+                    return true;
+                }
+                
+                return false;
+            });
+            
+            // Process residents to add hide flags
+            allResidents = processResidentData(processedResidents);
+            
+            filteredResidents = [...allResidents];
+            
+            console.log(`Loaded ${allResidents.length} residents`);
+            console.log('Sample resident data:', allResidents[0]);
+            
+            displayResults();
+            updateResultsCount();
+           
+// HIDE LOADING SCREEN, SHOW CONTENT
+document.getElementById('loadingScreen').style.display = 'none';
+document.getElementById('directoryView').style.display = 'block';
+document.getElementById('controlsSection').classList.remove('content-hidden');
+
+
+// Initialize interactive elements
+setupFilters();
+setupViewToggle();
+setupSearchInput();
+console.log('✅ Directory interactive elements initialized');
+if (window.PageLoader) { PageLoader.done('residents'); PageLoader.finish(); }
+
+
+        } else {
+            throw new Error(data?.message || 'Failed to load residents');
+        }
+        
+    } catch (error) {
+        console.error('Error loading residents:', error);
+        if (window.PageLoader && document.querySelector('.pl-cover')) PageLoader.fail('residents', 'Residents did not load', { retry: loadResidents });
+        else showError('Unable to load resident directory. Please check your connection and try again.');
+    }
+}
+       // Setup filter buttons
+function setupFilters() {
+    const filterButtons = document.querySelectorAll('.filter-btn');
+    
+    filterButtons.forEach(button => {
+        button.addEventListener('click', function() {
+            const isCommitteeBtn = this.classList.contains('committee-btn');
+            
+            // Update active states - only deactivate the same type of buttons
+            filterButtons.forEach(btn => {
+                const btnIsCommittee = btn.classList.contains('committee-btn');
+                
+                // If clicking a committee button, only deactivate other committee buttons
+                if (isCommitteeBtn && btnIsCommittee) {
+                    btn.classList.remove('active');
+                }
+                // If clicking a stage button, only deactivate other stage buttons
+                else if (!isCommitteeBtn && !btnIsCommittee) {
+                    btn.classList.remove('active');
+                }
+            });
+            
+            // Set the clicked button as active
+            this.classList.add('active');
+            
+            // Update filter variables
+            if (isCommitteeBtn) {
+                currentCommitteeFilter = this.dataset.committee;
+                currentStageFilter = 'all';
+            } else {
+                currentStageFilter = this.dataset.stage;
+                currentCommitteeFilter = null;
+            }
+            
+            applyFilters();
+        });
+    });
+}
+
+// Setup view toggle buttons
+        function setupViewToggle() {
+            const viewButtons = document.querySelectorAll('.view-btn');
+            
+            viewButtons.forEach(button => {
+                button.addEventListener('click', function() {
+                    // Update active button
+                    viewButtons.forEach(btn => btn.classList.remove('active'));
+                    this.classList.add('active');
+                    
+                    // Switch view
+                    const viewType = this.dataset.view;
+                    toggleView(viewType);
+                });
+            });
+        }
+
+// Setup search input event listener
+function setupSearchInput() {
+    const searchInput = document.getElementById('searchInput');
+    
+    if (!searchInput) {
+        console.error('⚠️ Search input element not found');
+        return;
+    }
+    
+    // Add input event listener for real-time search
+    searchInput.addEventListener('input', function() {
+        applyFilters();
+    });
+    
+    console.log('✅ Search input event listener attached');
+}
+
+        
+        // Toggle between card and list views
+        function toggleView(viewType) {
+            const cardsView = document.getElementById('resultsGrid');
+            const listView = document.getElementById('resultsList');
+            
+            if (viewType === 'list') {
+                cardsView.style.display = 'none';
+                listView.style.display = 'block';
+                displayListResults();
+            } else {
+                cardsView.style.display = 'grid';
+                listView.style.display = 'none';
+            }
+        }
+
+// Apply search, stage, and committee filters
+function applyFilters() {
+    const searchInput = document.getElementById('searchInput');
+    const searchTerm = searchInput.value.toLowerCase().trim();
+    
+    // Start with all residents
+    let filtered = [...allResidents];
+    
+    // Apply stage filter (only if not using committee filter)
+    if (currentStageFilter !== 'all' && !currentCommitteeFilter) {
+        const stageNumber = currentStageFilter === 'stage1' ? '1' : '2';
+        filtered = filtered.filter(resident => 
+            resident.stage && resident.stage.includes(stageNumber)
+        );
+    }
+    
+    // Apply committee filter
+    if (currentCommitteeFilter) {
+        filtered = filtered.filter(resident => {
+            if (!resident.roleTags) return false;
+            
+            const tags = resident.roleTags.toLowerCase().split(',').map(tag => tag.trim());
+            
+            if (currentCommitteeFilter === 'social') {
+                return tags.some(tag => 
+                    tag.includes('social-committee') ||
+                    tag.includes('social_committee')
+                );
+           } else if (currentCommitteeFilter === 'resident') {
+    return tags.some(tag => 
+        tag.includes('resident-committee') ||
+        tag.includes('resident_committee')
+    );
+} else if (currentCommitteeFilter === 'zonerep') {
+    return tags.some(tag => 
+        /^zonerep-\d+$/.test(tag)
+    );
+} else if (currentCommitteeFilter === 'fireward') {
+    return tags.some(tag => 
+        tag.startsWith('fw')
+    );
+}
+            
+            return false;
+        });
+    }
+    
+    // Apply search filter
+    if (searchTerm !== '') {
+        filtered = filtered.filter(resident => {
+            const seen = visibleDetails(resident);
+            if (seen.withheld) return seen.unit.toLowerCase().includes(searchTerm);
+            const nameMatch = seen.name.toLowerCase().includes(searchTerm);
+            const unitMatch = seen.unit.toLowerCase().includes(searchTerm);
+            const emailMatch = seen.email.toLowerCase().includes(searchTerm);
+            const phoneMatch = seen.phone.toLowerCase().includes(searchTerm);
+            
+            // Handle role tags with flexible spacing
+            let roleMatch = false;
+            if (resident.roleTags) {
+                // Split tags, trim whitespace, and check each tag
+                const tags = resident.roleTags.toLowerCase().split(',').map(tag => tag.trim());
+                roleMatch = tags.some(tag => tag.includes(searchTerm));
+            }
+            
+            // Debug logging for role tags
+            if (searchTerm.includes('manage') || searchTerm.includes('social') || searchTerm.includes('director')) {
+                console.log(`🔍 Debug search "${searchTerm}" for ${resident.name}:`, {
+                    roleTags: resident.roleTags,
+                    parsedTags: resident.roleTags ? resident.roleTags.split(',').map(tag => tag.trim()) : [],
+                    roleMatch: roleMatch
+                });
+            }
+            
+            return nameMatch || unitMatch || emailMatch || phoneMatch || roleMatch;
+        });
+    }
+    
+    filteredResidents = filtered;
+    displayResults();
+    updateResultsCount();
+}
+
+
+
+// In the displayResults function, add this line to get the search term:
+
+
+function displayResults() {
+    const resultsGrid = document.getElementById('resultsGrid');
+    const resultsList = document.getElementById('resultsList');
+    const emptyState = document.getElementById('emptyState');
+    const activeView = document.querySelector('.view-btn.active').dataset.view;
+    const searchInput = document.getElementById('searchInput');
+    const searchTerm = searchInput.value.toLowerCase().trim(); // Add this line
+    
+    if (filteredResidents.length === 0) {
+        resultsGrid.style.display = 'none';
+        resultsList.style.display = 'none';
+        emptyState.style.display = 'block';
+        return;
+    }
+    
+    emptyState.style.display = 'none';
+    
+    // Update card view WITH search term
+    resultsGrid.innerHTML = createResidentCardsWithSeparators(searchTerm); // Pass searchTerm here
+    
+    // Update list view  
+    displayListResults(searchTerm); // Pass searchTerm here
+    
+    // Show correct view
+    if (activeView === 'list') {
+        resultsGrid.style.display = 'none';
+        resultsList.style.display = 'block';
+    } else {
+        resultsGrid.style.display = 'grid';
+        resultsList.style.display = 'none';
+    }
+}
+
+      // Create resident card HTML
+function createResidentCard(resident, searchTerm = '') {
+    const hasPhone = resident.phone && resident.phone.trim();
+    const hasEmail = resident.email && resident.email.trim();
+    const hidePhone = resident.hidePhone || false;
+    const hideEmail = resident.hideEmail || false;
+
+    // Check for hide-contact tag
+    const tags = (resident.roleTags || '').toLowerCase().split(',').map(t => t.trim());
+    const roles = JSON.parse(sessionStorage.getItem('lakeIllawongVerified_roles') || 
+                             sessionStorage.getItem('portalZoneRepVerified_roles') || 
+                             sessionStorage.getItem('portalAdminVerified_roles') || '[]');
+    const hasFullAccess = roles.includes('Directory-Full-Access');
+    const hideContact = !hasFullAccess && tags.includes('hide-contact');
+
+    if (hideContact) {
+        return `
+        <div class="resident-card record-card">
+            <div class="resident-header">
+                <h3 class="resident-name privacy-hidden">Withheld at Resident Request</h3>
+                <span class="unit-tag">${escapeHtml(resident.unit || 'No Unit')}</span>
+            </div>
+        </div>
+        `;
+    }
+
+    let displayRoles = '';
+    const shouldShowRoles = shouldDisplayRoles(resident, searchTerm);
+    
+    if (shouldShowRoles) {
+        displayRoles = getRelevantRoles(resident, searchTerm);
+    }
+    
+    // Contact details display
+    let contactDisplay = '';
+    
+    // Phone display
+    let phoneDisplay = '';
+    if (hidePhone) {
+        // Show "Number Withheld" text for hidden phones
+        phoneDisplay = `
+            <div class="detail-item">
+                <span class="detail-icon">📞</span>
+                <span class="detail-value privacy-hidden">Number Withheld</span>
+            </div>
+        `;
+    } else if (hasPhone) {
+        phoneDisplay = `
+            <div class="detail-item">
+                <span class="detail-icon">📞</span>
+                <a href="tel:${resident.phone.replace(/[^\d+]/g, '')}" class="detail-value detail-link">
+                    ${escapeHtml(resident.phone)}
+                </a>
+                <a href="sms:${resident.phone.replace(/[^\d+]/g, '')}" class="detail-value detail-link sms-inline" style="margin-left:10px; font-size:0.85rem;">
+                    💬 Text
+                </a>
+                </a>
+            </div>
+        `;
+    }
+    
+    // Email display
+    let emailDisplay = '';
+    if (!hideEmail && hasEmail) {
+        // Only show email if NOT hidden and has data
+        emailDisplay = `
+            <div class="detail-item">
+                <span class="detail-icon">📧</span>
+                <a href="mailto:${resident.email}" class="detail-value detail-link">
+                    ${escapeHtml(resident.email)}
+                </a>
+            </div>
+        `;
+    }
+    // If hideEmail is true, emailDisplay stays empty (blank)
+    
+    contactDisplay = phoneDisplay + emailDisplay;
+    
+    return `
+        <div class="resident-card record-card">
+            <div class="resident-header">
+                <h3 class="resident-name">${escapeHtml(resident.name || 'Unknown')}</h3>
+                <span class="unit-tag">${escapeHtml(resident.unit || 'No Unit')}</span>
+            </div>
+            
+            <div class="resident-details">
+                ${contactDisplay}
+                
+                ${displayRoles ? `
+                    <div class="detail-item">
+                        <span class="detail-icon">[R]</span>
+                        <span class="detail-value role-tags">${escapeHtml(displayRoles)}</span>
+                    </div>
+                ` : ''}
+            </div>
+            
+            <div class="contact-actions">
+                <a href="${hasPhone && !hidePhone ? `tel:${resident.phone.replace(/[^\d+]/g, '')}` : '#'}" 
+                   class="action-btn call ${(!hasPhone || hidePhone) ? 'disabled' : ''}"
+                   ${(!hasPhone || hidePhone) ? 'onclick="return false;"' : ''}>
+                    📞 Call
+                </a>
+                <a href="${hasPhone && !hidePhone ? `sms:${resident.phone.replace(/[^\d+]/g, '')}` : '#'}" 
+                   class="action-btn sms ${(!hasPhone || hidePhone) ? 'disabled' : ''}"
+                   ${(!hasPhone || hidePhone) ? 'onclick="return false;"' : ''}>
+                    💬 Text
+                </a>
+                <a href="${hasEmail && !hideEmail ? `mailto:${resident.email}` : '#'}" 
+                   class="action-btn email ${(!hasEmail || hideEmail) ? 'disabled' : ''}"
+                   ${(!hasEmail || hideEmail) ? 'onclick="return false;"' : ''}>
+                    📧 Email
+                </a>
+            </div>
+        </div>
+    `;
+}
+
+
+// Create resident cards with section separators
+// Find this function and update it to accept searchTerm:
+function createResidentCardsWithSeparators(searchTerm = '') {
+    let html = '';
+    let previousSection = null;
+    
+    // Only add separators when showing all stages
+    if (currentStageFilter === 'all') {
+        filteredResidents.forEach((resident, index) => {
+            const currentStage = resident.stage || 'Stage 1';
+            const hasUnit = resident.unit && resident.unit !== 'NO UNIT' && resident.unit !== '';
+            const currentSection = hasUnit ? `${currentStage} Units` : `${currentStage} External`;
+            
+            // Add section divider when section changes
+            if (previousSection && previousSection !== currentSection) {
+                html += `<div class="stage-divider" data-section="${currentSection}"></div>`;
+            }
+            
+            html += createResidentCard(resident, searchTerm);
+            previousSection = currentSection;
+        });
+    } else {
+        // No separators needed when filtering by specific stage
+        filteredResidents.forEach(resident => {
+            html += createResidentCard(resident, searchTerm);
+        });
+    }
+    
+    return html;
+}
+
+function getRelevantRoles(resident, searchTerm) {
+    if (!resident.roleTags) return '';
+    
+    const searchLower = searchTerm.toLowerCase();
+    const roles = resident.roleTags.split(',').map(role => role.trim());
+    
+    // If searching for a specific person, show all their roles (except "resident")
+    const isNameSearch = resident.name && resident.name.toLowerCase().includes(searchLower);
+    if (isNameSearch) {
+        return roles.filter(role => role.toLowerCase() !== 'resident').join(', ');
+    }
+    
+    // If role search, only show matching roles
+    const matchingRoles = roles.filter(role => {
+        const roleLower = role.toLowerCase();
+        
+        // Filter out "resident" role
+        if (roleLower === 'resident') return false;
+        
+        // Check if this role matches the search
+        return roleLower.includes(searchLower) || 
+               searchLower.includes(roleLower.replace(/[-\s]/g, ''));
+    });
+    
+    return matchingRoles.join(', ');
+}
+
+
+// Replace the shouldDisplayRoles function with this cleaner version:
+function shouldDisplayRoles(resident, searchTerm) {
+    if (!searchTerm) return false; // No search = no roles
+    
+    const searchLower = searchTerm.toLowerCase();
+    const roleTags = (resident.roleTags || '').toLowerCase();
+    
+    // Show roles if searching for this specific person by name
+    const isNameSearch = resident.name && resident.name.toLowerCase().includes(searchLower);
+    if (isNameSearch) return true;
+    
+    // Show roles if the search term matches any part of their actual roles
+    // This dynamically checks against whatever roles they actually have
+    const roles = roleTags.split(',').map(role => role.trim());
+    const hasMatchingRole = roles.some(role => {
+        // Remove spaces/dashes for more flexible matching
+        const normalizedRole = role.replace(/[-\s]/g, '');
+        const normalizedSearch = searchLower.replace(/[-\s]/g, '');
+        
+        return role.includes(searchLower) || 
+               searchLower.includes(role) ||
+               normalizedRole.includes(normalizedSearch) ||
+               normalizedSearch.includes(normalizedRole);
+    });
+    
+    return hasMatchingRole;
+}
+
+        // Update results count display
+        function updateResultsCount() {
+            const resultsCount = document.getElementById('resultsCount');
+            const searchInput = document.getElementById('searchInput');
+            const searchTerm = searchInput.value.trim();
+            
+            let message = '';
+            if (currentStageFilter === 'all') {
+                message = searchTerm ? 
+                    `Found ${filteredResidents.length} of ${allResidents.length} residents` :
+                    `Showing all ${allResidents.length} residents`;
+            } else {
+                const stageName = currentStageFilter === 'stage1' ? 'Stage 1' : 'Stage 2';
+                const stageTotal = allResidents.filter(r => 
+                    currentStageFilter === 'stage1' ? 
+                    (!r.stage || r.stage.includes('1')) : 
+                    (r.stage && r.stage.includes('2'))
+                ).length;
+                
+                message = searchTerm ? 
+                    `Found ${filteredResidents.length} of ${stageTotal} ${stageName} residents` :
+                    `Showing ${filteredResidents.length} ${stageName} residents`;
+            }
+            
+            resultsCount.textContent = message;
+        }
+
+        // What this person is allowed to see for one resident (same rules as the cards).
+        // processResidentData has already set hidePhone / hideEmail, allowing for Full Access.
+        function visibleDetails(resident) {
+            const roles = JSON.parse(sessionStorage.getItem('lakeIllawongVerified_roles') ||
+                                     sessionStorage.getItem('portalZoneRepVerified_roles') ||
+                                     sessionStorage.getItem('portalAdminVerified_roles') || '[]');
+            const tags = (resident.roleTags || '').toLowerCase().split(',').map(t => t.trim());
+            const withheld = !roles.includes('Directory-Full-Access') && tags.includes('hide-contact');
+            return {
+                withheld: withheld,
+                unit: resident.unit || '',
+                name: withheld ? 'Withheld at Resident Request' : (resident.name || ''),
+                phone: (withheld || resident.hidePhone) ? '' : (resident.phone || ''),
+                email: (withheld || resident.hideEmail) ? '' : (resident.email || ''),
+                address: withheld ? '' : (resident.address || ''),
+                phoneText: (withheld || resident.hidePhone) ? 'Private' : (resident.phone || ''),
+                stage: resident.stage || 'Stage 1'
+            };
+        }
+
+        // Export Functions
+        function printDirectory() {
+            const printContent = generatePrintHTML();
+            const printWindow = window.open('', '_blank');
+            printWindow.document.write(printContent);
+            printWindow.document.close();
+            printWindow.focus();
+            printWindow.print();
+        }
+
+        function generatePrintHTML() {
+    const stageName = currentStageFilter === 'all' ? 'All Stages' : 
+                    currentStageFilter === 'stage1' ? 'Stage 1' : 'Stage 2';
+    
+    let html = `
+        <!DOCTYPE html>
+        <html>
+        <head>
+            <title>Lake Illawong Residents Directory - ${stageName}</title>
+            <style>
+                body { font-family: Arial, sans-serif; margin: 20px; }
+                h1 { color: #1e293b; margin-bottom: 5px; }
+                .subtitle { color: #64748b; margin-bottom: 20px; }
+                table { width: 100%; border-collapse: collapse; }
+                th, td { border: 1px solid #e2e8f0; padding: 8px; text-align: left; }
+                th { background: #f8fafc; font-weight: 600; }
+                .stage-badge { 
+                    background: #f0f9ff; 
+                    color: #0284c7; 
+                    padding: 2px 6px; 
+                    border-radius: 4px; 
+                    font-size: 0.8em; 
+                }
+                @media print {
+                    body { margin: 10px; }
+                    table { font-size: 11px; }
+                }
+            </style>
+        </head>
+        <body>
+            <h1>Lake Illawong Residents Directory</h1>
+            <p class="subtitle">${stageName} - Generated ${new Date().toLocaleDateString()}</p>
+            <table>
+                <thead>
+                    <tr>
+                        <th>Unit</th>
+                        <th>Name</th>
+                        <th>Phone</th>
+                        <th>Email</th>
+                        <th>Address</th>
+                        <th>Stage</th>
+                    </tr>
+                </thead>
+                <tbody>
+    `;
+
+    filteredResidents.map(visibleDetails).forEach(r => {
+        html += `
+            <tr>
+                <td>${escapeHtml(r.unit)}</td>
+                <td>${escapeHtml(r.name)}</td>
+                <td>${escapeHtml(r.phoneText)}</td>
+                <td>${escapeHtml(r.email)}</td>
+                <td>${escapeHtml(r.address)}</td>
+                <td><span class="stage-badge">${escapeHtml(r.stage)}</span></td>
+            </tr>
+        `;
+    });
+
+    html += `
+                </tbody>
+            </table>
+            <p style="margin-top: 20px; font-size: 0.9em; color: #64748b;">
+                Total: ${filteredResidents.length} residents
+            </p>
+
+
+        </body>
+        </html>
+    `;
+
+    return html;
+}
+        async function copyToClipboard() {
+    const stageName = currentStageFilter === 'all' ? 'All Stages' : 
+                    currentStageFilter === 'stage1' ? 'Stage 1' : 'Stage 2';
+    
+    let text = `Lake Illawong Residents Directory - ${stageName}\n`;
+    text += `Generated: ${new Date().toLocaleDateString()}\n\n`;
+    
+    filteredResidents.map(visibleDetails).forEach(r => {
+        text += `${r.unit || 'No Unit'} - ${r.name || 'Unknown'}\n`;
+        text += `  Phone: ${r.phoneText || 'Not provided'}\n`;
+        text += `  Email: ${r.email || 'Not listed'}\n`;
+        text += `  Address: ${r.address || 'Not available'}\n`;
+        text += `  Stage: ${r.stage}\n\n`;
+    });
+    
+    text += `Total: ${filteredResidents.length} residents`;
+    
+    try {
+        await navigator.clipboard.writeText(text);
+        alert('Directory copied to clipboard!');
+    } catch (err) {
+        console.error('Copy failed:', err);
+        // Fallback for older browsers
+        const textarea = document.createElement('textarea');
+        textarea.value = text;
+        document.body.appendChild(textarea);
+        textarea.select();
+        document.execCommand('copy');
+        document.body.removeChild(textarea);
+        alert('Directory copied to clipboard!');
+    }
+}
+
+        function downloadCSV() {
+    const stageName = currentStageFilter === 'all' ? 'All_Stages' : 
+                    currentStageFilter === 'stage1' ? 'Stage_1' : 'Stage_2';
+    
+    let csv = 'Unit,Name,Phone,Email,Address,Stage\n';
+    
+    filteredResidents.map(visibleDetails).forEach(r => {
+        const row = [
+            r.unit,
+            r.name,
+            r.phoneText,
+            r.email,
+            r.address,
+            r.stage
+        ].map(field => `"${field.replace(/"/g, '""')}"`).join(',');
+        
+        csv += row + '\n';
+    });
+    
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const link = document.createElement('a');
+    const url = URL.createObjectURL(blob);
+    link.setAttribute('href', url);
+    link.setAttribute('download', `Lake_Illawong_Directory_${stageName}_${new Date().toISOString().split('T')[0]}.csv`);
+    link.style.visibility = 'hidden';
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+}
+
+function downloadPDF() {
+    const stageName = currentStageFilter === 'all' ? 'All Stages' : 
+                    currentStageFilter === 'stage1' ? 'Stage 1' : 'Stage 2';
+    
+    const { jsPDF } = window.jspdf;
+    const doc = new jsPDF();
+    
+    // Header
+    doc.setFontSize(16);
+    doc.setFont(undefined, 'bold');
+    doc.text('Lake Illawong Residents Directory', 20, 20);
+    
+    doc.setFontSize(12);
+    doc.setFont(undefined, 'normal');
+    doc.text(`${stageName} - Generated ${new Date().toLocaleDateString()}`, 20, 30);
+    
+    // Table headers
+    const headers = [['Unit', 'Name', 'Phone', 'Email']];
+    
+    const data = filteredResidents.map(visibleDetails).map(r => [r.unit, r.name, r.phoneText, r.email]);
+    
+    // Add table
+    doc.autoTable({
+        head: headers,
+        body: data,
+        startY: 40,
+        styles: {
+            fontSize: 10,
+            cellPadding: 4
+        },
+        headStyles: {
+            fillColor: [59, 130, 246],
+            textColor: 255,
+            fontStyle: 'bold'
+        },
+        columnStyles: {
+            0: { cellWidth: 25 },  // Unit
+            1: { cellWidth: 55 },  // Name
+            2: { cellWidth: 35 },  // Phone
+            3: { cellWidth: 75 }   // Email
+        },
+        tableWidth: 'auto',
+        margin: { left: 15, right: 15 }
+    });
+    
+    // Footer
+    const pageCount = doc.internal.getNumberOfPages();
+    doc.setFontSize(8);
+    doc.text(`Total: ${filteredResidents.length} residents`, 20, doc.internal.pageSize.height - 10);
+    
+    // Save
+    const fileName = `Lake_Illawong_Directory_${stageName.replace(' ', '_')}_${new Date().toISOString().split('T')[0]}.pdf`;
+    doc.save(fileName);
+}
+
+        
+
+        // Show error state
+        function showError(message) {
+            // V3.7: target was 'loadingState', an id that does not exist on this
+            // page, so a failed load threw inside the catch and the spinner ran
+            // forever. The loading screen is the real element.
+            const loadingState = document.getElementById('loadingScreen');
+            loadingState.style.display = 'flex';
+            loadingState.innerHTML = `
+                <div style="color: #ef4444; font-weight: 600;">❌ Error</div>
+                <p>${escapeHtml(message)}</p>
+                <button type="button" class="glass-btn" onclick="window.location.reload()">Try again</button>
+            `;
+        }
+
+        // V3.7: thin wrapper over the shared ApiClient. Same name and
+        // argument as before (a full URL with ?action=...). getResidents
+        // is a READ (retried); the cache-busting _ param is dropped.
+        function makeApiCall(url, opts) {
+            if (typeof ApiClient === 'undefined') {
+                return Promise.reject(new Error('ApiClient.js is not loaded'));
+            }
+            const u = new URL(url);
+            const params = {};
+            u.searchParams.forEach(function(v, k) {
+                if (k !== 'action' && k !== 'callback' && k !== '_') params[k] = v;
+            });
+            return ApiClient.call(u.origin + u.pathname, u.searchParams.get('action'), params, {
+                write: false,
+                timeout: 30000,
+                onRetry: opts && opts.onRetry
+            });
+        }
+
+        // Utility function to escape HTML
+        function escapeHtml(text) {
+            const div = document.createElement('div');
+            div.textContent = text;
+            return div.innerHTML;
+        }
+// Display results in list view
+        // Display results in list view
+function displayListResults(searchTerm = '') {
+    const tableBody = document.getElementById('listTableBody');
+    
+    if (filteredResidents.length === 0) {
+        tableBody.innerHTML = '<tr><td colspan="5" style="text-align: center; color: #64748b; padding: 40px;">No residents found</td></tr>';
+        return;
+    }
+    
+    tableBody.innerHTML = filteredResidents.map((resident, index) => createListRow(resident, index, searchTerm)).join('');
+}
+
+        // Create list row HTML
+      function createListRow(resident, index, searchTerm = '') {
+    const hasPhone = resident.phone && resident.phone.trim();
+    const hasEmail = resident.email && resident.email.trim();
+    const hidePhone = resident.hidePhone || false;
+    const hideEmail = resident.hideEmail || false;
+    
+    const withheld = visibleDetails(resident).withheld;
+
+    // Determine if we should show roles in list view
+    let roleDisplay = '';
+    const shouldShowRoles = !withheld && shouldDisplayRoles(resident, searchTerm);
+    
+    if (shouldShowRoles) {
+        const relevantRoles = getRelevantRoles(resident, searchTerm);
+        if (relevantRoles) {
+            roleDisplay = `<br><small style="color: #666; font-size: 0.8em;">${escapeHtml(relevantRoles)}</small>`;
+        }
+    }
+    
+    // Check if this unit was already shown in previous row
+    const showUnit = index === 0 || filteredResidents[index - 1].unit !== resident.unit;
+    
+    // Phone display with privacy
+    let phoneText = '';
+    if (hidePhone) {
+        phoneText = '<span class="privacy-hidden" style="font-style: italic;">Not Listed</span>';
+    } else if (hasPhone) {
+        phoneText = escapeHtml(resident.phone);
+    } else {
+        phoneText = '<span class="privacy-hidden">Not provided</span>';
+    }
+    
+    // Email display with privacy
+    let emailText = '';
+    if (hideEmail) {
+        emailText = '<span class="privacy-hidden" style="font-style: italic;">Not Listed</span>';
+    } else if (hasEmail) {
+        emailText = escapeHtml(resident.email);
+    } else {
+        emailText = '<span class="privacy-hidden">Not provided</span>';
+    }
+    
+    return `
+        <tr>
+            <td><strong>${showUnit ? escapeHtml(resident.unit || 'No Unit') : ''}</strong></td>
+            <td>
+                ${withheld ? '<span class="privacy-hidden" style="font-style: italic;">Withheld at Resident Request</span>' : escapeHtml(resident.name || 'Unknown')}
+                ${roleDisplay}
+            </td>
+            <td>${phoneText}</td>
+            <td>${emailText}</td>
+            <td>
+                <div class="list-actions">
+                    <a href="${hasPhone && !hidePhone ? `tel:${resident.phone.replace(/[^\d+]/g, '')}` : '#'}" 
+                       class="list-action-btn call ${(!hasPhone || hidePhone) ? 'disabled' : ''}"
+                       ${(!hasPhone || hidePhone) ? 'onclick="return false;"' : ''}>
+                        &#128222;
+                    </a>
+                    <a href="${hasEmail && !hideEmail ? `mailto:${resident.email}` : '#'}" 
+                       class="list-action-btn email ${(!hasEmail || hideEmail) ? 'disabled' : ''}"
+                       ${(!hasEmail || hideEmail) ? 'onclick="return false;"' : ''}>
+                        &#128231;
+                    </a>
+                </div>
+            </td>
+        </tr>
+    `;
+}
+
+        // Performance monitoring
+        window.addEventListener('load', function() {
+            const loadTime = (performance.now() / 1000).toFixed(2);
+            console.log(`⚡ Directory loaded in ${loadTime} seconds`);
+        });
+
+// Toggle phone number visibility
+function togglePhoneVisibility() {
+    const phoneInput = document.getElementById('phoneVerify');
+    const toggleBtn = document.getElementById('togglePhoneVisibility');
+    
+    if (phoneInput.type === 'password') {
+        // Show the number
+        phoneInput.type = 'text';
+        toggleBtn.textContent = '🙈'; // Hide icon
+    } else {
+        // Hide the number
+        phoneInput.type = 'password';
+        toggleBtn.textContent = '👁️'; // Show icon
+    }
+}
+
+    </script>
+</body>
+</html>
