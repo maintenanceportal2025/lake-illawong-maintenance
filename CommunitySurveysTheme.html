@@ -1,0 +1,1086 @@
+<!-- TRIAL COPY of CommunitySurveys.html using lake.css + theme.js. CommunitySurveysTheme V1.0.0 (27 Dec 2026). Uses the LIVE backend: a submitted survey is a real response. Also: tapping a tick box itself now ticks it. The live page is unchanged. -->
+<!--
+  V2.9.0 (Dec 2026): LOADING SCREEN, same as the other modules. Opening the page uses the shared PageLoader.js (sailboat, 'Loading surveys' or, from a survey link, 'Loading the survey', then 'Loading finished' and the slow cross fade). If it does not load: Try again / Back to Portal; from a survey link there is also Survey Listing. Moving between the list and a survey inside the page is as before. Needs PageLoader.js V1.0.7 (without it the page works as V2.8.0). Questions, sign-in, submission, wording and layout unchanged; no backend change.
+-->
+<!--
+  V2.8.0 (Dec 2026, say so up front, and show errors where the person is): (1) A household that has already answered a survey that allows only one response is now told when it OPENS the survey ("Your household has already completed this survey"), not after filling in the whole form. The page asks SurveyModule for this by sending the signed-in unit with getSurveyDetails; the final check at Submit is unchanged. (2) A problem found at Submit (for example the household has already responded, or the connection failed) now appears just above the Submit button and is scrolled into view, instead of at the top of a long survey. The "please answer all required questions" message and its scroll to the first missing question are unchanged. Needs SurveyModule V1.5.1; with V1.5.0 or earlier the up-front check simply does not happen and Submit still refuses. Nothing else changed from V2.7.0.
+-->
+<!--
+  V2.7.0 (Dec 2026, sign-in and one response per household): Community Surveys now needs the shared sign-in (any signed-in person; no role needed). (1) The page content stays hidden and no survey data is requested until the person is signed in (Access Standard; ALLOWED_ROLES is an empty list = any signed-in person). (2) Opening the page is logged by VerificationModal (V2.8.0 or later) WITHOUT a name: the Access Log row reads "Anonymous", no unit. AccessLog.js is no longer used on this page. (3) The unit-number picker for identified surveys is gone: the signed-in household's unit is used instead, so one household cannot answer for another. (4) Each response now also sends the signed-in unit as 'participant'; SurveyModule V1.5.0 or later uses it ONLY to remember that the household has taken part (anonymous surveys that do not allow multiple responses) and never stores it with the answers. (5) Anonymous surveys that allow only one response say so in one line. Questions, scoring, test mode, wording and layout otherwise unchanged. Needs VerificationModal V2.8.0 and SurveyModule V1.5.0.
+-->
+<!--
+  V2.6.0 (Nov 2026, access log): Opening this module is now recorded in the Access Log (type Module-Access, detail "Community Surveys"): one <script src="AccessLog.js" data-module="Community Surveys"> line added. AccessLog.js is a new shared file; add it to the same folder as this page. Nothing else changed. System Logs V1.8.0 labels the rows.
+-->
+<!--
+  VERSION: 2.5.0 (Nov 2026, tidy-up): Back button reads "Back to Portal". 
+  (Older history follows in the header block below.)
+-->
+<!--
+=====================================================================
+LAKE ILLAWONG MANAGEMENT SYSTEM - COMMUNITY SURVEYS
+=====================================================================
+PURPOSE: Resident interface for viewing and completing community surveys
+PORTAL: Residents Portal (Public Access)
+VERSION: 2.9.0
+LAST UPDATED: December 2026
+BACKEND API: SurveyModule (JSONP only); needs V1.5.1 or later for the household check
+DESIGN SYSTEM: Lake Illawong Unified v2.4
+
+CHANGES IN V2.4.0:
+- CHANGED: Transport moved to the shared ApiClient.js (API reliability
+  initiative). callAPI() keeps its name and (action, params, callback)
+  contract but now calls ApiClient. It was one JSONP attempt with no
+  timeout and no retry, so one lost reply left "Loading surveys..." (or a
+  Submit button reading "Submitting...") waiting for a reply that never
+  came.
+  - READS (getSurveys, getSurveyDetails) retry automatically (3 retries,
+    2s/4s/6s backoff, 30s per attempt); the loading text reads "Connection
+    slow, retrying... (n/4)".
+  - WRITE (submitResponse) is sent once and never resent, so a slow reply
+    cannot record a response twice. If no reply arrives the resident is
+    told the response MAY have been received (and that a repeat attempt
+    saying they have already responded means it was); their answers stay
+    on the form. Answers too long to send are reported instead of failing
+    silently.
+  - FIXED: a failed survey-details load displayed "Error: undefined";
+    failures now carry a readable message.
+  Requires ApiClient.js in the same folder. Questions, scoring, test mode,
+  unit collection, wording and layout unchanged.
+
+CHANGES IN V2.3.3:
+- FIXED: Header DESIGN SYSTEM label was stale at "v1.4 + Mockup Design"
+  -- confirmed the actual CSS (2px border-radius, backdrop-filter blur
+  throughout) is genuinely current v2.4. Documentation-only fix, no
+  functional or visual change.
+
+CHANGES IN V2.3.2:
+- FIXED: System-wide JSONP audit — callAPI() deleted its callback on
+  completion/onerror instead of replacing it with a no-op, risking a
+  thrown "surveyCallback_... is not defined" if onerror fired spuriously
+  during Apps Script's redirect chain ahead of the real response. Also
+  fixed: the onerror path never removed the <script> tag from the DOM
+  (only the success path did), leaking a tag per failed call. No
+  functional change to survey loading, submission, or display.
+
+CHANGES IN V2.3.1:
+- CHANGED: Section break background from purple gradient to solid #1e3a8a (portal blue)
+- CHANGED: Section break border-radius from 12px to 2px (design system standard)
+
+CHANGES IN V2.2.0:
+- NEW: Unit number collection for non-anonymous surveys
+- Unit dropdown modal appears before non-anonymous survey starts
+- Respondent field now uses actual unit number (e.g., "Unit 5") for identified surveys
+- Duplicate prevention now works correctly (per unit, not system-wide)
+- Anonymous surveys unchanged - still use "Anonymous" as respondent
+
+CHANGES IN V2.1.1:
+- BUGFIX: Improved null handling for ratingMin/ratingMax (prevents "Null 1 2 3" display)
+- Added explicit null checks in rating scale rendering
+
+CHANGES IN V2.1:
+- Dynamic rating scales: supports 1-5 (satisfaction) and 0-10 (NPS) scales
+- Rating labels adjust based on scale type
+- Backend reads ratingMin/ratingMax from question data
+
+CHANGES IN V2.0:
+- Questions use dividing lines instead of boxes (cleaner mockup design)
+- Survey cards include icon/emoji display
+- Status badge appears inline with title
+- Meta items use emojis (📅 📊 👥 ⏱️)
+- "Take Survey →" button text
+- Character counter on text areas
+- Question numbering excludes section breaks (matches progress bar)
+=====================================================================
+-->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Community Surveys - Lake Illawong</title>
+    <link rel="stylesheet" href="lake.css">
+    <script src="theme.js"></script>
+    <style>
+        /* Only what is special to Community Surveys. Everything else is in lake.css. */
+        .survey-nav { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; }
+        .survey-nav .btn-back-glass { margin-bottom: 0; text-decoration: none; }
+        .view-title { font-size: 1.6rem; margin-bottom: 16px; }
+        .survey-item { cursor: pointer; }
+        .survey-item-header { display: flex; align-items: flex-start; gap: 14px; margin-bottom: 10px; }
+        .survey-icon { font-size: 2rem; flex-shrink: 0; }
+        .survey-title { font-size: 1.25rem; font-weight: 700; }
+        .survey-description { color: var(--lake-muted); margin-bottom: 12px; }
+        .survey-meta { display: flex; flex-wrap: wrap; gap: 6px 20px; font-size: 0.85rem; color: var(--lake-subtle); }
+        .survey-actions { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--lake-line); }
+        .survey-intro { text-align: center; margin-bottom: 24px; padding-bottom: 18px; border-bottom: 1px solid var(--lake-line); }
+        .survey-intro p { color: var(--lake-muted); }
+        .survey-intro .status-line { text-align: left; }
+        .progress-text { text-align: center; font-size: 0.85rem; color: var(--lake-muted); margin: 8px 0 24px; }
+        .section-break { margin: 36px 0; padding: 24px; text-align: center; background: var(--lake-glass-strong); border: 1px solid var(--lake-line); border-radius: var(--lake-radius); }
+        .section-title { font-size: 1.4rem; font-weight: 700; }
+        .section-help { margin-top: 10px; color: var(--lake-muted); }
+        .question-container { margin-bottom: 30px; padding-bottom: 22px; border-bottom: 1px solid var(--lake-line); }
+        .question-container:last-of-type { border-bottom: none; }
+        .question-number { font-size: 0.85rem; font-weight: 700; color: var(--theme-link, #bfdbfe); margin-bottom: 6px; }
+        .question-text { font-size: 1.15rem; font-weight: 600; margin-bottom: 8px; }
+        .question-required { color: #fca5a5; margin-left: 4px; }
+        .question-help { font-size: 0.9rem; color: var(--lake-muted); margin: 8px 0 14px; padding: 10px 14px; background: var(--lake-glass); border-left: 3px solid var(--theme-link, #bfdbfe); }
+        .text-input.glass-input { width: 100%; min-height: 120px; resize: vertical; font-family: inherit; font-size: 1rem; }
+        .char-count { text-align: right; font-size: 0.75rem; color: var(--lake-subtle); margin-top: 4px; }
+        .choice-options { display: flex; flex-direction: column; gap: 10px; }
+        .choice-option { display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 10px 14px; background: var(--lake-glass); border: 1px solid var(--lake-line); border-radius: var(--lake-radius); cursor: pointer; }
+        .choice-option:hover { background: var(--lake-glass-strong); border-color: var(--lake-line-hover); }
+        .choice-input { width: 18px; height: 18px; flex-shrink: 0; }
+        .rating-scale { display: flex; justify-content: center; gap: 10px; margin: 18px 0; }
+        .rating-option { display: flex; flex-direction: column; align-items: center; gap: 8px; }
+        .rating-circle { width: 50px; height: 50px; display: flex; align-items: center; justify-content: center; font-size: 1.15rem; font-weight: 700; cursor: pointer; border: 2px solid var(--lake-line-hover); border-radius: 50%; background: var(--lake-glass); }
+        .rating-circle:hover { background: var(--lake-glass-strong); }
+        .rating-circle.selected { background: #ffffff; border-color: #ffffff; color: var(--theme-bg-1, #1e40af); }
+        .rating-label { min-height: 2.4rem; display: flex; align-items: center; justify-content: center; text-align: center; white-space: pre-line; line-height: 1.2; font-size: 0.75rem; font-weight: 600; color: var(--lake-muted); }
+        .rating-summary { text-align: center; margin-top: 8px; padding: 8px; font-size: 0.8rem; color: var(--lake-muted); background: var(--lake-glass); border-radius: var(--lake-radius); }
+        .loading-message { text-align: center; padding: 40px; color: var(--lake-muted); }
+        .form-buttons { display: flex; gap: 12px; margin-top: 32px; padding-top: 24px; border-top: 1px solid var(--lake-line); }
+        .form-buttons button { flex: 1; }
+        .stacked-buttons { display: flex; flex-direction: column; gap: 12px; margin-top: 20px; }
+        .summary-title { font-size: 1.15rem; margin-bottom: 12px; }
+        .summary-row { margin-bottom: 14px; padding-bottom: 14px; border-bottom: 1px solid var(--lake-line); }
+        .summary-row div:last-child { color: var(--lake-muted); padding-left: 10px; }
+        .success-icon { font-size: 2.6rem; }
+        .success-title { font-size: 1.35rem; font-weight: 700; margin-bottom: 8px; }
+        #thankYouView .status-line { text-align: center; }
+        @media (max-width: 768px) {
+            .rating-scale { flex-wrap: wrap; gap: 8px; }
+            .rating-circle { width: 45px; height: 45px; font-size: 1rem; }
+        }
+    </style>
+</head>
+<body>
+    <!-- V2.9.0: shared loading screen, first thing on the page so it shows straight away -->
+    <script src="PageLoader.js"></script>
+    <script>
+        function startCover() {
+            if (!window.PageLoader) return;
+            const oneSurvey = new URLSearchParams(window.location.search).get('survey');
+            PageLoader.start({
+                title: 'Community Surveys',
+                theme: 'boat',
+                backUrl: 'ResidentPortal.html',
+                steps: [oneSurvey
+                    ? { id: 'surveys', loading: 'Loading the survey\u2026', done: 'Survey loaded' }
+                    : { id: 'surveys', loading: 'Loading surveys\u2026', done: 'Surveys loaded' }]
+            });
+        }
+        startCover();
+
+        function coverFinished() {
+            if (window.PageLoader) { PageLoader.done('surveys'); PageLoader.finish(); }
+        }
+        function coverRetryHint(hint) {
+            return function (info) {
+                if (window.PageLoader) PageLoader.note('Still trying (' + (info.attempt + 1) + ' of ' + info.maxAttempts + ')');
+                hint(info);
+            };
+        }
+    </script>
+    <div class="container w-reading hidden" id="pageContainer">
+        <!-- HEADER -->
+        <div class="header">
+            <div class="header-content">
+                <div class="logo-container">
+                    <img src="logo.png" alt="Lake Illawong Logo" class="logo-image">
+                </div>
+                <div class="header-text">
+                    <h1 class="header-title">Community Surveys</h1>
+                    <p class="header-subtitle">Share your feedback and help shape our community</p>
+                </div>
+            </div>
+            <div class="header-divider"></div>
+        </div>
+
+        <!-- NAVIGATION HEADER -->
+        <div class="glass-panel survey-nav">
+            <a href="ResidentPortal.html" class="btn-back-glass">← Back to Portal</a>
+            <button onclick="showView('list')" class="glass-btn">Survey Listing</button>
+        </div>
+
+        <!-- SURVEY LIST VIEW -->
+        <div id="listView" class="glass-panel">
+            <h2 class="view-title">Active Surveys</h2>
+            <div id="surveyList">
+                <div class="loading-message">
+                    <div class="loading-spinner"></div>
+                    <div>Loading surveys...</div>
+                </div>
+            </div>
+        </div>
+
+        <!-- TAKE SURVEY VIEW -->
+        <div id="surveyView" class="glass-panel hidden">
+            <div id="surveyHeader">
+                <!-- Survey title and description -->
+            </div>
+
+            <!-- PROGRESS BAR -->
+            <div class="progress-bar"><div id="progressBar" class="progress-fill" style="width: 0%;"></div></div>
+            <div id="progressText" class="progress-text">Question 0 of 0</div>
+
+            <div id="messageContainer"></div>
+
+            <form id="surveyForm">
+                <div id="questionsContainer">
+                    <!-- Questions will be added here -->
+                </div>
+
+                <div id="submitMessageContainer" style="margin-top: 30px;"></div>
+
+                <div class="form-buttons">
+                    <button type="button" class="glass-btn" onclick="showView('list')">
+                        ← Cancel
+                    </button>
+                    <button type="submit" id="submitBtn" class="btn-primary">
+                        Submit Survey ✓
+                    </button>
+                </div>
+            </form>
+        </div>
+
+        <!-- ALREADY RESPONDED VIEW (V2.8.0) -->
+        <div id="alreadyView" class="glass-panel hidden">
+            <div id="alreadyContent" class="status-line working"></div>
+            <div class="stacked-buttons">
+                <button class="btn-primary" onclick="showView('list')">View Other Surveys</button>
+            </div>
+        </div>
+
+        <!-- ENHANCED THANK YOU VIEW -->
+        <div id="thankYouView" class="glass-panel hidden">
+            <div class="status-line ok">
+                <div class="success-icon">✅</div>
+                <div class="success-title">Survey Submitted Successfully!</div>
+                <div id="confirmationContent" class="success-text"></div>
+            </div>
+            
+            <div id="responseSummary" class="record-card" style="display: none; margin-top: 20px;">
+                <h3 class="summary-title">Your Response Summary</h3>
+                <div id="summaryContent"></div>
+            </div>
+            
+            <div class="stacked-buttons">
+                <button class="btn-primary" onclick="showView('list')">View Other Surveys</button>
+                <button id="anotherResponseBtn" class="glass-btn" style="display: none;" onclick="submitAnotherResponse()">
+                    Submit Another Response
+                </button>
+            </div>
+        </div>
+    </div>
+
+
+    <script src="ApiClient.js"></script>
+    <script src="VerificationModal.js"></script>
+    <script>
+        // CONFIGURATION
+        const SURVEY_API_URL = 'https://script.google.com/macros/s/AKfycby4CGaQHZbNwQZTv1t4zFnZ8L8opU0jqpAOWBzstfTqA7oTAN-oPykOhWjdZAxJrLazFA/exec';
+
+        // STATE
+        let allSurveys = [];
+        let currentSurvey = null;
+        let currentQuestionIndex = 0;
+        let responses = {};
+        let currentRespondent = null; // Signed-in unit (V2.7.0), used as the respondent on identified surveys
+        let currentUser = null;       // V2.7.0: the signed-in person (name, unit, roleTags)
+        let isTestMode = false; // Test mode flag
+
+        /// SIGN-IN (V2.7.0). Any signed-in person may use this page: an empty
+        // ALLOWED_ROLES means "any signed-in person" (Access Standard).
+        const ALLOWED_ROLES = [];
+
+        function showDenied(name) {
+            document.body.style.display = '';
+            document.body.innerHTML =
+                '<div class="container w-narrow"><div class="glass-panel denied">' +
+                '<div class="empty-state-icon">&#128683;</div><h2>Access Not Authorised</h2>' +
+                '<p>Verified as: <strong>' + String(name || '').replace(/&/g, '&amp;').replace(/</g, '&lt;') + '</strong></p>' +
+                '<p class="muted">Your account does not have access to Community Surveys. Please contact management if you believe this is an error.</p>' +
+                '<button class="glass-btn" onclick="window.location.href=\'ResidentPortal.html\'">Back to Portal</button></div></div>';
+        }
+
+        let pageStarted = false;
+
+        // Runs once the person is signed in (already, or just now)
+        function handleVerified(userData) {
+            if (pageStarted) return;
+            if (!VerificationModal.checkAccess(ALLOWED_ROLES).ok) {
+                if (window.PageLoader) PageLoader.remove();
+                showDenied(userData && userData.name);
+                return;
+            }
+            pageStarted = true;
+            currentUser = userData;
+            currentRespondent = (userData && (userData.unit || userData.name)) || null;
+            document.getElementById('pageContainer').classList.remove('hidden');
+            if (window.PageLoader && !document.querySelector('.pl-cover')) startCover();   // signed in just now
+
+            // Check for survey ID in URL
+            const urlParams = new URLSearchParams(window.location.search);
+            const surveyId = urlParams.get('survey');
+            if (surveyId) {
+                loadSurveyDetails(surveyId);
+            } else {
+                loadSurveys();
+            }
+        }
+
+        /// INITIALIZATION
+        document.addEventListener('DOMContentLoaded', function() {
+            const urlParams = new URLSearchParams(window.location.search);
+            isTestMode = urlParams.get('testMode') === 'true'; // Check if in test mode
+
+            // Form submission
+            document.getElementById('surveyForm').addEventListener('submit', function(e) {
+                e.preventDefault();
+                submitSurvey();
+            });
+
+            // Shared sign-in. logWithoutName: opening this page is logged as
+            // "Anonymous" (no name, no unit) so the log cannot contradict the
+            // anonymity promise on anonymous surveys.
+            const alreadyVerified = VerificationModal.init({
+                moduleName: 'Community Surveys',
+                moduleIcon: '📊',
+                sessionKey: 'lakeIllawongVerified',
+                logWithoutName: true,
+                cancelUrl: 'ResidentPortal.html',
+                onSuccess: handleVerified
+            });
+            if (!alreadyVerified) {
+                if (window.PageLoader) PageLoader.remove();   // nothing is loading while the person signs in
+                VerificationModal.show();
+            }
+        });
+
+        // API HELPER (V2.4.0: thin wrapper over the shared ApiClient)
+        // Same name and contract as the old JSONP helper: callback(response) is
+        // called exactly once; a transport failure arrives as
+        // {success:false, error, message}. getSurveys and getSurveyDetails are
+        // READS (retried); anything else (submitResponse) is a WRITE, sent once.
+        const SURVEY_READ_ACTIONS = ['getSurveys', 'getSurveyDetails'];
+
+        function callAPI(action, params, callback, onRetry) {
+            function fail(text, extra) {
+                callback(Object.assign({ success: false, error: text, message: text }, extra || {}));
+            }
+            if (typeof ApiClient === 'undefined') { fail('ApiClient.js is not loaded'); return; }
+
+            const isRead = SURVEY_READ_ACTIONS.indexOf(action) !== -1;
+            ApiClient.call(SURVEY_API_URL, action, params || {}, {
+                write: !isRead,
+                timeout: 30000,
+                onRetry: onRetry
+            }).then(function(response) {
+                callback(response);
+            }, function(err) {
+                if (err && err.reason === 'url-too-long') {
+                    fail('Your answers are too long to send. Please shorten the longer text answers and try again.', { urlTooLong: true });
+                } else if (err && err.outcomeUnknown) {
+                    fail('No confirmation was received, so your response may have been received. If you try again and the survey says you have already responded, it was received. Your answers are still on this page.', { outcomeUnknown: true });
+                } else {
+                    fail('Could not reach the server. Please check your connection and try again.');
+                }
+            });
+        }
+
+        // Shows "Connection slow, retrying... (n/4)" in a loading message
+        function surveyRetryHint(container) {
+            return function(info) {
+                const el = container.querySelector('.loading-message > div:last-child');
+                if (el) el.textContent = 'Connection slow, retrying... (' + (info.attempt + 1) + '/' + info.maxAttempts + ')';
+            };
+        }
+
+        // VIEW MANAGEMENT
+        function showView(viewName) {
+            document.getElementById('listView').classList.add('hidden');
+            document.getElementById('surveyView').classList.add('hidden');
+            document.getElementById('thankYouView').classList.add('hidden');
+            document.getElementById('alreadyView').classList.add('hidden');
+
+            if (viewName === 'list') {
+                document.getElementById('listView').classList.remove('hidden');
+                loadSurveys();
+            } else if (viewName === 'survey') {
+                document.getElementById('surveyView').classList.remove('hidden');
+            } else if (viewName === 'thankyou') {
+                document.getElementById('thankYouView').classList.remove('hidden');
+            } else if (viewName === 'already') {
+                document.getElementById('alreadyView').classList.remove('hidden');
+            }
+        }
+
+        // LOAD SURVEYS
+        function loadSurveys() {
+            const container = document.getElementById('surveyList');
+            container.innerHTML = '<div class="loading-message"><div class="loading-spinner"></div><div>Loading surveys...</div></div>';
+
+            console.log('🔍 Loading surveys...');
+            if (window.PageLoader) PageLoader.active('surveys');
+            console.log('🔍 API URL:', SURVEY_API_URL);
+
+            callAPI('getSurveys', { includeArchived: 'false', isAdmin: 'false' }, function(data) {
+                console.log('✅ Surveys response:', data);
+                
+                if (data.success) {
+                    allSurveys = data.surveys;
+                    renderSurveys();
+                    coverFinished();
+                } else {
+                    const errorMsg = data.message || data.error || 'Unknown error';
+                    console.error('❌ Error:', errorMsg);
+                    container.innerHTML = `<div class="status-line bad">❌ Error loading surveys: ${errorMsg}</div>`;
+                    if (window.PageLoader) PageLoader.fail('surveys', 'Surveys did not load', { retry: loadSurveys });
+                }
+            }, coverRetryHint(surveyRetryHint(container)));
+        }
+
+        // RENDER SURVEYS
+        function renderSurveys() {
+            const container = document.getElementById('surveyList');
+            
+            if (allSurveys.length === 0) {
+                container.innerHTML = `
+                    <div class="empty-state">
+                        <div class="empty-state-icon">📊</div>
+                        <div class="empty-state-title">No Active Surveys</div>
+                        <div class="empty-state-description">There are currently no surveys available. Check back soon!</div>
+                    </div>
+                `;
+                return;
+            }
+
+            container.innerHTML = '<div class="survey-list">' + allSurveys.map(survey => {
+                const icon = survey.icon || '📋';
+                const estimatedTime = survey.estimatedTime || '~5 minutes';
+                const dateLabel = survey.closeDate ? `Closes: ${formatDate(survey.closeDate)}` : `Created: ${formatDate(survey.createdDate)}`;
+                
+                return `
+                <div class="record-card survey-item" onclick="loadSurveyDetails('${survey.surveyId}')">
+                    <div class="survey-item-header">
+                        <div class="survey-icon">${icon}</div>
+                        <div>
+                            <div class="survey-title">${escapeHtml(survey.title)}</div>
+                            <span class="status-pill status-completed">Active</span>
+                        </div>
+                    </div>
+                    <div class="survey-description">${escapeHtml(survey.description || 'No description available')}</div>
+                    <div class="survey-meta">
+                        <div class="survey-meta-item">
+                            📅 ${dateLabel}
+                        </div>
+                        <div class="survey-meta-item">
+                            👥 ${survey.totalResponses || 0} responses
+                        </div>
+                        <div class="survey-meta-item">
+                            ⏱️ ${estimatedTime}
+                        </div>
+                        ${survey.isAnonymous ? '<div class="survey-meta-item">🔒 Anonymous</div>' : ''}
+                    </div>
+                    <div class="survey-actions" onclick="event.stopPropagation()">
+                        <button class="btn-primary btn-block btn-take-survey" onclick="loadSurveyDetails('${survey.surveyId}')">
+                            Take Survey →
+                        </button>
+                    </div>
+                </div>
+            `;
+            }).join('') + '</div>';
+        }
+
+        // LOAD SURVEY DETAILS
+        function loadSurveyDetails(surveyId) {
+            // Immediately show loading state in the survey list (only if called from button click)
+            let button = null;
+            try {
+                if (event && event.target) {
+                    button = event.target.closest('.btn-take-survey');
+                    if (button) {
+                        button.disabled = true;
+                        button.style.opacity = '0.6';
+                        button.innerHTML = 'Loading...';
+                    }
+                }
+            } catch (e) {
+                // No event available (called from URL) - that's fine
+            }
+            
+            const container = document.getElementById('questionsContainer');
+            container.innerHTML = '<div class="loading-message"><div class="loading-spinner"></div><div>Loading survey...</div></div>';
+            if (window.PageLoader) PageLoader.active('surveys');
+
+            callAPI('getSurveyDetails', { surveyId: surveyId, participant: (currentUser && currentUser.unit) || '' }, function(data) {
+                // Re-enable button
+                if (button) {
+                    button.disabled = false;
+                    button.style.opacity = '1';
+                    button.innerHTML = 'Take Survey →';
+                }
+                
+                if (data.success) {
+                    currentSurvey = data.survey;
+                    responses = {};
+                    currentQuestionIndex = 0;
+                    
+                    // V2.8.0: a household that has already answered is told now,
+                    // before it fills anything in (test mode is never blocked)
+                    if (currentSurvey.alreadyResponded && !isTestMode) {
+                        document.getElementById('alreadyContent').innerHTML =
+                            '<strong>' + escapeHtml(currentSurvey.title) + '</strong><br>' +
+                            'Your household has already completed this survey. Thank you for taking part.';
+                        showView('already');
+                        coverFinished();
+                        return;
+                    }
+
+                    // V2.7.0: the respondent is the signed-in unit (set at sign-in);
+                    // there is no unit picker any more.
+                    showView('survey');
+                    renderSurvey();
+                    coverFinished();
+                } else {
+                    container.innerHTML = '<div class="status-line bad">Error: ' + (data.message || data.error || 'Unknown error') + '</div>';
+                    // Only reached with the cover up when the page was opened from a survey link
+                    if (window.PageLoader) PageLoader.fail('surveys', 'The survey did not load', {
+                        retry: function () { loadSurveyDetails(surveyId); },
+                        skipLabel: 'Survey Listing',
+                        skip: function () { PageLoader.remove(); showView('list'); }
+                    });
+                }
+            }, coverRetryHint(surveyRetryHint(container)));
+        }
+
+        // RENDER SURVEY
+        function renderSurvey() {
+            const survey = currentSurvey;
+            // Update header with mockup styling
+            document.getElementById('surveyHeader').innerHTML = `
+                <div class="survey-intro">
+                    ${isTestMode ? '<div class="status-line working">🧪 TEST MODE - Responses will NOT be saved to the database</div>' : ''}
+                    <h2 class="view-title">${escapeHtml(survey.title)}</h2>
+                    <p>${escapeHtml(survey.description || '')}</p>
+                    ${survey.isAnonymous ? '<div class="status-line working">🔒 This survey is anonymous. Your responses will not be linked to your identity.' + (survey.allowMultipleResponses ? '' : ' We only record that your household has taken part, so each household answers once.') + '</div>' : ''}
+                </div>
+            `;
+
+            // Update progress
+            updateProgress();
+            
+            // Calculate total regular questions (excluding section breaks) for numbering
+            const regularQuestions = survey.questions.filter(q => q.questionType !== 'Section Break');
+            const totalRegularQuestions = regularQuestions.length;
+            
+            // Track question number for regular questions only
+            let regularQuestionNumber = 0;
+            
+            // Render questions
+            const container = document.getElementById('questionsContainer');
+            container.innerHTML = survey.questions.map((question, index) => {
+                // Increment question number only for regular questions
+                if (question.questionType !== 'Section Break') {
+                    regularQuestionNumber++;
+                }
+                return renderQuestion(question, index, regularQuestionNumber, totalRegularQuestions);
+            }).join('');
+        }
+
+        // RENDER QUESTION
+        function renderQuestion(question, index, questionNum, totalQuestions) {
+            
+            // Handle Section Break differently - it's not a regular question
+            if (question.questionType === 'Section Break') {
+                return `
+                    <div class="section-break">
+                        <div class="section-title">${escapeHtml(question.questionText || 'Section Break')}</div>
+                        ${question.helpText ? `<div class="section-help">${escapeHtml(question.helpText)}</div>` : ''}
+                    </div>
+                `;
+            }
+            
+            // For regular questions, build the input HTML
+            let inputHtml = '';
+            
+            if (question.questionType === 'Multiple Choice') {
+                inputHtml = `
+                    <div class="choice-options">
+                        ${question.optionsArray.map((option, optIndex) => `
+                            <label class="choice-option" for="${question.questionId}_${optIndex}">
+                                <input type="checkbox" 
+                                       id="${question.questionId}_${optIndex}" 
+                                       name="${question.questionId}" 
+                                       value="${escapeHtml(option).replace(/"/g, '&quot;')}"
+                                       class="choice-input"
+                                       onchange="updateResponse('${question.questionId}')">
+                                <span>${escapeHtml(option)}</span>
+                            </label>
+                        `).join('')}
+                    </div>
+                `;
+            } else if (question.questionType === 'Single Choice' || question.questionType === 'Yes/No') {
+                inputHtml = `
+                    <div class="choice-options">
+                        ${question.optionsArray.map((option, optIndex) => `
+                            <label class="choice-option" for="${question.questionId}_${optIndex}">
+                                <input type="radio" 
+                                       id="${question.questionId}_${optIndex}" 
+                                       name="${question.questionId}" 
+                                       value="${escapeHtml(option).replace(/"/g, '&quot;')}"
+                                       class="choice-input"
+                                       onchange="updateResponse('${question.questionId}')">
+                                <span>${escapeHtml(option)}</span>
+                            </label>
+                        `).join('')}
+                    </div>
+                `;
+            } else if (question.questionType === 'Text') {
+                inputHtml = `
+                    <textarea 
+                        id="${question.questionId}" 
+                        class="text-input textarea glass-input" 
+                        placeholder="Enter your response..."
+                        onchange="updateResponse('${question.questionId}')"
+                        oninput="updateCharCount(this, 500)"
+                        maxlength="500"
+                        ${question.isRequired ? 'required' : ''}></textarea>
+                    <div class="char-count">0 / 500 characters</div>
+                `;
+            } else if (question.questionType === 'Rating') {
+    // Get rating range from question (default to 1-5)
+    const ratingMin = (question.ratingMin !== undefined && question.ratingMin !== null) ? question.ratingMin : 1;
+    const ratingMax = (question.ratingMax !== undefined && question.ratingMax !== null) ? question.ratingMax : 5;
+    
+    // Get custom rating labels if available
+    const ratingLabels = question.ratingLabels || [];
+    
+    // Build rating array dynamically
+    const ratings = [];
+    for (let i = ratingMin; i <= ratingMax; i++) {
+        ratings.push(i);
+    }
+    
+    // SIMPLE SOLUTION: Build HTML with conditional label display
+    let ratingScaleHTML = '<div class="rating-scale">';
+    
+    ratings.forEach(rating => {
+        const label = getRatingLabel(rating, ratingMin, ratingMax, ratingLabels);
+        ratingScaleHTML += `
+            <div class="rating-option">
+                <div class="rating-circle" onclick="selectRating('${question.questionId}', ${rating}, this)">${rating}</div>
+                ${label ? `<div class="rating-label">${label}</div>` : '<div class="rating-label" style="visibility: hidden;">&nbsp;</div>'}
+            </div>
+        `;
+    });
+    
+    ratingScaleHTML += '</div>';
+    inputHtml = ratingScaleHTML + `<input type="hidden" id="${question.questionId}" ${question.isRequired ? 'required' : ''}>`;
+    
+    // Add scale info at the bottom
+    const minLabel = ratingLabels[0] || (ratingMin === 1 ? 'Very Dissatisfied' : ratingMin === 0 ? 'Not at all likely' : '');
+    const maxLabel = ratingLabels[ratingLabels.length - 1] || (ratingMax === 5 ? 'Very Satisfied' : ratingMax === 10 ? 'Extremely likely' : '');
+    
+    if (minLabel || maxLabel) {
+        inputHtml += `
+            <div class="rating-summary">
+                <strong>Scale:</strong> ${ratingMin} = ${minLabel} 
+                <span style="margin: 0 8px;">•</span>
+                ${ratingMax} = ${maxLabel}
+            </div>
+        `;
+    }
+}
+            
+            // Build question header (for regular questions only)
+            const questionHeader = `
+                <div class="question-text">
+                    ${escapeHtml(question.questionText)}
+                    ${question.isRequired ? '<span class="question-required">*</span>' : ''}
+                </div>
+                ${question.helpText ? `<div class="question-help">${escapeHtml(question.helpText)}</div>` : ''}
+            `;
+            
+            return `
+                <div class="question-container" data-question-index="${index}" data-question-id="${question.questionId}" data-question-type="${question.questionType}" data-has-conditional="${question.conditionalLogic && question.conditionalLogic !== 'none' ? 'true' : 'false'}">
+                    <div class="question-number">Question ${questionNum} of ${totalQuestions}</div>
+                    ${questionHeader}
+                    ${inputHtml}
+                </div>
+            `;
+        }
+
+        // SET RATING
+        // SELECT RATING
+        function selectRating(questionId, rating, circle) {
+            // Find the rating scale container (parent of parent)
+            const container = circle.parentElement.parentElement;
+            
+            // Deselect all circles
+            container.querySelectorAll('.rating-circle').forEach(c => {
+                c.classList.remove('selected');
+            });
+            
+            // Select the clicked circle
+            circle.classList.add('selected');
+            
+            // Store the rating
+            document.getElementById(questionId).value = rating;
+            responses[questionId] = rating.toString();
+            // EVALUATE SKIP LOGIC for rating questions
+            evaluateSkipLogic(questionId, rating.toString());
+            updateProgress();
+        }
+
+        // GET RATING LABEL
+       function getRatingLabel(rating, min, max, ratingLabels = []) {
+    // First check if custom labels are provided
+    if (ratingLabels && ratingLabels.length > 0) {
+        // Calculate index for the rating (0-based for arrays)
+        const index = rating - min;
+        if (index >= 0 && index < ratingLabels.length) {
+            const label = ratingLabels[index];
+            // SIMPLE SOLUTION: Only return label if it's not empty
+            // Empty strings for middle numbers = show number only
+            return label && label.trim() !== '' ? label : '';
+        }
+    }
+    
+    // Fallback to default labels - also using SIMPLE SOLUTION
+    // For 1-5 scale (satisfaction) - only show labels on 1 and 5
+    if (min === 1 && max === 5) {
+        if (rating === 1) return 'Very\nDissatisfied';
+        if (rating === 5) return 'Very\nSatisfied';
+        return ''; // 2, 3, 4 show as numbers only
+    }
+    
+    // For 0-10 scale (NPS) - only show labels on 0 and 10
+    if (min === 0 && max === 10) {
+        if (rating === 0) return 'Not at all\nlikely';
+        if (rating === 10) return 'Extremely\nlikely';
+        return ''; // 1-9 show as numbers only
+    }
+    
+    // For other scales, show min/max labels only
+    if (rating === min) return 'Low';
+    if (rating === max) return 'High';
+    return '';
+}
+
+// EVALUATE SKIP LOGIC
+        function evaluateSkipLogic(questionId, answer) {
+            const question = currentSurvey.questions.find(q => q.questionId === questionId);
+            
+            // Check if question has conditional logic
+            if (!question || !question.conditionalLogic || question.conditionalLogic === 'none') {
+                return; // No skip logic on this question
+            }
+            
+            // Check if there are condition rules
+            if (!question.conditionRules || question.conditionRules.length === 0) {
+                return; // No rules defined
+            }
+            
+            // Find matching rule based on answer
+            let matchedRule = null;
+            for (let rule of question.conditionRules) {
+                if (rule.value === answer) {
+                    matchedRule = rule;
+                    break;
+                }
+            }
+            
+            if (!matchedRule) {
+                // No rule matched - show all questions (reset to normal flow)
+                const allContainers = document.querySelectorAll('.question-container');
+                allContainers.forEach(container => {
+                    container.style.display = 'block';
+                });
+                return;
+            }
+            
+            // Get current question index
+            const currentQuestionIndex = currentSurvey.questions.findIndex(q => q.questionId === questionId);
+            
+            // Handle the matched rule
+            if (matchedRule.target === 'end_survey') {
+                // Hide all questions after current one
+                const allContainers = document.querySelectorAll('.question-container');
+                allContainers.forEach(container => {
+                    const containerIndex = parseInt(container.getAttribute('data-question-index'));
+                    if (containerIndex > currentQuestionIndex) {
+                        container.style.display = 'none';
+                    }
+                });
+            } else {
+                // Skip to specific question (format: "Q4" or "Q10")
+                const targetQuestionRef = matchedRule.target;
+                
+                // Find target question index
+                let targetQuestionIndex = -1;
+                if (targetQuestionRef.startsWith('Q')) {
+                    // It's a Q reference - need to find the actual question
+                    const targetQuestionNum = parseInt(targetQuestionRef.substring(1));
+                    // Find the Nth regular question (excluding section breaks)
+                    let regularQuestionCount = 0;
+                    for (let i = 0; i < currentSurvey.questions.length; i++) {
+                        if (currentSurvey.questions[i].questionType !== 'Section Break') {
+                            regularQuestionCount++;
+                            if (regularQuestionCount === targetQuestionNum) {
+                                targetQuestionIndex = i;
+                                break;
+                            }
+                        }
+                    }
+                } else {
+                    // It's a question ID - find by ID
+                    targetQuestionIndex = currentSurvey.questions.findIndex(q => q.questionId === targetQuestionRef);
+                }
+                
+                if (targetQuestionIndex === -1) {
+                    return; // Target not found
+                }
+                
+                // Hide all questions between current and target (exclusive)
+                const allContainers = document.querySelectorAll('.question-container');
+                allContainers.forEach(container => {
+                    const containerIndex = parseInt(container.getAttribute('data-question-index'));
+                    if (containerIndex > currentQuestionIndex && containerIndex < targetQuestionIndex) {
+                        container.style.display = 'none';
+                    } else {
+                        container.style.display = 'block';
+                    }
+                });
+            }
+        }
+
+        // UPDATE RESPONSE
+        function updateResponse(questionId) {
+            const question = currentSurvey.questions.find(q => q.questionId === questionId);
+            
+            if (!question) return;
+            
+            if (question.questionType === 'Multiple Choice') {
+                const checked = Array.from(document.querySelectorAll(`input[name="${questionId}"]:checked`))
+                    .map(input => input.value);
+                responses[questionId] = checked.join('|');
+} else if (question.questionType === 'Single Choice' || question.questionType === 'Yes/No') {
+                const checked = document.querySelector(`input[name="${questionId}"]:checked`);
+                responses[questionId] = checked ? checked.value : '';
+                // EVALUATE SKIP LOGIC for single choice/yes-no questions
+                if (checked) {
+                    evaluateSkipLogic(questionId, checked.value);
+                }
+            } else if (question.questionType === 'Text') {
+                responses[questionId] = document.getElementById(questionId).value;
+            }
+            
+            updateProgress();
+        }
+
+        // UPDATE CHARACTER COUNT
+        function updateCharCount(textarea, maxLength) {
+            const charCount = textarea.value.length;
+            const counter = textarea.nextElementSibling;
+            if (counter && counter.classList.contains('char-count')) {
+                counter.textContent = `${charCount} / ${maxLength} characters`;
+            }
+            updateResponse(textarea.id);
+        }
+
+        // UPDATE PROGRESS
+        function updateProgress() {
+            if (!currentSurvey || !currentSurvey.questions) return;
+            
+            // Filter out section breaks - they don't count in progress
+            const regularQuestions = currentSurvey.questions.filter(q => q.questionType !== 'Section Break');
+            
+            // Count only answered regular questions (not section breaks)
+            const answeredCount = regularQuestions.filter(question => 
+                responses[question.questionId] && 
+                responses[question.questionId].toString().trim() !== ''
+            ).length;
+            
+            const totalQuestions = regularQuestions.length;
+            const percentage = Math.round((answeredCount / totalQuestions) * 100);
+            
+            // Update progress bar
+            const progressBar = document.getElementById('progressBar');
+            if (progressBar) {
+                progressBar.style.width = `${percentage}%`;
+            }
+            
+            // Update progress text
+            const progressText = document.getElementById('progressText');
+            if (progressText) {
+                progressText.textContent = `Question ${answeredCount} of ${totalQuestions}`;
+            }
+        }
+
+        // SUBMIT SURVEY
+        function submitSurvey() {
+            const messageDiv = document.getElementById('messageContainer');
+            messageDiv.innerHTML = '';
+            const submitMsgDiv = document.getElementById('submitMessageContainer');   // V2.8.0: errors from Submit show next to the button
+            submitMsgDiv.innerHTML = '';
+
+            // Validate required questions (skip section breaks)
+            const requiredQuestions = currentSurvey.questions.filter(q => 
+                q.questionType !== 'Section Break' && q.isRequired
+            );
+            
+            const missingRequired = requiredQuestions.filter(q => 
+                !responses[q.questionId] || responses[q.questionId].toString().trim() === ''
+            );
+            
+            if (missingRequired.length > 0) {
+                messageDiv.innerHTML = `<div class="status-line bad">❌ Please answer all required questions (marked with *)</div>`;
+                
+                // Scroll to first missing required question
+                const firstMissing = missingRequired[0];
+                const questionIndex = currentSurvey.questions.findIndex(q => q.questionId === firstMissing.questionId);
+                const questionElement = document.querySelector(`[data-question-index="${questionIndex}"]`);
+                if (questionElement) {
+                    questionElement.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                }
+                return;
+            }
+
+            // Build answers array (skip section breaks)
+            const answers = currentSurvey.questions
+                .filter(q => q.questionType !== 'Section Break')
+                .map(question => ({
+                    questionId: question.questionId,
+                    answer: responses[question.questionId] || ''
+                }));
+
+            // Get respondent (unit number for identified surveys)
+            const respondent = currentSurvey.isAnonymous ? 'Anonymous' : currentRespondent;
+
+            // V2.7.0: 'participant' is the signed-in unit. SurveyModule uses it only
+            // to remember that the household has taken part (anonymous surveys that
+            // allow one response) and never stores it with the answers.
+            const submitData = {
+                surveyId: currentSurvey.surveyId,
+                respondent: respondent,
+                participant: (currentUser && currentUser.unit) || '',
+                answers: answers
+            };
+
+            // Show loading
+            const submitBtn = document.getElementById('submitBtn');
+            submitBtn.disabled = true;
+            submitBtn.textContent = 'Submitting...';
+
+            // Check if in test mode
+            if (isTestMode) {
+                // TEST MODE - Don't save, just show completion
+                submitBtn.disabled = false;
+                submitBtn.textContent = 'Submit Survey';
+                
+                document.getElementById('confirmationContent').textContent = '🧪 Test Complete! This was a test submission - no data was saved to the database. You can now close this window.';
+                
+                // Show response summary if enabled
+                if (currentSurvey.showResponseSummary) {
+                    showResponseSummary(responses);
+                }
+                
+                showView('thankyou');
+            } else {
+                // REAL MODE - Submit via JSONP
+                callAPI('submitResponse', { data: JSON.stringify(submitData) }, function(result) {
+                    submitBtn.disabled = false;
+                    submitBtn.textContent = 'Submit Survey';
+
+                    if (result.success) {
+                        // Use custom confirmation message if available, otherwise use default
+                        const confirmationMessage = currentSurvey.confirmationMessage || 
+                                                   result.thankYouMessage || 
+                                                   'Thank you for completing our survey! Your feedback is valuable to us.';
+                        
+                        document.getElementById('confirmationContent').textContent = confirmationMessage;
+                        
+                        // Show response summary if enabled
+                        if (currentSurvey.showResponseSummary) {
+                            showResponseSummary(responses);
+                        }
+                        
+                        // Show "Submit Another Response" button if enabled and multiple responses allowed
+                        if (currentSurvey.allowAnotherResponse && currentSurvey.allowMultipleResponses) {
+                            document.getElementById('anotherResponseBtn').style.display = 'block';
+                        }
+                        
+                        showView('thankyou');
+                    } else {
+                        submitMsgDiv.innerHTML = `<div class="status-line bad">❌ Error: ${escapeHtml(result.message || result.error || 'Something went wrong. Please try again.')}</div>`;
+                        try { submitMsgDiv.scrollIntoView({ behavior: 'smooth', block: 'center' }); } catch (e) {}
+                    }
+                });
+            }
+        }
+
+        // SHOW RESPONSE SUMMARY
+        function showResponseSummary(responses) {
+            const summaryDiv = document.getElementById('responseSummary');
+            const contentDiv = document.getElementById('summaryContent');
+            
+            let summaryHTML = '';
+            
+            currentSurvey.questions.forEach((question, index) => {
+                if (question.questionType === 'Section Break') return;
+                
+                const response = responses[question.questionId];
+                if (response) {
+                    summaryHTML += `
+                        <div class="summary-row">
+                            <div><strong>
+                                ${index + 1}. ${escapeHtml(question.questionText)}
+                            </strong></div>
+                            <div>
+                                <strong>Your answer:</strong> ${escapeHtml(response.toString())}
+                            </div>
+                        </div>
+                    `;
+                }
+            });
+            
+            if (summaryHTML) {
+                contentDiv.innerHTML = summaryHTML;
+                summaryDiv.style.display = 'block';
+            }
+        }
+
+        // SUBMIT ANOTHER RESPONSE
+        function submitAnotherResponse() {
+            // Reset the form and show the survey again
+            responses = {};
+            currentQuestionIndex = 0;
+            document.getElementById('surveyForm').reset();
+            document.getElementById('anotherResponseBtn').style.display = 'none';
+            document.getElementById('responseSummary').style.display = 'none';
+            showView('survey');
+            renderSurvey();
+        }
+
+        // UTILITY
+        function escapeHtml(text) {
+            if (!text) return '';
+            const div = document.createElement('div');
+            div.textContent = text;
+            return div.innerHTML;
+        }
+
+        function formatDate(dateString) {
+            if (!dateString) return 'N/A';
+            const date = new Date(dateString);
+            return date.toLocaleDateString('en-AU', { 
+                year: 'numeric', 
+                month: 'short', 
+                day: 'numeric' 
+            });
+        }
+    </script>
+</body>
+</html>
