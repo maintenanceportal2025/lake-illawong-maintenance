@@ -1,0 +1,2207 @@
+<!--
+  FacilitiesBookingTheme.html V1.0.0 (28 Dec 2026) - TRIAL of the shared look. Copy of FacilitiesBooking.html V2.13.0.
+  Changes: lake.css + theme.js, same layout; purple removed; booking text typed by people is shown as plain text.
+  Uses the LIVE backend: bookings, changes and cancellations are real.
+  Needs lake.css and theme.js beside this page.
+-->
+<!--
+  Frontend Version: V2.13.0 (Dec 2026): LOADING SCREEN, same as the Maintenance Module and Noticeboard. Opening the page and the Refresh button use the shared PageLoader.js (sailboat, 'Loading bookings', 'Loading finished', slow cross fade). If bookings do not load: Try again / Back to Portal (and Continue after a failed Refresh, to keep the bookings already shown). Changing tabs, returning to the page, and booking, editing or cancelling keep the quick cover as before. Needs PageLoader.js V1.0.7 (without it the page works as V2.12.0). No backend change.
+  (Older history follows below.)
+-->
+<!--
+  Frontend Version: V2.12.0 (Dec 2026, loading animation): The plain rotating-circle spinner on the loading overlay is replaced by a small animated sailboat on the lake (shared with the Noticeboard). Animation only: the overlay, its text, timing and retry messages are unchanged. Honours the device's reduce-motion setting.
+  (Older history follows in the header block below.)
+-->
+<!--
+  Frontend Version: V2.11.0 (Nov 2026, tidy-up): Tidy-up: logo, title and subtitle follow the Design System header standard (90px round cover, 70px mobile; title 2.2rem/700; subtitle 1rem/500); Back button reads "Back to Portal". 
+  (Older history follows in the header block below.)
+-->
+<!--
+=====================================================================
+FacilitiesBooking.html - RESIDENT FACILITY BOOKING MODULE
+=====================================================================
+DOCUMENT INFORMATION:
+  File Name:        FacilitiesBooking.html
+  System:           Lake Illawong Management Central System
+  Component Type:   Resident Module
+  Frontend Version: V2.13.0
+  Status:           COLD STORAGE (facility not yet open for online
+                     booking - module brought up to system standards
+                     as part of the wider audit pass regardless of
+                     launch timing)
+  Created:          date unknown (V1.0)
+  Last Modified:    December 2026
+
+VERSION HISTORY:
+  V2.13.0 (Dec 2026): Shared loading screen on opening and Refresh (see the note at the top of the file).
+  V2.12.0 (Dec 2026): Loading animation: sailboat on the lake instead of the rotating circle (see the note at the top of the file).
+  V2.10.1 (Nov 2026): Script tag changed from VerificationModal_V1_0.js to the generic VerificationModal.js (identical code; V2.1.0 adds a quiet warm-up call that cuts slow first verification codes). No other change.
+  V2.10.0 (Nov 2026): Transport migrated to the shared ApiClient.js.
+    callAPI() no longer carries its own hand-rolled JSONP code (a single
+    attempt, 15s timeout -- 30s for getBookings -- and no retry); it is
+    now a thin wrapper over ApiClient.call(), keeping the same
+    callAPI(action, data, callback) signature and the same
+    {success:false, error:'Timeout' | 'Network error'} failure shape, so
+    no call site needed to change for the transport itself.
+    - READS (getBookings, checkAvailability, getBookingDetails, getBooking,
+      testConnection) now retry automatically (3 retries, 2s/4s/6s
+      backoff, 30s timeout per attempt). While a retry is pending the
+      loading overlay reads "Connection slow, retrying... (n/4)".
+    - WRITES (createBooking, cancelBooking, updateBooking, and any action
+      not on the read list) are NEVER resent automatically. If no reply
+      arrives, the failure carries outcomeUnknown:true and the page says
+      the change "may have been saved", refreshes the bookings list, and
+      leaves it to the resident to check -- instead of the old generic
+      failure message, which implied nothing had happened.
+    - Requires ApiClient.js in the same folder (already deployed).
+    - Layout, styling and booking logic are unchanged. No backend change
+      (backend stays V2.6.2).
+  V2.9.5 (Aug 2026): Week/Month calendar view switcher, ported unchanged
+    from CalendarManager V2.0.0 -- same segmented pill toggle (reusing
+    this file's own filter-pill visual language rather than a dropdown),
+    same Week/Month-only scope (Day and Year both considered and dropped
+    there for the same reasons, which apply equally here), same behaviour
+    for previousMonth()/nextMonth()/goToToday() branching on the active
+    view. See that version's changelog entry for the full design
+    rationale. Booking creation, My Bookings, and Guidelines are
+    unchanged -- this only touches the Calendar tab, same scope as the
+    admin-side version.
+  V2.9.4 (Aug 2026): My Bookings now shows "Cancelled by Admin" instead
+    of just "Cancelled" when an admin (not the resident themselves)
+    performed the cancellation via CalendarManager. Uses the new
+    cancelledBy field getBookings() now returns (backend V2.4.0, which
+    also added the underlying "Cancelled By" sheet column and the
+    matching notification wording). Applied to both the My Bookings list
+    card and its detail modal -- the calendar day-popup doesn't need this,
+    since it already filters out cancelled bookings entirely.
+  V2.9.3 (Aug 2026): Email is no longer individually required on the
+    booking form -- the last of four places found to hard-require email
+    specifically rather than accepting email OR phone (the other three:
+    CalendarManager's create and edit forms, and the backend itself, all
+    fixed alongside this). Removed the `required` attribute from the
+    Email field and its "required" label styling; added a phone-side
+    hint ("provide at least one -- email or mobile") plus a
+    contactMethodError message shown only when both fields are empty.
+    submitBooking()'s client-side validation now checks email format
+    only if something was actually entered, and only demands "at least
+    one of email or phone" rather than "email specifically". Matches the
+    backend's V2.2.0 change to handleBookingSubmission(). This was a
+    deliberate email-vs-SMS cost decision (email is free, SMS via
+    CellCast has a per-message cost) that just never accounted for a
+    resident having no email at all -- Stage 2 currently only collects a
+    mobile number, so this previously blocked them from booking at all,
+    regardless of the SMS notification support already added in V2.1.0.
+  V2.9.2 (Aug 2026): My Bookings now works regardless of verification
+    method. Real-world testing (phone-only verification, no email on
+    file) surfaced that the whole My Bookings feature was built assuming
+    email as the resident's identity, in three separate places:
+    - handleVerificationSuccess() only auto-revealed My Bookings
+      `if (userData.email)`, despite its own comment saying "no email
+      prompt needed, we already know who they are" -- a phone-verified
+      resident fell through to the old pre-verification "confirm your
+      email" prompt (authSection) instead, which looked like a broken or
+      outdated screen. Now triggers unconditionally, since
+      handleVerificationSuccess() only ever runs after a successful
+      verification by either method (confirmed via VerificationModal's
+      init(), which invokes this callback for both a fresh verification
+      and a restored session).
+    - That authSection prompt itself only accepted an email address (with
+      email-format validation), so there was no way to reach My Bookings
+      via phone even by working around the above. Since mainContent
+      (which contains this tab) is never shown until VerificationModal
+      succeeds, authSection was provably unreachable dead code once the
+      above fix landed -- removed entirely, along with its loadMyBookings()
+      handler, rather than patched to also accept a phone number.
+    - renderMyBookings()'s actual "which bookings are mine" filter only
+      matched booking.residentEmail against currentUserEmail -- no
+      phone-based path existed at all. Added currentUserPhone (populated
+      from the verified session, same as currentUserEmail already was)
+      and a normalizePhoneForMatch() helper, and the filter now matches
+      on either identity.
+    Net effect: a phone-verified resident now sees their own bookings
+    immediately on the My Bookings tab, the same as an email-verified
+    resident always has -- no extra step, matching the whole point of
+    using verification in the first place.
+  V2.9.1 (Aug 2026): "Booked by" wording overhaul, plus a time-format
+    consistency fix, across this file and CalendarManager.html together.
+    - V2.9.0's isAdminOnlyBooking() fix had the wording backwards: it
+      showed "Booked on your behalf by Admin" specifically for the
+      no-resident case (Block Time, or an admin using a facility for
+      their own purposes) -- exactly the case where nothing was done on
+      anyone's behalf. Replaced with a proper three-case model via the
+      new formatBookedByAdmin(): a resident's own booking is unchanged;
+      an admin booking made for a named resident now reads "Booked by
+      Admin on behalf of {name} • Unit {unit}"; a genuine no-resident
+      admin booking now reads just "Booked by Admin", with no behalf/
+      unit claim attached. Applied to My Bookings' list card and detail
+      modal (replacing the V2.9.0 wording) and to the calendar
+      day-details popup, which previously had no admin-booking handling
+      at all -- it showed the raw resident/unit fields regardless of
+      who actually booked it.
+    - Every toLocaleTimeString() call in this file now explicitly passes
+      hour12: true. Previously most calls left the 12/24-hour choice to
+      the browser/OS's regional format setting, which is why the same
+      booking could appear as "2:00 pm" in one context/device and
+      "14:00" in another despite identical code -- CalendarManager.html
+      had the exact same implicit-locale issue. Both files now force
+      12-hour consistently.
+  V2.9.0 (Aug 2026): My Bookings showed the literal text "Unit: Admin"
+    for a booking created via Calendar Manager without a specified
+    resident (e.g. Block Time) -- reads like a data error, not what it
+    actually is. Added isAdminOnlyBooking() to detect the unitNumber
+    'Admin' sentinel and show "Booked on your behalf by Admin" instead,
+    on both the My Bookings list card and the booking detail modal.
+  V2.8.0 (Aug 2026): Removed the "smart caching" layer -- background
+    polling (setupCacheRefresh/loadBookingsSilently, every 30s), the TTL/
+    staleness comparison inside loadBookings(), and the "Cache: X ago" UI
+    display. This was built ahead of an anticipated performance problem
+    (many bookings, slow responses) tied to a separate BookingDataService
+    that was apparently explored at some point but never went into use --
+    its Apps Script project has since been renamed "Deprecated". With
+    that confirmed abandoned, and every real call site already always
+    passing forceRefresh=true (the staleness-check branch had never once
+    been exercised), the mechanism was pure unused complexity at the
+    system's actual scale. loadBookings() now simply fetches, every time
+    it's called. Kept: cacheLastUpdated (still used by the
+    visibilitychange refresh-if-stale-on-return-to-tab check) and
+    isCacheLoading (a simple in-flight-request guard, unrelated to
+    caching strategy). No behavioural change from a user's perspective --
+    every call site already forced a fresh fetch regardless.
+  V2.7.0 (Aug 2026): Squared every remaining rounded panel/card corner
+    (16px/12px/8px/6px -> 2px) -- form-section, modal-content, success-
+    modal-content, booking-card, guideline-section, facility-info,
+    policy-item, contact-info, form-input, and every inline-styled
+    detail/conflict box. V2.3.0 only squared buttons and filter pills;
+    the containers themselves were still rounded, which stood out next
+    to the calendar/nav/glass elements that were already squared.
+    Deliberately left circular: logo, loading spinner, calendar event
+    dots, and the small status pill badge (upcoming/past/cancelled) --
+    those are genuinely circular/pill UI elements, not panels.
+  V2.6.1 (Aug 2026): Fixed a leftover hardcoded old blue (#667eea,
+    rgba 102,126,234) in the My Bookings facility filter's "selected"
+    state -- the V2.6.0 Clubhouse colour change (to teal, #2dd4bf)
+    updated the CSS variable and one other hardcoded reference, but
+    missed this one, so My Bookings specifically still showed the old
+    hard-to-see blue when Clubhouse was selected.
+  V2.6.0 (Aug 2026): Post-install fixes, round 3.
+    - Fixed a just-created booking not appearing in My Bookings until
+      visiting Calendar first. showTab() now force-refreshes on
+      switching to My Bookings, same as it already did for Calendar --
+      previously only Calendar force-refreshed, so My Bookings could
+      render from a stale in-memory cache.
+    - Changed Clubhouse's accent color from blue (#667eea) to teal
+      (#2dd4bf). The old blue was too close to the page's own blue
+      gradient background, making Clubhouse's calendar dot and selected-
+      state hard to distinguish at small sizes -- Gazebo (pink) and Rec
+      Room (amber) didn't have this problem since neither is blue.
+      Same change applied to CalendarManager.html (not yet installed)
+      so it doesn't ship with the identical issue.
+  V2.5.0 (Aug 2026): Matches backend V1.6's critical fix -- checkAvailability
+    was purely advisory (a resident could ignore its warning and submit
+    anyway, silently double-booking the facility). The backend now hard-
+    rejects overlapping createBooking/updateBooking requests regardless
+    of whether Check Availability was ever called. This version adds
+    clear conflict-detail messaging when that rejection happens, on both
+    the booking form and the self-edit flow, instead of a generic error.
+  V2.4.0 (Aug 2026): Fixed JSONP callback lifecycle bug causing
+    "callback_X is not defined" console errors and apparent "network
+    fail" / "unable to verify availability" symptoms. On timeout, the
+    old callAPI() deleted the pending callback function to "give up" --
+    but that didn't cancel the underlying <script> request. If the
+    backend eventually did respond (Apps Script cold-starts can take
+    10-30+ seconds), the browser tried to call a callback that no
+    longer existed, throwing a ReferenceError -- even though the
+    request may well have succeeded server-side. Fixed: the callback is
+    now replaced with a harmless no-op instead of being deleted, so a
+    late response is silently ignored rather than erroring. Also now
+    removes each <script> tag from the DOM once its call completes
+    (was leaking one per API call), and guards against a callback
+    firing more than once.
+  V2.3.0 (Aug 2026): Post-install fixes from live testing, round 2.
+    - Buttons and filter pills squared up (border-radius 2px) to match
+      the rest of the system, instead of 8px/20px rounded.
+    - Booking-form availability check now shows who has the conflicting
+      slot booked, using data already in the local booking cache.
+    - Fixed "undefined - undefined (undefined)" in the edit-booking
+      conflict alert -- it was written expecting fields (start/end/
+      resident) the backend's checkAvailability response never actually
+      returns (it returns title/time). Now uses the real fields.
+    - Fixed the underlying cause of that conflict alert appearing at all
+      for same-day edits: checkAvailability's excludeBookingId parameter
+      was sent by the frontend but never honoured by the backend, so
+      editing a booking's own time always conflicted with its own
+      pre-edit calendar entry whenever the new time still overlapped the
+      old one. Fixed in FacilitiesBooking backend V1.5.
+  V2.2.0 (Aug 2026): Post-install fixes from live testing.
+    - Removed "Change Email" button in My Bookings -- redundant now
+      that identity comes from a verified OTP session, not manual
+      entry; switching "email" doesn't apply the way it did pre-V2.0.0.
+    - Book and My Bookings buttons/filters now use glass styling to
+      match their glass-form-section containers, rather than sitting
+      as light-gray buttons on a dark glass panel. Primary call-to-
+      action buttons (Submit Booking, View My Bookings) intentionally
+      kept as solid colour -- standard glass-UI convention keeps the
+      primary action visually prominent against secondary/utility
+      buttons going glass.
+    - Availability check now lists the actual conflicting booking
+      time(s), not just a count ("Conflicts with 1 existing booking").
+    - Fixed resetBookingForm(): phone number was dropped on Clear
+      (email/name/unit were correctly re-applied from the verified
+      session, phone was missed).
+    - Fixed unit number showing as "Unit Unit #12" in My Bookings.
+      userData.unit (from the UnitList sheet via VerificationModal)
+      comes through already containing a "Unit #" style prefix in some
+      records -- this was invisible pre-V2.0.0 because residents typed
+      their own bare unit number manually. Added cleanUnitNumber() to
+      strip any such prefix both at prefill time (so new bookings won't
+      carry it) and at display time (so already-written test data with
+      the bad prefix still displays correctly).
+  V2.1.0 (Aug 2026): Uses VerificationModal's new email/phone
+    fields (see VerificationModal.js and ManagementCentral backend
+    V1.5 changelogs) -- booking form and My Bookings now pre-fill
+    email and phone from the verified session, not just name/unit.
+    My Bookings skips the "enter your email" prompt entirely for a
+    verified resident and loads their bookings directly. Book and My
+    Bookings tabs restyled from solid white .form-section cards to
+    glass-panel containers with .glass-input/.glass-select fields,
+    matching the Calendar tab's existing look instead of sitting
+    inconsistently as a bolted-on white form.
+  V1.0 (date unknown): Original combined resident+admin single file.
+    Plain-text email entry for residents (no verification), admin tab
+    gated by a password sourced from the (since-retired) PasswordManager
+    system, falling back to a hardcoded default. Built ad-hoc.
+
+  V2.0.0 (Aug 2026): Structural split — resident-facing only.
+    - Split out of the original combined FacilitiesBooking.html. Admin
+      calendar management moved to a new, separate CalendarManager.html
+      (Calendar-Manager / Developer roles), matching how the rest of
+      the system separates resident-facing and staff-facing modules
+      (e.g. ComplaintForm.html vs ComplaintsManager.html).
+    - Added VerificationModal (OTP) gating for the whole page — every
+      other resident-facing form in this system already requires this;
+      FacilitiesBooking's plain "type your email" field was the outlier,
+      a holdover from before OTP existed rather than a deliberate design.
+      Any verified resident gets access (no specific role required).
+    - Name / email / unit number now pre-fill from the verified
+      resident's session data on the booking form and "My Bookings"
+      lookup, rather than requiring manual entry — a natural consequence
+      of real identity verification replacing a typed email address.
+      Fields remain editable.
+    - Removed entirely: admin tab, ADMIN_PASSWORD, PASSWORD_API /
+      loadAdminPasswordFromManager() (dependency on the already-retired
+      PasswordManager system), adminLogin/adminLogout/checkAdminStatus/
+      checkAdminToken, password visibility toggle, and all admin booking
+      CRUD functions (moved to CalendarManager.html).
+    - Migrated styling from Design System v1.4 (hardcoded CSS variables)
+      to v2.4 (glass-morphism tokens, standard button/form/modal classes).
+    - Booking logic itself (calendar rendering, availability check,
+      create/cancel/self-edit booking, JSONP calling convention) is
+      carried over unchanged from V1.0 — it was already functional and
+      wasn't in scope for this pass.
+    - No backend change required. Talks to the same FacilitiesBooking
+      backend (currently V1.4) — that file already separates resident
+      and admin actions; this is purely a frontend split.
+
+AUTHENTICATION:
+  VerificationModal (OTP), sessionKey: facilitiesBookingVerified.
+  Any successfully verified resident is granted access — no specific
+  role required for booking/calendar/my-bookings.
+
+SYSTEM CONNECTIONS:
+  Transport: ApiClient.js (shared JSONP client; reads retry, writes never)
+  Backend API: FacilitiesBooking backend (JSONP) — getBookings,
+    createBooking, cancelBooking, updateBooking, checkAvailability,
+    getBookingDetails, getBooking, testConnection
+  Notifications: sent by the backend via NotificationServer (deferred
+    queue, see backend V1.2+)
+  URL Parameters: none
+
+PRIMARY FEATURES:
+  Calendar view (Clubhouse / Gazebo / Rec Room), create booking with
+  availability check, "My Bookings" self-service view/edit/cancel,
+  facility guidelines and policy reference.
+
+TECHNICAL:
+  Technology: HTML5 + CSS3 + Vanilla JavaScript
+  API Protocol: JSONP
+  Design System: Lake Illawong Unified Design System v2.4
+  Hosting: Netlify
+=====================================================================
+-->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Book Facilities - Lake Illawong</title>
+<script src="ApiClient.js"></script>
+<script src="VerificationModal.js"></script>
+<link rel="stylesheet" href="lake.css">
+<script src="theme.js"></script>
+<style>
+    /* Only what is special to Book Facilities. Everything else is in lake.css. */
+    :root {
+        --glass-bg: var(--lake-glass); --glass-bg-hover: rgba(255,255,255,0.12); --glass-bg-strong: var(--lake-glass-strong);
+        --glass-border: var(--lake-line); --glass-border-hover: var(--lake-line-hover); --glass-blur: var(--lake-blur);
+        --glass-text: var(--lake-text); --glass-text-muted: var(--lake-muted); --glass-text-subtle: var(--lake-subtle);
+        --success-green: #10b981; --success-bg: #d1fae5; --warning-amber: #f59e0b; --warning-bg: #fef3c7;
+        --error-red: #ef4444; --error-bg: #fee2e2; --bg-secondary: #f8fafc; --text-secondary: #64748b;
+        --facility-clubhouse: #2dd4bf; --facility-gazebo: #d12360; --facility-recroom: #f6bf26;
+    }
+
+    .header { margin-bottom: 0; }
+    .header-divider { margin: 0 0 20px; }
+    a.btn-back-glass { text-decoration: none; }
+
+
+    .message { display: none; position: relative; margin-bottom: 20px; padding: 16px 40px 16px 16px; font-size: 0.9rem; border-left: 4px solid; border-radius: var(--lake-radius); }
+    .message-success { background: #d1fae5; border-left-color: #10b981; color: #166534; }
+    .message-error   { background: #fee2e2; border-left-color: #ef4444; color: #b91c1c; }
+    .message-warning { background: #fef3c7; border-left-color: #f59e0b; color: #92400e; }
+    .message-info    { background: #dbeafe; border-left-color: #3b82f6; color: #1e40af; }
+    .message-close-btn { position: absolute; top: 10px; right: 12px; background: none; border: none; font-size: 20px; cursor: pointer; color: inherit; opacity: 0.6; }
+
+    .form-section { margin-bottom: 20px; padding: 24px; background: #fff; color: var(--lake-ink); border-radius: var(--lake-radius); }
+    .form-title { margin-bottom: 16px; font-size: 1.2rem; font-weight: 700; }
+    .form-group { margin-bottom: 16px; }
+    .form-label.required::after { content: ' *'; color: #ef4444; }
+    .required.form-label { color: var(--lake-ink); }
+    .glass-input, .glass-select { width: 100%; min-width: 0; font-size: 1rem; }
+    .glass-input[type="date"], .glass-input[type="time"] { color-scheme: dark; }
+    .glass-form-section { background: var(--lake-glass); color: var(--lake-text); border: 1px solid var(--lake-line); }
+    .glass-form-section .form-label { color: var(--lake-text); }
+
+    .btn-full { width: 100%; }
+    .btn-small { min-height: 36px; padding: 6px 14px; font-size: 0.85rem; }
+    .btn-group { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 16px; }
+
+    .facility-options { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-bottom: 4px; }
+    .facility-option { padding: 16px 8px; text-align: center; cursor: pointer; background: var(--lake-glass); border: 1px solid var(--lake-line); border-radius: var(--lake-radius); }
+    .facility-option:hover { background: var(--glass-bg-hover); border-color: var(--lake-line-hover); }
+    .facility-option.selected.clubhouse { border-color: var(--facility-clubhouse); background: rgba(45,212,191,0.25); }
+    .facility-option.selected.gazebo { border-color: var(--facility-gazebo); background: rgba(209,35,96,0.25); }
+    .facility-option.selected.recroom { border-color: var(--facility-recroom); background: rgba(246,191,42,0.25); }
+
+    .facility-filters, .filters { margin-bottom: 16px; }
+    .facility-filter { display: flex; align-items: center; gap: 6px; }
+    .facility-filter.clubhouse.active { background: var(--facility-clubhouse); border-color: var(--facility-clubhouse); color: #0f172a; }
+    .facility-filter.gazebo.active { background: var(--facility-gazebo); border-color: var(--facility-gazebo); color: #fff; }
+    .facility-filter.recroom.active { background: var(--facility-recroom); border-color: var(--facility-recroom); color: #0f172a; }
+
+    /* ===== BOOKING CARDS ===== */
+    .booking-card {
+        color: var(--lake-ink); background: white; border: 1px solid var(--lake-edge); border-left: 4px solid var(--facility-clubhouse);
+        border-radius: 2px; padding: 14px 16px; margin-bottom: 10px; cursor: pointer; transition: all 0.2s;
+    }
+    .booking-card:hover { box-shadow: 0 2px 8px rgba(0,0,0,0.1); transform: translateY(-1px); }
+    .booking-card.gazebo { border-left-color: var(--facility-gazebo); }
+    .booking-card.recroom { border-left-color: var(--facility-recroom); }
+    .booking-card.cancelled { opacity: 0.6; }
+    .booking-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; gap: 8px; }
+    .booking-title { font-weight: 600; font-size: 0.95rem; }
+    .booking-status { font-size: 0.7rem; font-weight: 700; padding: 3px 8px; border-radius: var(--lake-pill); text-transform: uppercase; white-space: nowrap; }
+    .status-confirmed { background: #d1fae5; color: #166534; }
+    .status-cancelled { background: #fee2e2; color: #dc2626; }
+    .status-past { background: #f1f5f9; color: #64748b; }
+    .booking-details { font-size: 0.85rem; color: #64748b; }
+
+    .modal { display: none; position: fixed; inset: 0; z-index: 1000; align-items: center; justify-content: center; padding: 20px; background: rgba(0,0,0,0.5); }
+    .modal.active { display: flex; }
+    .modal-header { position: sticky; top: 0; z-index: 10; }
+    .modal-body { color: var(--lake-ink); }
+    .success-modal-overlay { position: fixed; inset: 0; z-index: 2100; display: flex; align-items: center; justify-content: center; padding: 20px; background: rgba(0,0,0,0.6); }
+    .success-modal-content { width: 100%; max-width: 480px; max-height: 90vh; overflow-y: auto; padding: 36px 32px; text-align: center; background: #fff; color: var(--lake-ink); border-radius: var(--lake-radius); box-shadow: 0 20px 60px rgba(0,0,0,0.3); }
+
+    .loading-overlay { display: none; position: fixed; inset: 0; z-index: 3000; align-items: center; justify-content: center; flex-direction: column; background: rgba(255,255,255,0.95); }
+    .loading-overlay.active { display: flex; }
+    .loading-overlay .loading-spinner { border-color: #e5e7eb; border-top-color: var(--theme-bg-1, #1e40af); margin-bottom: 16px; }
+    .loading-text { font-weight: 500; color: #1e293b; }
+
+    .nav-tabs .tab-btn { flex: 1; min-width: 100px; }
+    .tab-content { display: none; }
+    .tab-content.active { display: block; }
+
+    .calendar-section {
+        background: var(--glass-bg);
+        backdrop-filter: var(--glass-blur);
+        border: 1px solid var(--glass-border);
+        border-radius: 2px;
+        padding: 20px;
+        color: var(--glass-text);
+    }
+    .calendar-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; flex-wrap: wrap; gap: 12px; }
+    .calendar-nav { display: flex; align-items: center; gap: 16px; }
+    .calendar-nav-btn {
+        background: var(--glass-bg); border: 1px solid var(--glass-border); color: white;
+        width: 36px; height: 36px; border-radius: 2px; font-size: 1.2rem; cursor: pointer;
+    }
+    .calendar-nav-btn:hover { background: var(--glass-bg-strong); }
+    .calendar-title { font-size: 1.2rem; font-weight: 700; min-width: 160px; text-align: center; }
+    .calendar-actions { display: flex; gap: 8px; align-items: center; }
+    /* V2.0.0: Week/Month view toggle -- glass-pill styling scoped to
+       .calendar-section since the base .filter/.facility-filter rule is
+       styled for a white card background (Manage Bookings), not the
+       glass calendar panel. Mirrors .glass-form-section .filter's look
+       rather than introducing a new visual style. */
+    .view-toggle { display: flex; gap: 4px; background: var(--glass-bg); border: 1px solid var(--glass-border); border-radius: 2px; padding: 3px; }
+    .view-toggle-btn {
+        background: transparent; border: none; color: var(--glass-text-muted);
+        padding: 6px 14px; border-radius: 2px; font-size: 0.8rem; font-weight: 600;
+        cursor: pointer; transition: all 0.2s;
+    }
+    .view-toggle-btn:hover { color: white; }
+    .view-toggle-btn.active { background: var(--glass-bg-strong); color: white; }
+
+    .week-days {
+        display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px;
+        margin-bottom: 4px; text-align: center; font-size: 0.75rem; font-weight: 600;
+        color: var(--glass-text-muted); text-transform: uppercase;
+    }
+    .days-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
+    /* V2.0.0: week view has 7 cells instead of up to 42, so each gets much
+       more room -- taller cells means updateCalendarEvents() can also show
+       more bookings per day before truncating to "+N more". */
+    .days-grid.week-view .day-cell { min-height: 160px; }
+    .day-cell {
+        background: rgba(255,255,255,0.04); border: 1px solid var(--glass-border);
+        border-radius: 2px; min-height: 70px; padding: 6px; cursor: pointer; transition: all 0.2s;
+    }
+    .day-cell:hover { background: var(--glass-bg-hover); }
+    .day-cell.other-month { opacity: 0.35; }
+    .day-cell.today { border-color: #10b981; border-width: 2px; }
+    .day-number { font-size: 0.8rem; font-weight: 600; margin-bottom: 4px; }
+    .day-events-list { display: flex; flex-direction: column; gap: 2px; }
+    .day-event-item { display: flex; align-items: center; gap: 4px; font-size: 0.65rem; color: var(--glass-text-muted); overflow: hidden; }
+    .event-time { flex-shrink: 0; }
+    .event-dot { width: 6px; height: 6px; border-radius: 50%; flex-shrink: 0; }
+    .event-dot.clubhouse { background: var(--facility-clubhouse); }
+    .event-dot.gazebo { background: var(--facility-gazebo); }
+    .event-dot.recroom { background: var(--facility-recroom); }
+    .event-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+    .view-toggle-btn.active { background: #fff; color: var(--theme-bg-1, #1e40af); }
+    .guideline-section { border: 1px solid var(--lake-edge); background: white; border-radius: 2px; padding: 24px; margin-bottom: 20px; box-shadow: 0 2px 8px rgba(0,0,0,0.08); }
+    .guideline-heading { color: var(--theme-bg-1, #1e40af); font-size: 1.3rem; margin-bottom: 14px; padding-bottom: 10px; border-bottom: 2px solid var(--lake-edge); }
+    .guideline-content { color: #333; line-height: 1.7; }
+    .guideline-content p { margin-bottom: 10px; }
+    .guideline-content ol, .guideline-content ul { margin-left: 22px; margin-bottom: 14px; }
+    .guideline-content li { margin-bottom: 6px; }
+    .guideline-content strong { color: var(--theme-bg-1, #1e40af); font-weight: 600; }
+    .policy-item { background: #fef3c7; padding: 14px; border-radius: 2px; margin-bottom: 14px; border-left: 4px solid #f59e0b; }
+    .policy-item strong { color: #92400e; font-size: 1rem; display: block; margin-bottom: 6px; }
+    .policy-item p { margin: 0; color: #333; }
+
+    @media (max-width: 600px) {
+        .day-cell { min-height: 44px; }
+        .day-events-list { align-items: center; }
+        .days-grid.week-view .day-cell { min-height: 90px; }
+    }
+    @media (max-width: 768px) {
+        .form-section { padding: 16px; }
+        .facility-options { grid-template-columns: 1fr; }
+        .nav-tabs .tab-btn { flex: 1 1 40%; }
+        .filter-buttons { flex-direction: row; }
+    }
+    .container { max-width: var(--lake-w-standard); }
+    .error-message { display: none; margin-top: 4px; font-size: 12px; color: #dc2626; }
+    .glass-form-section .form-title { color: var(--lake-text); }
+    .glass-form-section .error-message { color: #fecaca; }
+    .glass-form-section .form-label.required::after { color: #fecaca; }
+    .glass-form-section .btn-secondary { background: var(--lake-glass); border-color: var(--lake-line-hover); color: var(--lake-text); }
+    .facility-filters, .filters { display: flex; flex-wrap: wrap; gap: 8px; }
+    .filter-buttons { margin-bottom: 16px; }
+    .facility-info { margin-bottom: 14px; padding: 16px; background: #f8fafc; border-left: 4px solid var(--theme-bg-1, #1e40af); border-radius: var(--lake-radius); }
+    .facility-info h4 { margin-bottom: 10px; font-size: 1.1rem; color: var(--theme-bg-1, #1e40af); }
+    .facility-info ul { margin-left: 18px; }
+    .contact-info { padding: 14px; background: #d1fae5; border-left: 4px solid #10b981; border-radius: var(--lake-radius); }
+    .guideline-content .contact-info strong { color: #166534; }
+    .guideline-content .policy-item strong { color: #92400e; }
+    .lake-loader { width: 168px; height: 116px; margin-bottom: 14px; overflow: visible; }
+    .lake-loader .ll-sun { transform-box: fill-box; transform-origin: center; animation: llSun 3s ease-in-out infinite; }
+    .lake-loader .ll-boat { transform-box: fill-box; transform-origin: 50% 90%; animation: llBoat 3.2s ease-in-out infinite; }
+    .lake-loader .ll-wave-back { animation: llWave 5.5s linear infinite; }
+    .lake-loader .ll-wave-front { animation: llWave 3.4s linear infinite reverse; }
+    @keyframes llSun { 0%, 100% { transform: scale(1); opacity: 0.95; } 50% { transform: scale(1.12); opacity: 1; } }
+    @keyframes llBoat { 0%, 100% { transform: translateY(1px) rotate(-4deg); } 50% { transform: translateY(-3px) rotate(4deg); } }
+    @keyframes llWave { from { transform: translateX(0); } to { transform: translateX(-80px); } }
+    @media (prefers-reduced-motion: reduce) { .lake-loader * { animation: none !important; } }
+</style>
+</head>
+<body>
+<!-- V2.13.0: loading screen, first thing on the page so it shows straight away -->
+<script src="PageLoader.js"></script>
+<script>
+function startCover() {
+    if (!window.PageLoader) return;
+    PageLoader.start({
+        title: 'Book Facilities',
+        theme: 'boat',
+        backUrl: 'ResidentPortal.html',
+        steps: [{ id: 'bookings', loading: 'Loading bookings\u2026', done: 'Bookings loaded' }]
+    });
+}
+startCover();
+</script>
+
+<div class="container" id="mainContent" style="display:none;">
+
+    <div class="header">
+        <div class="header-content">
+            <img src="logo.png" alt="Lake Illawong Logo" class="logo-image">
+            <div class="header-text">
+                <h1 class="header-title">Book Facilities</h1>
+                <p class="header-subtitle">Reserve Clubhouse, Gazebo, or Rec Room for your events</p>
+            </div>
+        </div>
+    </div>
+    <div class="header-divider"></div>
+
+    <a href="ResidentPortal.html" class="btn-back-glass">&#8592; Back to Portal</a>
+
+    <div class="nav-tabs">
+        <button class="nav-tab tab-btn active" data-tab="calendar" onclick="showTab('calendar')">Calendar</button>
+        <button class="nav-tab tab-btn" data-tab="booking" onclick="showTab('booking')">Book</button>
+        <button class="nav-tab tab-btn" data-tab="mybookings" onclick="showTab('mybookings')">My Bookings</button>
+        <button class="nav-tab tab-btn" data-tab="guidelines" onclick="showTab('guidelines')">Guidelines</button>
+    </div>
+
+    <div id="message" class="message"></div>
+
+    <!-- Calendar Tab -->
+    <div id="calendar-tab" class="tab-content active">
+        <div class="calendar-section">
+            <div class="calendar-header">
+                <div class="calendar-nav">
+                    <button class="calendar-nav-btn" onclick="previousMonth()">&#8249;</button>
+                    <div class="calendar-title" id="monthTitle">December 2025</div>
+                    <button class="calendar-nav-btn" onclick="nextMonth()">&#8250;</button>
+                </div>
+                <div class="calendar-actions">
+                    <div class="view-toggle">
+                        <button class="view-toggle-btn" id="viewToggleWeek" onclick="setCalendarView('week')">Week</button>
+                        <button class="view-toggle-btn active" id="viewToggleMonth" onclick="setCalendarView('month')">Month</button>
+                    </div>
+                    <button class="btn btn-secondary btn-small" onclick="goToToday()">Today</button>
+                    <button class="btn btn-secondary btn-small" onclick="loadBookings(true, true)"><span id="refreshIcon">&#128260;</span> Refresh</button>
+                </div>
+            </div>
+            <div class="week-days">
+                <div>Sun</div><div>Mon</div><div>Tue</div><div>Wed</div><div>Thu</div><div>Fri</div><div>Sat</div>
+            </div>
+            <div class="days-grid" id="daysGrid"></div>
+        </div>
+    </div>
+
+    <!-- Booking Form -->
+    <div id="booking-tab" class="tab-content">
+        <div class="form-section glass-form-section">
+            <div class="form-title">Book a Facility</div>
+            <form id="bookingForm">
+                <div class="form-group">
+                    <label class="form-label required">Select Facility</label>
+                    <div class="facility-options">
+                        <div class="facility-option clubhouse" onclick="selectFacility(this, 'Clubhouse')">
+                            <div style="font-size: 22px; margin-bottom: 4px;">&#127968;</div>
+                            <div style="font-weight: 500;">Clubhouse</div>
+                        </div>
+                        <div class="facility-option gazebo" onclick="selectFacility(this, 'Gazebo')">
+                            <div style="font-size: 22px; margin-bottom: 4px;">&#127795;</div>
+                            <div style="font-weight: 500;">Gazebo</div>
+                        </div>
+                        <div class="facility-option recroom" onclick="selectFacility(this, 'Rec Room')">
+                            <div style="font-size: 22px; margin-bottom: 4px;">&#127918;</div>
+                            <div style="font-weight: 500;">Rec Room</div>
+                        </div>
+                    </div>
+                    <input type="hidden" id="selectedFacility" required>
+                    <div class="error-message" id="facilityError">Please select a facility</div>
+                </div>
+
+                <div class="form-group">
+                    <label class="form-label required">Event Name</label>
+                    <input type="text" class="glass-input" id="eventName" placeholder="e.g., Birthday Party" required>
+                    <div class="error-message" id="eventNameError">Please enter an event name</div>
+                </div>
+
+                <div class="form-group">
+                    <label class="form-label required">Date</label>
+                    <input type="date" class="glass-input" id="bookingDate" required>
+                    <div class="error-message" id="dateError">Please select a date</div>
+                </div>
+
+                <div class="form-group">
+                    <label class="form-label required">Time Slot</label>
+                    <div style="display: grid; grid-template-columns: 1fr auto 1fr; gap: 12px; align-items: end;">
+                        <div>
+                            <label class="form-label">Start Time</label>
+                            <input type="time" class="glass-input" id="startTime" value="14:00" required>
+                        </div>
+                        <div style="align-self: center; padding-bottom: 12px;">to</div>
+                        <div>
+                            <label class="form-label">End Time</label>
+                            <input type="time" class="glass-input" id="endTime" value="16:00" required>
+                        </div>
+                    </div>
+                    <div class="error-message" id="timeError">Please select valid times</div>
+                </div>
+
+                <div class="form-group">
+                    <button type="button" class="btn btn-secondary btn-full" onclick="checkAvailability()">&#128269; Check Availability</button>
+                    <div id="availabilityCheck"></div>
+                </div>
+
+                <div class="form-group">
+                    <label class="form-label required">Your Name</label>
+                    <input type="text" class="glass-input" id="userName" required>
+                    <div class="error-message" id="nameError">Please enter your name</div>
+                </div>
+
+                <div class="form-group">
+                    <label class="form-label">Email</label>
+                    <input type="email" class="glass-input" id="userEmail">
+                    <div class="error-message" id="emailError">Please enter a valid email</div>
+                </div>
+
+                <div class="form-group">
+                    <label class="form-label">Phone Number</label>
+                    <input type="tel" class="glass-input" id="userPhone" placeholder="e.g., 0412 345 678">
+                    <p style="margin: 4px 0 0; font-size: 13px; color: var(--glass-text-muted);">Please provide at least one -- email or mobile -- so we can send your booking confirmation.</p>
+                    <div class="error-message" id="contactMethodError">Please provide an email or mobile number</div>
+                </div>
+
+                <div class="form-group">
+                    <label class="form-label required">Unit Number</label>
+                    <input type="text" class="glass-input" id="unitNumber" required>
+                    <div class="error-message" id="unitError">Please enter your unit number</div>
+                </div>
+
+                <div class="btn-group">
+                    <button type="button" class="btn btn-secondary" onclick="resetBookingForm()">Clear</button>
+                    <button type="submit" class="btn btn-success">Submit Booking</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- My Bookings -->
+    <div id="mybookings-tab" class="tab-content">
+        <div class="form-section glass-form-section">
+            <!-- V2.9.2: removed the old "Confirm your email to view your
+                 bookings" prompt (authSection) and its loadMyBookings()
+                 handler. This tab lives inside mainContent, which
+                 VerificationModal only reveals after a successful
+                 verification (email OR phone) -- handleVerificationSuccess()
+                 now unconditionally populates currentUserEmail/
+                 currentUserPhone and shows myBookingsContent as soon as
+                 that happens, so this fallback prompt was provably
+                 unreachable dead code, not a real fallback path. -->
+            <div id="myBookingsContent" class="hidden">
+                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; flex-wrap: wrap; gap: 8px;">
+                    <h3 style="margin: 0; color: white;">Your Bookings</h3>
+                </div>
+
+                <div class="facility-filters filter-buttons">
+                    <button class="facility-filter clubhouse filter-btn active" onclick="setMyBookingsFacilityFilter('Clubhouse')"><span>&#127968;</span> Clubhouse</button>
+                    <button class="facility-filter gazebo filter-btn" onclick="setMyBookingsFacilityFilter('Gazebo')"><span>&#127795;</span> Gazebo</button>
+                    <button class="facility-filter recroom filter-btn" onclick="setMyBookingsFacilityFilter('Rec Room')"><span>&#127918;</span> Rec Room</button>
+                    <button class="facility-filter active filter-btn" onclick="setMyBookingsFacilityFilter('all')"><span>&#128203;</span> All</button>
+                </div>
+
+                <div class="filters filter-buttons">
+                    <button class="filter filter-btn active" onclick="setMyBookingsFilter('upcoming')">Upcoming</button>
+                    <button class="filter filter-btn" onclick="setMyBookingsFilter('past')">Past</button>
+                    <button class="filter filter-btn" onclick="setMyBookingsFilter('cancelled')">Cancelled</button>
+                    <button class="filter filter-btn" onclick="setMyBookingsFilter('all')">All</button>
+                </div>
+
+                <div id="bookingsList"></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Guidelines Tab -->
+    <div id="guidelines-tab" class="tab-content">
+        <div class="form-section" style="max-width: 900px; margin: 0 auto;">
+            <div class="form-title">&#128203; Facility Booking Guidelines</div>
+
+            <div class="guideline-section">
+                <h3 class="guideline-heading">&#127919; How to Use the Booking System</h3>
+                <div class="guideline-content">
+                    <p><strong>To Make a Booking:</strong></p>
+                    <ol>
+                        <li>Go to the <strong>Book</strong> tab</li>
+                        <li>Select your facility (Clubhouse, Gazebo, or Rec Room)</li>
+                        <li>Choose your date and time</li>
+                        <li>Enter your contact details and purpose</li>
+                        <li>Click <strong>Check Availability</strong>, then <strong>Submit Booking</strong></li>
+                        <li>You'll receive a confirmation email once it's processed</li>
+                    </ol>
+                    <p><strong>To Edit a Booking:</strong></p>
+                    <ol>
+                        <li>Go to the <strong>My Bookings</strong> tab</li>
+                        <li>Click on your booking</li>
+                        <li>Click <strong>Edit</strong> and make your changes</li>
+                    </ol>
+                    <p><strong>To Cancel a Booking:</strong></p>
+                    <ol>
+                        <li>Go to <strong>My Bookings</strong> tab</li>
+                        <li>Click on your booking</li>
+                        <li>Click <strong>Cancel</strong></li>
+                    </ol>
+                </div>
+            </div>
+
+            <div class="guideline-section">
+                <h3 class="guideline-heading">&#127970; Facility Information</h3>
+                <div class="guideline-content">
+                    <div class="facility-info">
+                        <h4>&#127963;&#65039; Clubhouse</h4>
+                        <ul>
+                            <li><strong>Capacity:</strong> Maximum 30 people</li>
+                            <li><strong>Features:</strong> Full kitchen, tables and chairs, air conditioning</li>
+                            <li><strong>Best for:</strong> Parties, meetings, family gatherings</li>
+                            <li><strong>Operating Hours:</strong> 6:00 AM - 10:00 PM daily</li>
+                            <li><strong>Quiet Hours:</strong> 8:00 PM - 8:00 AM (no amplified music after 8:00 PM)</li>
+                        </ul>
+                    </div>
+                    <div class="facility-info">
+                        <h4>&#127795; Gazebo</h4>
+                        <ul>
+                            <li><strong>Capacity:</strong> Up to 25 people</li>
+                            <li><strong>Features:</strong> BBQ facilities, picnic tables, outdoor setting</li>
+                            <li><strong>Best for:</strong> Outdoor events, BBQs, casual gatherings</li>
+                            <li><strong>Operating Hours:</strong> 8:00 AM - 8:00 PM daily</li>
+                            <li><strong>Quiet Hours:</strong> 8:00 PM - 8:00 AM (be mindful of nearby residents)</li>
+                            <li><strong>Note:</strong> Weather dependent - no refunds for rain</li>
+                        </ul>
+                    </div>
+                    <div class="facility-info">
+                        <h4>&#127918; Rec Room (Stage 2)</h4>
+                        <ul>
+                            <li><strong>Capacity:</strong> Up to 15 people</li>
+                            <li><strong>Features:</strong> Pool table, TV, lounge area</li>
+                            <li><strong>Best for:</strong> Casual get-togethers, games nights</li>
+                            <li><strong>Operating Hours:</strong> 9:00 AM - 9:00 PM daily</li>
+                        </ul>
+                    </div>
+                </div>
+            </div>
+
+            <div class="guideline-section">
+                <h3 class="guideline-heading">&#128220; Booking Policies</h3>
+                <div class="guideline-content">
+                    <div class="policy-item">
+                        <strong>Fair Use:</strong>
+                        <p>Facilities are available to all residents on a first-come, first-served basis.
+                        You may make multiple bookings but please be considerate of other residents.</p>
+                    </div>
+                    <div class="policy-item">
+                        <strong>Operating Hours:</strong>
+                        <p>Clubhouse: 6:00 AM - 10:00 PM<br>
+                        Gazebo: 8:00 AM - 8:00 PM<br>
+                        Rec Room: 9:00 AM - 9:00 PM<br>
+                        <strong>All facilities must be vacated by closing time.</strong></p>
+                    </div>
+                    <div class="policy-item">
+                        <strong>Cancellation Policy:</strong>
+                        <p>Bookings can be cancelled at any time through the "My Bookings" tab. <strong>Please cancel as early as possible</strong> if your plans change to allow others to use the facility.</p>
+                    </div>
+                    <div class="policy-item">
+                        <strong>Your Responsibility:</strong>
+                        <p>The person making the booking is responsible for:</p>
+                        <ul style="margin-left: 20px; margin-top: 8px;">
+                            <li>The conduct of all guests</li>
+                            <li>The condition of the facility during and after use</li>
+                            <li>Ensuring all rules and guidelines are followed</li>
+                            <li>Any damage caused during your booking period</li>
+                        </ul>
+                    </div>
+                </div>
+            </div>
+
+            <div class="guideline-section">
+                <h3 class="guideline-heading">&#128222; Need Help?</h3>
+                <div class="guideline-content">
+                    <div class="contact-info">
+                        <p><strong>For booking assistance or facility issues:</strong></p>
+                        <ul>
+                            <li><strong>Management Office:</strong> (02) XXXX XXXX</li>
+                            <li><strong>Email:</strong> management@lakeillawong.com.au</li>
+                            <li><strong>Office Hours:</strong> Monday - Friday, 9:00 AM - 5:00 PM</li>
+                        </ul>
+                        <p style="margin-top: 16px;"><strong>Emergency maintenance issues:</strong></p>
+                        <ul><li><strong>After Hours Emergency:</strong> (04XX) XXX XXX</li></ul>
+                        <p style="margin-top: 16px; padding: 12px; background: var(--warning-bg); border-radius: 2px; border-left: 4px solid var(--warning-amber);">
+                            <strong>&#9888;&#65039; In case of emergency (fire, medical, security):</strong><br>
+                            Call 000 immediately, then contact management.
+                        </p>
+                    </div>
+                </div>
+            </div>
+
+            <div style="background: #dbeafe; padding: 20px; border-radius: 2px; margin-top: 10px; text-align: center;">
+                <p style="margin: 0; color: #1e40af; font-weight: 500;">
+                    Thank you for being a considerate member of the Lake Illawong community! &#127969;
+                </p>
+            </div>
+        </div>
+    </div>
+
+</div><!-- /mainContent -->
+
+<!-- Day Modal -->
+<div class="modal" id="dayModal">
+    <div class="modal-content">
+        <div class="modal-header">
+            <div class="modal-title" id="dayModalTitle">Date</div>
+            <button class="modal-close" onclick="closeDayModal()">&times;</button>
+        </div>
+        <div class="modal-body" id="dayModalEvents"></div>
+    </div>
+</div>
+
+<!-- Booking Details Modal -->
+<div class="modal" id="bookingModal">
+    <div class="modal-content">
+        <div class="modal-header">
+            <div class="modal-title">Booking Details</div>
+            <button class="modal-close" onclick="closeBookingModal()">&times;</button>
+        </div>
+        <div class="modal-body" id="bookingModalContent"></div>
+    </div>
+</div>
+
+<!-- Edit Booking Modal -->
+<div class="modal" id="editBookingModal">
+    <div class="modal-content" style="max-width: 600px;">
+        <div class="modal-header">
+            <div class="modal-title">Edit Booking</div>
+            <button class="modal-close" onclick="closeEditBookingModal()">&times;</button>
+        </div>
+        <div class="modal-body" id="editBookingModalContent"></div>
+    </div>
+</div>
+
+<!-- Loading -->
+<div id="loading" class="loading-overlay">
+    <svg class="lake-loader" viewBox="0 0 160 110" aria-hidden="true" focusable="false">
+        <defs><clipPath id="llClip"><rect x="0" y="0" width="160" height="110"/></clipPath></defs>
+        <circle class="ll-sun" cx="125" cy="28" r="11" fill="#f6bf26"/>
+        <g clip-path="url(#llClip)">
+            <path class="ll-wave-back" d="M0 72 Q20 62 40 72 T80 72 T120 72 T160 72 T200 72 T240 72 T280 72 T320 72 V110 H0 Z" fill="#93c5fd" opacity="0.75"/>
+            <g class="ll-boat">
+                <path d="M78 22 V62 H50 Z" fill="#3b82f6"/>
+                <path d="M82 30 V62 H104 Z" fill="#1e40af"/>
+                <rect x="79" y="18" width="2" height="46" fill="#475569"/>
+                <path d="M46 64 H112 L102 76 H56 Z" fill="#1e3a8a"/>
+            </g>
+            <path class="ll-wave-front" d="M0 82 Q20 72 40 82 T80 82 T120 82 T160 82 T200 82 T240 82 T280 82 T320 82 V110 H0 Z" fill="#3b82f6" opacity="0.85"/>
+        </g>
+    </svg>
+    <div class="loading-text" id="loadingText">Loading...</div>
+</div>
+
+<script>
+// Text typed by people is shown as text, never treated as page code
+function esc(v) {
+    return String(v === undefined || v === null ? '' : v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
+
+// ===== CONFIGURATION =====
+const CONFIG = {
+    BACKEND_URL: 'https://script.google.com/macros/s/AKfycbwHwXWJdSpRP6j3CJVDWSZ_n6vEBjEhpA9wZv1AunaGsCfKPBaIGnzrexJe_8asf6PF/exec',
+    SESSION_KEY: 'facilitiesBookingVerified'
+};
+const BACKEND_URL = CONFIG.BACKEND_URL; // kept for readability in existing calls below
+
+// ===== CACHE STATE =====
+// V2.8.0: simplified. The "smart" TTL/staleness-check machinery below was
+// never actually exercised -- every real call site always passes
+// forceRefresh=true, so the staleness comparison was dead code, and the
+// background polling (setupCacheRefresh/loadBookingsSilently) was solving
+// for a performance problem that never materialized at this scale. Kept:
+// cacheLastUpdated (used by the visibilitychange refresh-if-stale check)
+// and isCacheLoading (a simple in-flight-request guard, unrelated to
+// caching strategy).
+let cacheLastUpdated = 0;
+let isCacheLoading = false;
+
+// ===== GLOBAL STATE =====
+let currentDate = new Date();
+let currentMonth = currentDate.getMonth();
+let currentYear = currentDate.getFullYear();
+// V2.9.5: Week/Month calendar view switcher. currentWeekStart is always
+// normalized to that week's Sunday, midnight.
+let currentCalendarView = 'month';
+let currentWeekStart = getWeekStart(currentDate);
+let allBookings = [];
+let eventsByDate = {};
+let currentUserEmail = '';
+let currentUserPhone = ''; // V2.9.2: added for phone-verified residents -- see handleVerificationSuccess()
+let currentUserData = null;
+let myBookingsFilter = 'upcoming';
+let myBookingsFacilityFilter = 'all';
+let currentTab = 'calendar';
+
+// V2.9.2: light phone normalization for My Bookings matching -- strips
+// everything but digits, so "0412 345 678", "0412-345-678", and
+// "0412345678" all compare equal. Not a full E.164 normalizer (that's
+// NotificationServer's job for actually sending SMS); this only needs to
+// answer "is this the same number the resident verified with".
+function normalizePhoneForMatch(phone) {
+    if (!phone) return '';
+    return phone.toString().replace(/\D/g, '');
+}
+
+// ===== VERIFICATION (V2.0.0) =====
+// Whole-page gate: any verified resident is granted access. No specific
+// role required (unlike CalendarManager.html, which requires Calendar-Manager
+// or Developer).
+document.addEventListener('DOMContentLoaded', function () {
+    const alreadyVerified = VerificationModal.init({
+        moduleName: 'Facilities Booking',
+        moduleIcon: '\u{1F3E0}',
+        sessionKey: CONFIG.SESSION_KEY,
+        onSuccess: handleVerificationSuccess
+    });
+    if (!alreadyVerified) {
+        if (window.PageLoader) PageLoader.remove();   // nothing is loading while the person signs in
+        VerificationModal.show();
+    }
+});
+
+function handleVerificationSuccess(userData) {
+    currentUserData = userData;
+    document.getElementById('mainContent').style.display = '';
+
+    // Pre-fill resident details from verified session data. Fields remain
+    // editable -- this replaces the old plain-text "type your email"
+    // pattern with a verified starting point, not a locked-down one.
+    // email/phone available as of VerificationModal's Aug 2026 change log entry + ManagementCentral V1.5.
+    if (userData.name) document.getElementById('userName').value = userData.name;
+    if (userData.email) document.getElementById('userEmail').value = userData.email;
+    if (userData.phone) document.getElementById('userPhone').value = userData.phone;
+    if (userData.unit) document.getElementById('unitNumber').value = cleanUnitNumber(userData.unit);
+
+    // Set default booking date
+    const tomorrow = new Date();
+    tomorrow.setDate(tomorrow.getDate() + 1);
+    document.getElementById('bookingDate').valueAsDate = tomorrow;
+
+    // Setup form submission
+    document.getElementById('bookingForm').addEventListener('submit', function (e) {
+        e.preventDefault();
+        submitBooking();
+    });
+
+    // Load initial data
+    renderCalendar();
+    loadBookings(true, true);
+
+    // V2.9.2: this used to only trigger `if (userData.email)`, defeating
+    // its own purpose for a phone-verified resident -- they'd fall through
+    // to the old pre-verification "confirm your email" prompt below
+    // instead, even though handleVerificationSuccess() only ever runs
+    // *after* successful verification (by email or phone -- see
+    // VerificationModal's init(), which invokes this callback for both a
+    // fresh verification and a restored session). Verification succeeding
+    // at all is the only condition that should matter here, regardless of
+    // which method was used, so this no longer checks userData.email.
+    currentUserEmail = userData.email ? userData.email.toLowerCase() : '';
+    currentUserPhone = normalizePhoneForMatch(userData.phone);
+    document.getElementById('myBookingsContent').classList.remove('hidden');
+    // renderMyBookings() runs once bookings finish loading, via
+    // updateUIFromCache()/loadBookings(true) called just below.
+
+    // Auto-refresh when tab becomes visible
+    document.addEventListener('visibilitychange', function () {
+        if (!document.hidden && document.visibilityState === 'visible') {
+            const cacheAge = Date.now() - cacheLastUpdated;
+            if (cacheAge > 60000) loadBookings(true);
+        }
+    });
+
+    window.addEventListener('resize', () => currentTab === 'calendar' && updateCalendarEvents());
+}
+
+// ===== UI: TABS =====
+function showTab(tabName) {
+    currentTab = tabName;
+
+    document.querySelectorAll('.tab-content').forEach(tab => tab.classList.remove('active'));
+    document.querySelectorAll('.nav-tab').forEach(btn => btn.classList.remove('active'));
+
+    const selectedTab = document.getElementById(tabName + '-tab');
+    if (selectedTab) selectedTab.classList.add('active');
+
+    const correctButton = document.querySelector(`.nav-tab[data-tab="${tabName}"]`);
+    if (correctButton) correctButton.classList.add('active');
+
+    // V2.6.0: also force-refresh on My Bookings, not just Calendar -- a
+    // booking created via the success modal's "View My Bookings" button
+    // was showing a stale cache (updateUIFromCache() only re-renders from
+    // whatever's already in memory), so a just-created booking wouldn't
+    // appear until the resident happened to visit Calendar first.
+    if (tabName === 'calendar' || tabName === 'mybookings') {
+        loadBookings(true);
+    }
+}
+
+// V2.9.5: these three keep their original names (the calendar header's
+// onclick attributes reference them unchanged) but now branch on
+// currentCalendarView -- shifts by week instead of by month when Week
+// view is active. No change to their month-view behaviour.
+function previousMonth() {
+    if (currentCalendarView === 'week') {
+        currentWeekStart.setDate(currentWeekStart.getDate() - 7);
+    } else {
+        currentMonth--;
+        if (currentMonth < 0) { currentMonth = 11; currentYear--; }
+    }
+    renderCalendarView();
+}
+
+function nextMonth() {
+    if (currentCalendarView === 'week') {
+        currentWeekStart.setDate(currentWeekStart.getDate() + 7);
+    } else {
+        currentMonth++;
+        if (currentMonth > 11) { currentMonth = 0; currentYear++; }
+    }
+    renderCalendarView();
+}
+
+function goToToday() {
+    const today = new Date();
+    currentMonth = today.getMonth();
+    currentYear = today.getFullYear();
+    currentWeekStart = getWeekStart(today);
+    renderCalendarView();
+}
+
+// V2.9.5: Sunday, midnight, of the week containing the given date.
+function getWeekStart(date) {
+    const d = new Date(date.getFullYear(), date.getMonth(), date.getDate());
+    d.setDate(d.getDate() - d.getDay());
+    return d;
+}
+
+function setCalendarView(view) {
+    if (currentCalendarView === view) return;
+    currentCalendarView = view;
+    document.getElementById('viewToggleWeek').classList.toggle('active', view === 'week');
+    document.getElementById('viewToggleMonth').classList.toggle('active', view === 'month');
+
+    if (view === 'week') {
+        currentWeekStart = getWeekStart(new Date(currentYear, currentMonth, 1));
+    } else {
+        currentYear = currentWeekStart.getFullYear();
+        currentMonth = currentWeekStart.getMonth();
+    }
+    renderCalendarView();
+}
+
+// V2.9.5: dispatches to the active view's render function. Both leave the
+// grid populated the same way (a set of .day-cell elements with a
+// data-date attribute), so updateCalendarEvents() and showDayDetails()
+// work unchanged for either view.
+function renderCalendarView() {
+    if (currentCalendarView === 'week') renderWeekView();
+    else renderCalendar();
+}
+
+// V2.13.0: fullScreen = opening the page or the Refresh button
+function loadBookings(forceRefresh = false, fullScreen = false) {
+    if (isCacheLoading) return;
+
+    isCacheLoading = true;
+
+    const refreshBtn = document.querySelector('[onclick="loadBookings(true, true)"]');
+    if (refreshBtn) {
+        refreshBtn.disabled = true;
+        refreshBtn.innerHTML = '<span>\u23F3</span> Refreshing...';
+    }
+
+    const pageCover = fullScreen && !!window.PageLoader;
+    if (pageCover) {
+        if (!document.querySelector('.pl-cover:not(.pl-out)')) startCover();
+        PageLoader.active('bookings');
+    } else {
+        showLoading(true, forceRefresh ? 'Refreshing bookings...' : 'Loading bookings...');
+    }
+
+    callAPI('getBookings', { _t: Date.now() }, function (response) {
+        isCacheLoading = false;
+        showLoading(false);
+
+        if (refreshBtn) {
+            refreshBtn.disabled = false;
+            refreshBtn.innerHTML = '<span>\u{1F504}</span> Refresh';
+        }
+
+        if (response && response.success && response.bookings) {
+            allBookings = response.bookings;
+            cacheLastUpdated = Date.now();
+            rebuildDateIndex();
+            updateUIFromCache();
+            if (pageCover) { PageLoader.done('bookings'); PageLoader.finish(); }
+        } else {
+            showMessage('Failed to load bookings. Please try refreshing.', 'error', 8000);
+            if (pageCover) PageLoader.fail('bookings', 'Bookings did not load', {
+                retry: () => loadBookings(true, true),
+                skip: cacheLastUpdated ? PageLoader.remove : null   // only if there are bookings already on screen
+            });
+        }
+    });
+}
+
+function rebuildDateIndex() {
+    eventsByDate = {};
+    allBookings.forEach(booking => {
+        if (booking && booking.start) {
+            try {
+                const date = new Date(booking.start);
+                if (!isNaN(date.getTime())) {
+                    const dateStr = formatDate(date);
+                    if (!eventsByDate[dateStr]) eventsByDate[dateStr] = [];
+                    eventsByDate[dateStr].push(booking);
+                }
+            } catch (e) {}
+        }
+    });
+}
+
+function updateUIFromCache() {
+    try {
+        if (currentTab === 'calendar') updateCalendarEvents();
+        // V2.9.2: was `currentUserEmail && ...`, which skipped this refresh
+        // for phone-verified residents. Either identity now counts.
+        if ((currentUserEmail || currentUserPhone) && document.getElementById('myBookingsContent') &&
+            document.getElementById('myBookingsContent').classList.contains('hidden') === false) {
+            renderMyBookings();
+        }
+    } catch (error) {}
+}
+
+// ===== CALENDAR FUNCTIONS =====
+function renderCalendar() {
+    const monthNames = ['January','February','March','April','May','June','July','August','September','October','November','December'];
+    document.getElementById('monthTitle').textContent = `${monthNames[currentMonth]} ${currentYear}`;
+
+    const firstDay = new Date(currentYear, currentMonth, 1);
+    const startingDay = firstDay.getDay();
+    const daysInMonth = new Date(currentYear, currentMonth + 1, 0).getDate();
+    const prevMonthDays = new Date(currentYear, currentMonth, 0).getDate();
+    const today = new Date();
+
+    const daysGrid = document.getElementById('daysGrid');
+    daysGrid.innerHTML = '';
+    daysGrid.classList.remove('week-view'); // V2.9.5
+
+    for (let i = 0; i < startingDay; i++) {
+        const day = prevMonthDays - startingDay + i + 1;
+        daysGrid.appendChild(createDayCell(day, currentMonth - 1, currentYear, false));
+    }
+
+    for (let day = 1; day <= daysInMonth; day++) {
+        const dayCell = createDayCell(day, currentMonth, currentYear, true);
+        if (currentYear === today.getFullYear() && currentMonth === today.getMonth() && day === today.getDate()) {
+            dayCell.classList.add('today');
+        }
+        daysGrid.appendChild(dayCell);
+    }
+
+    let nextMonthDay = 1;
+    while (daysGrid.children.length < 42) {
+        daysGrid.appendChild(createDayCell(nextMonthDay, currentMonth + 1, currentYear, false));
+        nextMonthDay++;
+    }
+
+    updateCalendarEvents();
+}
+
+// V2.9.5: Week view, ported from CalendarManager V2.0.0. Always exactly 7
+// cells (Sun-Sat from currentWeekStart) -- none dimmed as "other month"
+// since every day shown is equally relevant in a week view regardless of
+// which month it falls in.
+function renderWeekView() {
+    const weekEnd = new Date(currentWeekStart);
+    weekEnd.setDate(weekEnd.getDate() + 6);
+    document.getElementById('monthTitle').textContent = formatWeekRangeLabel(currentWeekStart, weekEnd);
+
+    const daysGrid = document.getElementById('daysGrid');
+    daysGrid.innerHTML = '';
+    daysGrid.classList.add('week-view');
+
+    const today = new Date();
+    for (let i = 0; i < 7; i++) {
+        const d = new Date(currentWeekStart);
+        d.setDate(d.getDate() + i);
+        const dayCell = createDayCell(d.getDate(), d.getMonth(), d.getFullYear(), true);
+        if (d.getFullYear() === today.getFullYear() && d.getMonth() === today.getMonth() && d.getDate() === today.getDate()) {
+            dayCell.classList.add('today');
+        }
+        daysGrid.appendChild(dayCell);
+    }
+
+    updateCalendarEvents();
+}
+
+function formatWeekRangeLabel(start, end) {
+    const startOpts = { day: 'numeric', month: 'short' };
+    if (start.getFullYear() !== end.getFullYear()) startOpts.year = 'numeric';
+    const startStr = start.toLocaleDateString('en-AU', startOpts);
+    const endStr = end.toLocaleDateString('en-AU', { day: 'numeric', month: 'short', year: 'numeric' });
+    return `${startStr} \u2013 ${endStr}`;
+}
+
+function createDayCell(day, month, year, isCurrentMonth) {
+    const dayCell = document.createElement('div');
+    dayCell.className = 'day-cell';
+    if (!isCurrentMonth) dayCell.classList.add('other-month');
+
+    const date = new Date(year, month, day);
+    const dateStr = formatDate(date);
+    dayCell.dataset.date = dateStr;
+
+    const dayNumber = document.createElement('div');
+    dayNumber.className = 'day-number';
+    dayNumber.textContent = day;
+    dayCell.appendChild(dayNumber);
+
+    const eventsList = document.createElement('div');
+    eventsList.className = 'day-events-list';
+    eventsList.id = `events-${dateStr}`;
+    dayCell.appendChild(eventsList);
+
+    dayCell.addEventListener('click', () => showDayDetails(date));
+    return dayCell;
+}
+
+function updateCalendarEvents() {
+    const isMobile = window.innerWidth <= 768;
+    // V2.9.5: week cells have far more vertical room than month cells (7
+    // cells instead of up to 42), so show more bookings before truncating.
+    const isWeekView = document.getElementById('daysGrid').classList.contains('week-view');
+    const maxVisible = isWeekView ? 6 : 3;
+
+    document.querySelectorAll('.day-cell').forEach(dayCell => {
+        const dateStr = dayCell.dataset.date;
+        const eventsList = dayCell.querySelector('.day-events-list');
+        const dayEvents = eventsByDate[dateStr] || [];
+        const activeEvents = dayEvents.filter(event => !isBookingCancelled(event));
+
+        eventsList.innerHTML = '';
+
+        if (activeEvents.length > 0) {
+            if (isMobile) {
+                const dot = document.createElement('div');
+                dot.style.cssText = 'width:8px;height:8px;background:white;border-radius:50%;margin:4px auto 0;';
+                eventsList.appendChild(dot);
+            } else {
+                activeEvents.sort((a, b) => new Date(a.start) - new Date(b.start));
+                activeEvents.slice(0, maxVisible).forEach(event => eventsList.appendChild(createCalendarEventItem(event)));
+                if (activeEvents.length > maxVisible) {
+                    const more = document.createElement('div');
+                    more.className = 'day-event-item';
+                    more.innerHTML = '<span style="font-style:italic;">+' + (activeEvents.length - maxVisible) + ' more</span>';
+                    eventsList.appendChild(more);
+                }
+            }
+        }
+    });
+}
+
+function createCalendarEventItem(event) {
+    const eventItem = document.createElement('div');
+    eventItem.className = 'day-event-item';
+
+    const startTime = new Date(event.start);
+    const timeStr = startTime.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', hour12: true }).toLowerCase().replace(' ', '');
+
+    const facility = event.facility || 'Clubhouse';
+    const facilityClass = getFacilityClass(facility);
+    const eventName = event.title || event.eventName || 'Event';
+    const shortName = eventName.length > 15 ? eventName.substring(0, 15) + '...' : eventName;
+
+    eventItem.innerHTML = `
+        <span class="event-time">${timeStr}</span>
+        <span class="event-dot ${facilityClass}"></span>
+        <span class="event-name" title="${esc(eventName)}">${esc(shortName)}</span>
+    `;
+    return eventItem;
+}
+
+function showDayDetails(date) {
+    const dateStr = formatDate(date);
+    const options = { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' };
+    document.getElementById('dayModalTitle').textContent = date.toLocaleDateString('en-US', options);
+
+    const dayEvents = eventsByDate[dateStr] || [];
+    const activeEvents = dayEvents.filter(event => !isBookingCancelled(event));
+
+    let html = '';
+    if (activeEvents.length === 0) {
+        html = '<p style="text-align: center; color: #666; font-style: italic;">No bookings for this date</p>';
+    } else {
+        const eventsByFacility = {};
+        activeEvents.forEach(event => {
+            const facilityClass = getFacilityClass(event.facility);
+            if (!eventsByFacility[facilityClass]) eventsByFacility[facilityClass] = [];
+            eventsByFacility[facilityClass].push(event);
+        });
+
+        Object.keys(eventsByFacility).forEach(facilityClass => {
+            const facilityEvents = eventsByFacility[facilityClass];
+            const displayFacility = formatFacilityDisplayName(facilityClass);
+            const color = getFacilityColor(facilityClass);
+            const icon = facilityClass === 'clubhouse' ? '\u{1F3E0}' : facilityClass === 'gazebo' ? '\u{1F333}' : '\u{1F3AE}';
+
+            html += `<div style="margin-bottom: 20px;">
+                <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 12px; padding-bottom: 8px; border-bottom: 2px solid ${color};">
+                    <span style="font-size: 20px;">${icon}</span>
+                    <span style="font-weight: 600; color: ${color};">${displayFacility}</span>
+                </div>`;
+
+            facilityEvents.sort((a, b) => new Date(a.start) - new Date(b.start));
+            facilityEvents.forEach(event => {
+                const startTime = new Date(event.start);
+                const endTime = event.end ? new Date(event.end) : new Date(startTime.getTime() + 3600000);
+                const startStr = startTime.toLocaleTimeString([], {hour: 'numeric', minute: '2-digit', hour12: true});
+                const endStr = endTime.toLocaleTimeString([], {hour: 'numeric', minute: '2-digit', hour12: true});
+
+                // V2.9.1: three-case "Booked by" wording -- see formatBookedByAdmin().
+                // This popup previously had no admin-booking handling at all.
+                const adminLine = formatBookedByAdmin(event);
+                const bookedByLine = adminLine || `Booked by: ${esc(event.residentName || 'Unknown')} &bull; Unit ${esc(cleanUnitNumber(event.unitNumber) || 'N/A')}`;
+
+                html += `<div style="background: #f8f9fa; padding: 12px; border-radius: 2px; margin-bottom: 8px; border-left: 4px solid ${color};">
+                    <div style="font-weight: 500; margin-bottom: 4px;">${startStr} - ${endStr}</div>
+                    <div style="font-size: 14px; margin-bottom: 4px;">${esc(event.title || event.eventName || 'Event')}</div>
+                    <div style="font-size: 12px; color: #666;">${bookedByLine}</div>
+                </div>`;
+            });
+            html += '</div>';
+        });
+    }
+
+    document.getElementById('dayModalEvents').innerHTML = html;
+    document.getElementById('dayModal').classList.add('active');
+}
+
+function closeDayModal() {
+    document.getElementById('dayModal').classList.remove('active');
+}
+
+// ===== FACILITY HELPERS =====
+function getFacilityClass(facility) {
+    if (!facility) return 'clubhouse';
+    const normalized = facility.toString().toLowerCase().trim();
+    if (normalized.includes('clubhouse') || normalized.includes('club house')) return 'clubhouse';
+    if (normalized.includes('gazebo')) return 'gazebo';
+    if (normalized.includes('rec') || normalized.includes('room') || normalized.includes('recroom')) return 'recroom';
+    return 'clubhouse';
+}
+
+function getFacilityColor(facility) {
+    const norm = getFacilityClass(facility);
+    if (norm === 'clubhouse') return 'var(--facility-clubhouse)';
+    if (norm === 'gazebo') return 'var(--facility-gazebo)';
+    if (norm === 'recroom') return 'var(--facility-recroom)';
+    return 'var(--facility-clubhouse)';
+}
+
+function formatFacilityDisplayName(facility) {
+    const norm = getFacilityClass(facility);
+    if (norm === 'clubhouse') return 'Clubhouse';
+    if (norm === 'gazebo') return 'Gazebo';
+    if (norm === 'recroom') return 'Rec Room';
+    return 'Clubhouse';
+}
+
+// ===== BOOKING FORM =====
+function selectFacility(element, facility) {
+    document.querySelectorAll('.facility-option').forEach(opt => opt.classList.remove('selected'));
+    element.classList.add('selected');
+    document.getElementById('selectedFacility').value = facility;
+    hideError('facilityError');
+}
+
+function resetBookingForm() {
+    document.getElementById('bookingForm').reset();
+    document.querySelectorAll('.facility-option').forEach(opt => opt.classList.remove('selected'));
+    document.getElementById('selectedFacility').value = '';
+    document.getElementById('availabilityCheck').innerHTML = '';
+    hideAllErrors();
+    const tomorrow = new Date();
+    tomorrow.setDate(tomorrow.getDate() + 1);
+    document.getElementById('bookingDate').valueAsDate = tomorrow;
+    // Re-apply verified identity defaults after reset
+    if (currentUserData) {
+        if (currentUserData.name) document.getElementById('userName').value = currentUserData.name;
+        if (currentUserData.email) document.getElementById('userEmail').value = currentUserData.email;
+        if (currentUserData.phone) document.getElementById('userPhone').value = currentUserData.phone;
+        if (currentUserData.unit) document.getElementById('unitNumber').value = cleanUnitNumber(currentUserData.unit);
+    }
+}
+
+function checkAvailability() {
+    hideAllErrors();
+
+    const facility = document.getElementById('selectedFacility').value;
+    const date = document.getElementById('bookingDate').value;
+    const startTime = document.getElementById('startTime').value;
+    const endTime = document.getElementById('endTime').value;
+
+    if (!facility) { showError('facilityError', 'Please select a facility first'); return; }
+    if (!date) { showError('dateError', 'Please select a date'); return; }
+
+    const startDateTime = new Date(date + 'T' + startTime);
+    const endDateTime = new Date(date + 'T' + endTime);
+
+    if (endDateTime <= startDateTime) { showError('timeError', 'End time must be after start time'); return; }
+
+    const checkDiv = document.getElementById('availabilityCheck');
+    checkDiv.innerHTML = '<div style="text-align: center; padding: 12px;">\u{1F50D} Checking availability...</div>';
+
+    setTimeout(() => {
+        const dateStr = formatDate(startDateTime);
+        const dayEvents = eventsByDate[dateStr] || [];
+        const facilityBookings = dayEvents.filter(booking => {
+            const bookingFacility = booking.facility || 'Clubhouse';
+            return getFacilityClass(bookingFacility) === getFacilityClass(facility);
+        });
+
+        const conflicts = facilityBookings.filter(booking => {
+            if (isBookingCancelled(booking)) return false;
+            const bookingStart = new Date(booking.start);
+            const bookingEnd = booking.end ? new Date(booking.end) : new Date(bookingStart.getTime() + 3600000);
+            return (startDateTime < bookingEnd && endDateTime > bookingStart);
+        });
+
+        if (conflicts.length > 0) {
+            conflicts.sort((a, b) => new Date(a.start) - new Date(b.start));
+            const conflictLines = conflicts.map(c => {
+                const cStart = new Date(c.start);
+                const cEnd = c.end ? new Date(c.end) : new Date(cStart.getTime() + 3600000);
+                const timeStr = `${cStart.toLocaleTimeString([], {hour: 'numeric', minute: '2-digit', hour12: true})} - ${cEnd.toLocaleTimeString([], {hour: 'numeric', minute: '2-digit', hour12: true})}`;
+                const who = c.residentName ? ` &mdash; booked by ${esc(c.residentName)}` : '';
+                return `<div style="margin-top: 4px;">&bull; ${timeStr}${c.title || c.eventName ? ' (' + esc(c.title || c.eventName) + ')' : ''}${who}</div>`;
+            }).join('');
+
+            checkDiv.innerHTML = `<div style="background: var(--error-bg); color: #721c24; padding: 12px; border-radius: 2px; margin-top: 12px;">
+                <div style="font-weight: 500;">\u26D4 Not Available for ${facility}</div>
+                <div style="font-size: 13px; margin-top: 4px;">Conflicts with ${conflicts.length} existing booking${conflicts.length > 1 ? 's' : ''}:</div>
+                <div style="font-size: 13px;">${conflictLines}</div>
+            </div>`;
+        } else {
+            checkDiv.innerHTML = `<div style="background: var(--success-bg); color: #155724; padding: 12px; border-radius: 2px; margin-top: 12px;">
+                <div style="font-weight: 500;">\u2705 Available for ${facility}</div>
+                <div style="font-size: 13px;">This time slot is available for booking.</div>
+            </div>`;
+        }
+    }, 500);
+}
+
+function submitBooking() {
+    if (window.isSubmittingBooking) return;
+    window.isSubmittingBooking = true;
+
+    hideAllErrors();
+
+    const facility = document.getElementById('selectedFacility').value;
+    const eventName = document.getElementById('eventName').value.trim();
+    const bookingDate = document.getElementById('bookingDate').value;
+    const startTime = document.getElementById('startTime').value;
+    const endTime = document.getElementById('endTime').value;
+    const userName = document.getElementById('userName').value.trim();
+    const userEmail = document.getElementById('userEmail').value.trim();
+    const userPhone = document.getElementById('userPhone').value.trim();
+    const unitNumber = document.getElementById('unitNumber').value.trim();
+
+    let isValid = true;
+    if (!facility) { showError('facilityError', 'Please select a facility'); isValid = false; }
+    if (!eventName) { showError('eventNameError', 'Please enter an event name'); isValid = false; }
+    if (!bookingDate) { showError('dateError', 'Please select a date'); isValid = false; }
+    if (!userName) { showError('nameError', 'Please enter your name'); isValid = false; }
+
+    // V2.9.3: email is no longer individually required -- at least one of
+    // email or phone must be provided, matching the backend's V2.2.0
+    // validation (Stage 2 residents currently only have a mobile number
+    // on file). Email format is only checked if something was actually
+    // entered; an empty email field is fine as long as a phone number is.
+    const hasEmail = !!userEmail;
+    const hasPhone = !!userPhone;
+    if (hasEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(userEmail)) {
+        showError('emailError', 'Please enter a valid email');
+        isValid = false;
+    } else if (!hasEmail && !hasPhone) {
+        showError('contactMethodError', 'Please provide an email or mobile number');
+        isValid = false;
+    }
+
+    if (!unitNumber) { showError('unitError', 'Please enter your unit number'); isValid = false; }
+
+    if (!isValid) { window.isSubmittingBooking = false; return; }
+
+    const startDateTime = new Date(bookingDate + 'T' + startTime);
+    const endDateTime = new Date(bookingDate + 'T' + endTime);
+
+    if (endDateTime <= startDateTime) {
+        showError('timeError', 'End time must be after start time');
+        window.isSubmittingBooking = false;
+        return;
+    }
+
+    showLoading(true, 'Submitting booking...');
+
+    const normalizedFacility = getFacilityClass(facility);
+    const displayFacility = formatFacilityDisplayName(facility);
+
+    const apiData = {
+        title: eventName,
+        purpose: eventName,
+        facility: normalizedFacility,
+        facilityName: displayFacility,
+        resident: userName,
+        residentName: userName,
+        residentEmail: userEmail,
+        residentPhone: userPhone || '',
+        unitNumber: isNaN(unitNumber) ? unitNumber : Number(unitNumber),
+        date: bookingDate,
+        startTime: startTime,
+        endTime: endTime,
+        start: startDateTime.toISOString().replace('.000Z', ''),
+        end: endDateTime.toISOString().replace('.000Z', ''),
+        timestamp: new Date().toISOString(),
+        status: 'Confirmed'
+    };
+
+    callAPI('createBooking', apiData, function (response) {
+        showLoading(false);
+        window.isSubmittingBooking = false;
+
+        if (response && response.success) {
+            const bookingDetails = {
+                bookingId: response.bookingId,
+                facility: displayFacility,
+                date: bookingDate,
+                startTime: startTime,
+                endTime: endTime,
+                eventName: eventName,
+                email: userEmail,
+                unitNumber: unitNumber
+            };
+
+            showUserBookingSuccess(bookingDetails);
+            resetBookingForm();
+
+            // V2.9.2: also update currentUserPhone here, for the same
+            // reason currentUserEmail was already updated -- so a
+            // just-submitted booking matches immediately in My Bookings
+            // even if the form's phone differs slightly in formatting
+            // from what the session originally verified with. Guarded
+            // (unlike the email line above) because the Phone field is
+            // optional on this form -- an unconditional overwrite could
+            // wipe out a perfectly good session phone number if someone
+            // left the field blank, which email can't do since it's
+            // required.
+            currentUserEmail = userEmail.toLowerCase();
+            if (userPhone) currentUserPhone = normalizePhoneForMatch(userPhone);
+        } else if (response && response.outcomeUnknown) {
+            // V2.10.0: no reply arrived, but the request may well have reached
+            // the backend. Do not claim failure, and do not resubmit for them.
+            showMessage('\u26A0\uFE0F No reply from the server &mdash; your booking may have been saved. Please check <strong>My Bookings</strong> before trying again.', 'warning', 15000);
+            setTimeout(() => loadBookings(true), 1000);
+        } else {
+            const errorMsg = response ? (response.message || response.error || 'Unknown error') : 'No response from server';
+
+            if (response && response.conflicts && response.conflicts.length > 0) {
+                // V2.5.0: backend V1.6 now rejects overlapping bookings server-side
+                // rather than just relying on the advisory Check Availability step.
+                const conflictLines = response.conflicts.map(c =>
+                    `&bull; ${esc(c.time || 'unknown time')}${c.title ? ' (' + esc(c.title) + ')' : ''}`
+                ).join('<br>');
+                showMessage(`\u26D4 Not available &mdash; this time conflicts with an existing booking:<br>${conflictLines}`, 'error', 10000);
+            } else if (errorMsg.includes('some features failed') || errorMsg.includes('saved but')) {
+                showMessage('\u26A0\uFE0F Booking saved but with issues: ' + esc(errorMsg), 'info', 8000);
+                setTimeout(() => loadBookings(true), 1000);
+            } else {
+                showMessage('\u274C ' + esc(errorMsg), 'error', 8000);
+            }
+        }
+    });
+}
+
+// ===== BOOKING SUCCESS MODAL =====
+function showUserBookingSuccess(bookingDetails) {
+    const existingModal = document.getElementById('userBookingSuccessModal');
+    if (existingModal) document.body.removeChild(existingModal);
+
+    const modalOverlay = document.createElement('div');
+    modalOverlay.id = 'userBookingSuccessModal';
+    modalOverlay.className = 'success-modal-overlay';
+
+    modalOverlay.innerHTML = `
+        <div class="success-modal-content">
+            <div style="font-size: 56px; color: var(--success-green); margin-bottom: 16px;">\u2705</div>
+            <div style="font-size: 22px; font-weight: 700; color: #166534; margin-bottom: 15px;">Booking Confirmed!</div>
+            <div style="background: var(--bg-secondary); padding: 20px; border-radius: 2px; margin-bottom: 20px; text-align: left;">
+                <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
+                    <div><strong>Booking ID:</strong></div><div><code>${bookingDetails.bookingId || 'N/A'}</code></div>
+                    <div><strong>Facility:</strong></div><div>${bookingDetails.facility || 'N/A'}</div>
+                    <div><strong>Date:</strong></div><div>${bookingDetails.date || 'N/A'}</div>
+                    <div><strong>Time:</strong></div><div>${bookingDetails.startTime || 'N/A'} to ${bookingDetails.endTime || 'N/A'}</div>
+                    <div><strong>Event:</strong></div><div>${esc(bookingDetails.eventName || 'N/A')}</div>
+                </div>
+            </div>
+            <div style="font-size: 15px; color: var(--text-secondary); margin-bottom: 24px;">
+                A confirmation email will be sent to:<br><strong>${esc(bookingDetails.email || 'No email provided')}</strong>
+            </div>
+            <div style="display: flex; gap: 10px; justify-content: center; flex-wrap: wrap;">
+                <button class="btn btn-success" onclick="closeSuccessModalAndShowBookings()">View My Bookings</button>
+                <button class="btn btn-secondary" onclick="closeSuccessModal()">Make Another Booking</button>
+            </div>
+        </div>
+    `;
+    document.body.appendChild(modalOverlay);
+}
+
+function closeSuccessModal() {
+    const modal = document.getElementById('userBookingSuccessModal');
+    if (modal) document.body.removeChild(modal);
+}
+
+function closeSuccessModalAndShowBookings() {
+    closeSuccessModal();
+    showTab('mybookings');
+    // V2.9.2: was gated on `if (currentUserEmail)`, and set a value into
+    // the now-removed userEmailAuth field. myBookingsContent is already
+    // shown by handleVerificationSuccess() regardless of verification
+    // method, so this just needs to refresh the render.
+    renderMyBookings();
+}
+
+// ===== MY BOOKINGS =====
+// V2.9.2: loadMyBookings() removed -- it belonged to the old "confirm your
+// email" prompt (authSection), which has been removed as unreachable dead
+// code. See handleVerificationSuccess() for how My Bookings is populated
+// now, from the already-verified session identity.
+
+function setMyBookingsFacilityFilter(facility) {
+    myBookingsFacilityFilter = facility;
+    document.querySelectorAll('#mybookings-tab .facility-filter').forEach(btn => btn.classList.remove('active'));
+    if (facility === 'all') {
+        document.querySelector('#mybookings-tab .facility-filter:last-child').classList.add('active');
+    } else {
+        const btn = document.querySelector(`#mybookings-tab .facility-filter.${getFacilityClass(facility)}`);
+        if (btn) btn.classList.add('active');
+    }
+    renderMyBookings();
+}
+
+function setMyBookingsFilter(filter) {
+    myBookingsFilter = filter;
+    document.querySelectorAll('#mybookings-tab .filter').forEach(btn => btn.classList.remove('active'));
+    if (window.event && window.event.target) window.event.target.classList.add('active');
+    renderMyBookings();
+}
+
+function renderMyBookings() {
+    // V2.9.2: was `if (!currentUserEmail) return`, which silently blocked
+    // this whole view for phone-verified residents even after the
+    // auth-gate fix above -- there was no phone-based identity to fall
+    // back to at all. Now returns only if there's neither identity, which
+    // shouldn't happen post-verification but is kept as a safe guard.
+    if (!currentUserEmail && !currentUserPhone) return;
+
+    // V2.9.2: match on whichever identity the resident verified with.
+    // A resident with both email and phone on file may have either field
+    // populated on a given booking record depending on what the form had
+    // at submission time, so this checks both rather than assuming email
+    // is always present.
+    let userBookings = allBookings.filter(booking => {
+        if (!booking) return false;
+        const emailMatch = currentUserEmail && booking.residentEmail &&
+            booking.residentEmail.toLowerCase() === currentUserEmail.toLowerCase();
+        const phoneMatch = currentUserPhone && booking.residentPhone &&
+            normalizePhoneForMatch(booking.residentPhone) === currentUserPhone;
+        return emailMatch || phoneMatch;
+    });
+
+    if (myBookingsFacilityFilter !== 'all') {
+        userBookings = userBookings.filter(booking => getFacilityClass(booking.facility) === getFacilityClass(myBookingsFacilityFilter));
+    }
+
+    const now = new Date();
+    switch (myBookingsFilter) {
+        case 'upcoming': userBookings = userBookings.filter(b => !isBookingCancelled(b) && new Date(b.end) > now); break;
+        case 'past': userBookings = userBookings.filter(b => !isBookingCancelled(b) && new Date(b.end) < now); break;
+        case 'cancelled': userBookings = userBookings.filter(isBookingCancelled); break;
+        case 'all': break;
+    }
+
+    userBookings.sort((a, b) => myBookingsFilter === 'upcoming' ? new Date(a.start) - new Date(b.start) : new Date(b.start) - new Date(a.start));
+
+    const container = document.getElementById('bookingsList');
+    if (userBookings.length === 0) {
+        container.innerHTML = '<p style="text-align: center; color: #666; font-style: italic; padding: 40px;">No bookings found</p>';
+        return;
+    }
+
+    let html = '';
+    userBookings.forEach(booking => {
+        const isCancelled = isBookingCancelled(booking);
+        const isPast = new Date(booking.end) < new Date();
+        const facility = booking.facility || 'Clubhouse';
+        const facilityClass = getFacilityClass(facility);
+
+        const startTime = new Date(booking.start);
+        const endTime = booking.end ? new Date(booking.end) : new Date(startTime.getTime() + 3600000);
+        const dateStr = startTime.toLocaleDateString('en-AU', {weekday: 'short', month: 'short', day: 'numeric'});
+        const timeStr = `${startTime.toLocaleTimeString([], {hour: 'numeric', minute: '2-digit', hour12: true})} - ${endTime.toLocaleTimeString([], {hour: 'numeric', minute: '2-digit', hour12: true})}`;
+
+        let status = 'Upcoming', statusClass = 'status-confirmed';
+        // V2.9.4: show who cancelled it, when it was an admin -- distinct
+        // from formatBookedByAdmin() above, which is about who made the
+        // *original* booking, not who cancelled it.
+        if (isCancelled) { status = booking.cancelledBy === 'Admin' ? 'Cancelled by Admin' : 'Cancelled'; statusClass = 'status-cancelled'; }
+        else if (isPast) { status = 'Past'; statusClass = 'status-past'; }
+
+        html += `<div class="booking-card ${facilityClass} ${isCancelled ? 'cancelled' : ''}" onclick="showUserBookingModal('${booking.id || booking.bookingId || ''}')">
+            <div class="booking-header">
+                <div class="booking-title">${esc(booking.title || booking.eventName || 'Event')}</div>
+                <div class="booking-status ${statusClass}">${status}</div>
+            </div>
+            <div class="booking-details">${dateStr} &bull; ${timeStr}<br>${formatBookedByAdmin(booking) || 'Unit ' + esc(cleanUnitNumber(booking.unitNumber) || 'N/A')}</div>
+        </div>`;
+    });
+
+    container.innerHTML = html;
+}
+
+function showUserBookingModal(bookingId) {
+    const booking = allBookings.find(b => b.id === bookingId || b.bookingId === bookingId);
+    if (!booking) return;
+
+    const isCancelled = isBookingCancelled(booking);
+    const isPast = new Date(booking.end) < new Date();
+    const facility = booking.facility || 'Clubhouse';
+    const color = getFacilityColor(facility);
+
+    const startTime = new Date(booking.start);
+    const endTime = booking.end ? new Date(booking.end) : new Date(startTime.getTime() + 3600000);
+    const dateStr = startTime.toLocaleDateString('en-AU', {weekday: 'long', year: 'numeric', month: 'long', day: 'numeric'});
+    const timeStr = `${startTime.toLocaleTimeString([], {hour: 'numeric', minute: '2-digit', hour12: true})} - ${endTime.toLocaleTimeString([], {hour: 'numeric', minute: '2-digit', hour12: true})}`;
+
+    let html = `<div style="background: #f8f9fa; padding: 16px; border-radius: 2px; margin-bottom: 16px; border-left: 4px solid ${color};">
+        <div style="margin-bottom: 12px;"><strong style="color: #666;">Event:</strong><br><div style="font-weight: 500; font-size: 16px;">${esc(booking.title || booking.eventName || 'Event')}</div></div>
+        <div style="margin-bottom: 12px;"><strong style="color: #666;">Facility:</strong><br><div style="font-weight: 500;">${facility}</div></div>
+        <div style="margin-bottom: 12px;"><strong style="color: #666;">Date & Time:</strong><br><div>${dateStr}</div><div>${timeStr}</div></div>
+        <div style="margin-bottom: 12px; background: white; padding: 12px; border-radius: 2px; border: 1px solid #eaeaea;">
+            <strong style="color: #666;">Your Contact Details:</strong><br>
+            <div style="margin-top: 8px;">
+                <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 4px;"><span>\u{1F4E7}</span><span>${esc(booking.residentEmail || 'No email provided')}</span></div>
+                <div style="display: flex; align-items: center; gap: 8px;"><span>\u{1F4DE}</span><span>${esc(booking.residentPhone || 'No phone provided')}</span></div>
+                <div style="margin-top: 8px; font-size: 14px; color: #666;">${formatBookedByAdmin(booking) || 'Unit: ' + esc(cleanUnitNumber(booking.unitNumber) || 'Not specified')}</div>
+            </div>
+        </div>
+        <div><strong style="color: #666;">Status:</strong><br>
+            <div style="color: ${isCancelled ? 'var(--error-red)' : (isPast ? '#6c757d' : 'var(--success-green)')}; font-weight: 500;">
+                ${isCancelled ? (booking.cancelledBy === 'Admin' ? 'Cancelled by Admin' : 'Cancelled') : (isPast ? 'Past' : 'Upcoming')}
+            </div>
+        </div>
+    </div>`;
+
+    if (!isCancelled && !isPast) {
+        html += `<div class="btn-group">
+            <button class="btn btn-primary" onclick="editUserBooking('${booking.id || booking.bookingId || ''}'); closeBookingModal();">\u270F\uFE0F Edit</button>
+            <button class="btn btn-danger" onclick="cancelUserBooking('${booking.id || booking.bookingId || ''}'); closeBookingModal();">\u274C Cancel</button>
+            <button class="btn btn-secondary" onclick="closeBookingModal();">Close</button>
+        </div>`;
+    } else {
+        html += `<div class="btn-group"><button class="btn btn-secondary" onclick="closeBookingModal();">Close</button></div>`;
+    }
+
+    document.getElementById('bookingModalContent').innerHTML = html;
+    document.getElementById('bookingModal').classList.add('active');
+}
+
+function closeBookingModal() {
+    document.getElementById('bookingModal').classList.remove('active');
+}
+
+function cancelUserBooking(bookingId) {
+    if (!confirm('Cancel this booking?')) return;
+
+    showLoading(true, 'Cancelling booking...');
+    callAPI('cancelBooking', { bookingId: bookingId, reason: 'User cancelled' }, function (response) {
+        showLoading(false);
+        if (response && response.success) {
+            showMessage('\u2705 Booking cancelled', 'success', 8000);
+            loadBookings(true);
+            setTimeout(() => renderMyBookings(), 500);
+        } else if (response && response.outcomeUnknown) {
+            // V2.10.0: see submitBooking() -- the cancellation may have gone through.
+            showMessage('\u26A0\uFE0F No reply from the server &mdash; the booking may have been cancelled. The list has been refreshed; please check <strong>My Bookings</strong>.', 'warning', 15000);
+            setTimeout(() => loadBookings(true), 1000);
+        } else {
+            showMessage('\u274C Failed to cancel booking', 'error', 8000);
+        }
+    });
+}
+
+// ===== SELF-SERVICE EDIT =====
+let editingBookingId = null;
+let originalBookingData = null;
+
+function editUserBooking(bookingId) {
+    const booking = allBookings.find(b => b.id === bookingId || b.bookingId === bookingId);
+    if (!booking) { showMessage('Booking not found', 'error', 5000); return; }
+
+    editingBookingId = bookingId;
+    originalBookingData = {...booking};
+
+    const facility = booking.facility || 'clubhouse';
+
+    let startTime, endTime;
+    if (booking.start) {
+        startTime = new Date(booking.start);
+    } else if (booking.date && booking.startTime) {
+        startTime = new Date(`${booking.date}T${booking.startTime}`);
+    } else {
+        showMessage('Error loading booking times', 'error', 5000);
+        return;
+    }
+
+    if (booking.end) {
+        endTime = new Date(booking.end);
+    } else if (booking.date && booking.endTime) {
+        endTime = new Date(`${booking.date}T${booking.endTime}`);
+    } else {
+        endTime = new Date(startTime.getTime() + 3600000);
+    }
+
+    const dateStr = booking.date || startTime.toISOString().split('T')[0];
+    const startTimeStr = booking.startTime || startTime.toTimeString().slice(0, 5);
+    const endTimeStr = booking.endTime || endTime.toTimeString().slice(0, 5);
+
+    const html = `
+        <div style="background: #f8f9fa; padding: 16px; border-radius: 2px; margin-bottom: 16px;">
+            <div style="font-size: 14px; color: #666;"><strong>Booking ID:</strong> ${booking.id || booking.bookingId}</div>
+        </div>
+        <form id="editBookingForm" onsubmit="submitEditBooking(event)">
+            <div class="form-group">
+                <label class="form-label required">Facility</label>
+                <select class="form-select" id="editFacility" required>
+                    <option value="clubhouse" ${facility === 'clubhouse' ? 'selected' : ''}>Clubhouse</option>
+                    <option value="gazebo" ${facility === 'gazebo' ? 'selected' : ''}>Gazebo</option>
+                    <option value="recroom" ${facility === 'recroom' ? 'selected' : ''}>Rec Room</option>
+                </select>
+            </div>
+            <div class="form-group">
+                <label class="form-label required">Date</label>
+                <input type="date" class="form-input" id="editDate" value="${dateStr}" required>
+            </div>
+            <div class="form-group">
+                <label class="form-label required">Start Time</label>
+                <input type="time" class="form-input" id="editStartTime" value="${startTimeStr}" required>
+            </div>
+            <div class="form-group">
+                <label class="form-label required">End Time</label>
+                <input type="time" class="form-input" id="editEndTime" value="${endTimeStr}" required>
+            </div>
+            <div class="form-group">
+                <label class="form-label">Purpose / Event Name</label>
+                <input type="text" class="form-input" id="editPurpose" value="${esc(booking.purpose || booking.title || '')}" placeholder="e.g., Birthday party">
+            </div>
+            <div style="background: var(--warning-bg); padding: 12px; border-radius: 2px; margin-bottom: 16px; font-size: 14px; border-left: 4px solid var(--warning-amber);">
+                <strong>Note:</strong> We'll check availability before updating your booking.
+            </div>
+            <div class="btn-group">
+                <button type="submit" class="btn btn-success">\u2705 Update Booking</button>
+                <button type="button" class="btn btn-secondary" onclick="closeEditBookingModal()">Cancel</button>
+            </div>
+        </form>
+    `;
+
+    document.getElementById('editBookingModalContent').innerHTML = html;
+    document.getElementById('editBookingModal').classList.add('active');
+}
+
+function closeEditBookingModal() {
+    document.getElementById('editBookingModal').classList.remove('active');
+    editingBookingId = null;
+    originalBookingData = null;
+}
+
+function submitEditBooking(event) {
+    event.preventDefault();
+
+    if (!editingBookingId) { showMessage('No booking selected for editing', 'error', 5000); return; }
+
+    const facility = document.getElementById('editFacility').value;
+    const date = document.getElementById('editDate').value;
+    const startTime = document.getElementById('editStartTime').value;
+    const endTime = document.getElementById('editEndTime').value;
+    const purpose = document.getElementById('editPurpose').value.trim();
+
+    if (!date || !startTime || !endTime) { showMessage('Please fill in all required fields', 'error', 5000); return; }
+
+    const startDateTime = new Date(`${date}T${startTime}`);
+    const endDateTime = new Date(`${date}T${endTime}`);
+
+    if (endDateTime <= startDateTime) { showMessage('End time must be after start time', 'error', 5000); return; }
+
+    const originalDate = new Date(originalBookingData.start).toISOString().split('T')[0];
+    const originalStartTime = new Date(originalBookingData.start).toTimeString().slice(0, 5);
+    const originalEndTime = new Date(originalBookingData.end).toTimeString().slice(0, 5);
+
+    const dateChanged = date !== originalDate;
+    const timeChanged = startTime !== originalStartTime || endTime !== originalEndTime;
+    const facilityChanged = facility !== originalBookingData.facility;
+
+    if (!dateChanged && !timeChanged && !facilityChanged && purpose === (originalBookingData.purpose || originalBookingData.title)) {
+        showMessage('No changes were made', 'info', 5000);
+        closeEditBookingModal();
+        return;
+    }
+
+    if (dateChanged || timeChanged || facilityChanged) {
+        showLoading(true, 'Checking availability...');
+
+        callAPI('checkAvailability', {
+            facility: facility, date: date, startTime: startTime, endTime: endTime, excludeBookingId: editingBookingId
+        }, function (response) {
+            showLoading(false);
+
+            if (!response || !response.success) { showMessage('Failed to check availability', 'error', 5000); return; }
+
+            const conflicts = (response.conflicts || []).filter(c =>
+                c.bookingId !== editingBookingId && c.id !== editingBookingId && c.booking_id !== editingBookingId
+            );
+
+            if (conflicts.length > 0) {
+                let conflictMsg = `\u26A0\uFE0F ${response.facility} is not available at that time.\n\nExisting bookings:\n`;
+                conflicts.forEach(c => { conflictMsg += `\u2022 ${c.time || 'unknown time'} (${c.title || 'existing booking'})\n`; });
+                if (response.availableSlots && response.availableSlots.length > 0) {
+                    conflictMsg += `\nAvailable time slots:\n`;
+                    response.availableSlots.forEach(slot => { conflictMsg += `\u2022 ${slot.start} - ${slot.end} (${slot.duration})\n`; });
+                }
+                alert(conflictMsg);
+                return;
+            }
+
+            performBookingUpdate(facility, date, startTime, endTime, purpose);
+        });
+    } else {
+        performBookingUpdate(facility, date, startTime, endTime, purpose);
+    }
+}
+
+function performBookingUpdate(facility, date, startTime, endTime, purpose) {
+    showLoading(true, 'Updating booking...');
+
+    callAPI('updateBooking', {
+        bookingId: editingBookingId,
+        facility: facility,
+        date: date,
+        startTime: startTime,
+        endTime: endTime,
+        purpose: purpose || 'General use',
+        residentName: originalBookingData.residentName,
+        residentEmail: originalBookingData.residentEmail,
+        residentPhone: originalBookingData.residentPhone || '',
+        unitNumber: originalBookingData.unitNumber || ''
+    }, function (response) {
+        showLoading(false);
+
+        if (response && response.success) {
+            showMessage('\u2705 Booking updated successfully', 'success', 5000);
+            closeEditBookingModal();
+            loadBookings(true);
+            setTimeout(() => renderMyBookings(), 500);
+        } else if (response && response.conflicts && response.conflicts.length > 0) {
+            // V2.5.0: backend V1.6 now rejects overlapping edits server-side too,
+            // as a backstop behind the earlier client-side checkAvailability call.
+            const conflictLines = response.conflicts.map(c =>
+                `&bull; ${esc(c.time || 'unknown time')}${c.title ? ' (' + esc(c.title) + ')' : ''}`
+            ).join('<br>');
+            showMessage(`\u26D4 Not available &mdash; this time conflicts with an existing booking:<br>${conflictLines}`, 'error', 10000);
+        } else if (response && response.outcomeUnknown) {
+            // V2.10.0: see submitBooking() -- the update may have been saved.
+            // Close the form so the refreshed list shows the true state.
+            closeEditBookingModal();
+            showMessage('\u26A0\uFE0F No reply from the server &mdash; your changes may have been saved. The list has been refreshed; please check <strong>My Bookings</strong> before editing again.', 'warning', 15000);
+            setTimeout(() => loadBookings(true), 1000);
+        } else {
+            showMessage('\u274C Failed to update: ' + (response ? response.error || 'Unknown error' : 'No response'), 'error', 8000);
+        }
+    });
+}
+
+// ===== HELPERS =====
+// V2.2.0: userData.unit (sourced from the UnitList sheet via VerificationModal)
+// comes through with a "Unit #" style prefix already in some records -- when
+// residents typed their own unit number manually (pre-V2.0.0) they'd only
+// ever type the bare number, so this never showed. Strip any such prefix
+// before it goes into the form or gets submitted, so "Unit Unit #12" in the
+// My Bookings list can't happen going forward.
+// V2.9.0: bookings created via Calendar Manager without a specified
+// resident (e.g. Block Time) carry the sentinel unitNumber 'Admin' --
+// shown here as a clear note rather than literal "Unit: Admin", which
+// reads like a data error rather than what it actually is.
+function isAdminOnlyBooking(booking) {
+    return !!(booking && booking.unitNumber === 'Admin');
+}
+
+// V2.9.1: shared three-case "Booked by" wording, used by the calendar
+// day-popup, My Bookings list card, and My Bookings detail modal alike --
+// same underlying fields (createdBy, residentName, unitNumber) drive all
+// three views, so the wording logic lives in one place rather than being
+// duplicated. Returns null for a resident's own self-service booking
+// (createdBy !== 'Admin'), so the caller falls back to its normal
+// display; returns a ready HTML string for the two admin-created cases.
+// Deliberately does NOT claim a booking was made "on behalf of" anyone
+// when there's no resident attached (Block Time, or an admin's own use
+// of a facility) -- that claim would be false in those cases, which was
+// the actual bug in V2.9.0's isAdminOnlyBooking() wording.
+function formatBookedByAdmin(booking) {
+    if (!booking || booking.createdBy !== 'Admin') return null;
+    if (isAdminOnlyBooking(booking)) {
+        return 'Booked by Admin';
+    }
+    const unit = cleanUnitNumber(booking.unitNumber);
+    return `Booked by Admin on behalf of ${esc(booking.residentName || 'Unknown')}${unit ? ' &bull; Unit ' + esc(unit) : ''}`;
+}
+
+function cleanUnitNumber(unit) {
+    if (!unit) return '';
+    return unit.toString().replace(/^unit\s*#?\s*/i, '').trim();
+}
+
+function formatDate(date) {
+    const year = date.getFullYear();
+    const month = String(date.getMonth() + 1).padStart(2, '0');
+    const day = String(date.getDate()).padStart(2, '0');
+    return `${year}-${month}-${day}`;
+}
+
+function isBookingCancelled(booking) {
+    if (!booking) return false;
+    return booking.status === 'Cancelled' ||
+           booking.status === 'cancelled' ||
+           (booking.cancelled && booking.cancelled === true) ||
+           (typeof booking.cancelled === 'string' && booking.cancelled.toLowerCase() === 'true');
+}
+
+function showError(elementId, message) {
+    const element = document.getElementById(elementId);
+    if (element) { element.textContent = message; element.style.display = 'block'; }
+}
+
+function hideError(elementId) {
+    const element = document.getElementById(elementId);
+    if (element) element.style.display = 'none';
+}
+
+function hideAllErrors() {
+    document.querySelectorAll('.error-message').forEach(el => el.style.display = 'none');
+}
+
+function showLoading(show, message = 'Loading...') {
+    const loadingEl = document.getElementById('loading');
+    const loadingText = document.getElementById('loadingText');
+    if (show) {
+        loadingText.textContent = message;
+        loadingEl.classList.add('active');
+    } else {
+        loadingEl.classList.remove('active');
+    }
+}
+
+function showMessage(text, type, duration = 5000) {
+    const messageEl = document.getElementById('message');
+    messageEl.innerHTML = text;
+    messageEl.className = `message message-${type}`;
+    messageEl.style.display = 'block';
+
+    if (type === 'success') {
+        const existingBtn = messageEl.querySelector('.message-close-btn');
+        if (existingBtn) existingBtn.remove();
+
+        const closeBtn = document.createElement('button');
+        closeBtn.className = 'message-close-btn';
+        closeBtn.innerHTML = '&times;';
+        closeBtn.onclick = function () {
+            messageEl.style.display = 'none';
+            if (messageEl.timeoutId) { clearTimeout(messageEl.timeoutId); messageEl.timeoutId = null; }
+        };
+        messageEl.appendChild(closeBtn);
+    }
+
+    if (messageEl.timeoutId) clearTimeout(messageEl.timeoutId);
+
+    if (type !== 'success') {
+        messageEl.timeoutId = setTimeout(() => {
+            if (messageEl) { messageEl.style.display = 'none'; messageEl.timeoutId = null; }
+        }, duration);
+    }
+
+    return messageEl;
+}
+
+// ===== API CALL (JSONP via shared ApiClient) =====
+// V2.10.0: the hand-rolled JSONP code that used to live here (single
+// attempt, 15s timeout / 30s for getBookings, no retry; its V2.4.0
+// callback-lifecycle fix now lives in ApiClient itself) is replaced by a
+// thin wrapper over ApiClient.call(). Signature and failure shape are
+// unchanged: callback receives the backend's response, or
+// {success:false, error:'Timeout'|'Network error'|'Request too long'}.
+// Failed writes additionally carry outcomeUnknown:true.
+// Actions on this list are safe to repeat and are retried automatically;
+// anything else is treated as a write and is never auto-resent.
+const READ_ACTIONS = ['getBookings', 'checkAvailability', 'getBookingDetails', 'getBooking', 'testConnection'];
+
+function callAPI(action, data, callback) {
+    const callKey = action + JSON.stringify(data);
+    if (window.activeAPICalls && window.activeAPICalls[callKey]) return;
+
+    if (!window.activeAPICalls) window.activeAPICalls = {};
+    window.activeAPICalls[callKey] = true;
+
+    const isWrite = READ_ACTIONS.indexOf(action) === -1;
+    const params = Object.assign({}, data, { _t: Date.now() });
+    let done = false;
+
+    function finish(response) {
+        if (done) return;
+        done = true;
+        if (window.activeAPICalls) delete window.activeAPICalls[callKey];
+        if (callback) callback(response);
+    }
+
+    ApiClient.call(BACKEND_URL, action, params, {
+        write: isWrite,
+        onRetry: function (info) {
+            // Only touch the overlay while it is actually showing.
+            const overlay = document.getElementById('loading');
+            const text = document.getElementById('loadingText');
+            if (window.PageLoader) PageLoader.note('Still trying (' + (info.attempt + 1) + ' of ' + info.maxAttempts + ')');   // does nothing once the cover has gone
+            if (overlay && text && overlay.classList.contains('active')) {
+                text.textContent = 'Connection slow, retrying... (' + (info.attempt + 1) + '/' + info.maxAttempts + ')';
+            }
+        }
+    }).then(function (response) {
+        finish(response);
+    }, function (err) {
+        finish({
+            success: false,
+            error: err.reason === 'timeout' ? 'Timeout' : (err.reason === 'url-too-long' ? 'Request too long' : 'Network error'),
+            outcomeUnknown: !!err.outcomeUnknown
+        });
+    });
+}
+</script>
+</body>
+</html>
