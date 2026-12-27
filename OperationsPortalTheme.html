@@ -1,0 +1,278 @@
+<!-- TRIAL COPY of OperationsPortal.html using lake.css + theme.js. OperationsPortalTheme V1.0.0 (27 Dec 2026). Maintenance Module, Problem Queue and Periodic Reports open their trial copies. The live page is unchanged. -->
+<!--
+  V1.2.3 (Nov 2026, access log): Coming back to the portal from a module (Back to Portal) no longer adds another Portal Login row. The portal's own Portal-Login row is now written once per person per browser tab/session: it is recorded only after the server confirms the row, and not repeated while the same person stays in the same tab (a lost send is tried again on the next load). A new tab, a new day on a closed tab, or a different person signing in is logged as before. Nothing else changed (sign-in, role check, cards).
+-->
+<!--
+  V1.2.2 (Nov 2026, tidy-up): Director can see the Chronicle and Annual Report cards (Relations Manager stays Relations-Manager only). 
+  (Older history follows in the header block below.)
+-->
+<!--
+  V1.2.2 (Nov 2026, tidy-up): Role tag renamed from Doc Manager to Document-Manager. Document Library Manager card now needs Document-Manager.
+  (Older history follows in the header block below.)
+-->
+<!--
+  V1.2.1 (Nov 2026, tidy-up): Tidy-up. (1) Only the modules the person can open are shown: no padlocks, groups with nothing to show are hidden, and the "not available for your role" notice is gone. (2) New role tags: Maintenance-Team (Maintenance Module, Bulk Submission, Field Alerts), Management-Central, Survey-Manager, System-Admin; the Admin-Portal, Field-Ops-Portal and SysAdmin-Portal tags are no longer used. (3) Back to System Hub now sits below the header divider like every other back button.
+  (Older history follows in the header block below.)
+-->
+<!--
+=====================================================================
+OperationsPortal.html - OPERATIONS PORTAL
+=====================================================================
+
+DOCUMENT INFORMATION:
+  File Name:        OperationsPortal.html
+  System:           Lake Illawong Management Central System
+  Component Type:   Staff Portal (replaces Field Operations, Admin and
+                    SysAdmin portals at cut-over)
+  Frontend Version: V1.2.0
+  Status:           DEVELOPMENT (built in isolation; listed on System Hub
+                    marked Development; the three old portals are untouched)
+  Created:          Nov 2026
+  Design System:    Lake Illawong Unified V2.4 (glass cards, no new pattern)
+
+VERSION HISTORY:
+  V1.1.0 (Nov 2026): Rule: any module where a person can make a change is
+                     Restricted. Maintenance Module, Bulk Submission and Field
+                     Alerts (sends alerts) now show a padlock and need
+                     Field-Ops-Portal (Developer always passes). Read-only
+                     modules stay open to every Operations-Portal holder.
+                     No other change.
+  V1.0.0 (Nov 2026): Initial release. One portal for Field Ops, Admin and
+                     SysAdmin modules, grouped by function. Every module is
+                     shown to everyone who holds Operations-Portal. Restricted
+                     modules show a padlock and open only for the roles in
+                     MODULES below (Developer always passes); anyone else
+                     sees a short notice and stays signed in. Role check uses
+                     VerificationModal.checkAccess (V2.2.1) and runs on every
+                     load, including when the person is already signed in.
+                     Modules are linked with ?portal=operations. Modules are
+                     updated one at a time to honour that and to make their
+                     own role check, so until each is updated some will still
+                     send the person to their old portal.
+
+AUTHENTICATION:
+  OTP via VerificationModal.js (V2.2.1 or later, shared session)
+  Session Key: portalOperationsVerified
+  Role required: Operations-Portal or Developer
+  Restricted modules: see GROUPS (role lists are placeholders to be
+  confirmed by management: Management Central and Survey Management use
+  Admin-Portal until their roles are decided)
+
+RELATED FILES: VerificationModal.js, SystemHub.html, logo.png
+=====================================================================
+-->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Operations Portal</title>
+    <link rel="stylesheet" href="lake.css">
+    <script src="theme.js"></script>
+    <style>
+        /* Only what is special to the Operations Portal. Everything else is in lake.css. */
+        .top-bar { margin-bottom: 0; }
+        .group-title { font-size: 1.1rem; font-weight: 600; margin-bottom: 14px; padding-bottom: 10px; border-bottom: 1px solid var(--lake-line); }
+        .card-icon { font-size: 1.8rem; line-height: 1; }
+        .logout-container { text-align: center; margin-top: 30px; }
+        #themePicker { margin-bottom: 16px; }
+    </style>
+    <script src="VerificationModal.js"></script>
+</head>
+<body class="portal">
+    <!-- DASHBOARD VIEW (shown only after the role check passes) -->
+    <div id="dashboardView" class="container hidden">
+
+        <header class="header">
+            <div class="header-content">
+                <div class="logo-container">
+                    <img src="logo.png" alt="Lake Illawong Logo" class="logo-image">
+                </div>
+                <div class="header-text">
+                    <h1 class="header-title">Operations Portal</h1>
+                    <p class="header-subtitle">Problem management, reporting and administration tools</p>
+                </div>
+            </div>
+            <div class="header-divider"></div>
+        </header>
+
+        <div class="top-bar">
+            <button class="btn-back-glass" onclick="window.location.href='SystemHub.html'">← Back to System Hub</button>
+        </div>
+
+        <div id="groups"></div>
+
+        <div class="logout-container">
+            <div id="themePicker"></div>
+            <button id="logoutBtn" class="btn-back-glass" onclick="logout()">🚪 Log Out</button>
+        </div>
+    </div>
+
+    <script>
+        // ── MODULE LIST ──────────────────────────────────────────────
+        // roles: [] = unrestricted (any Operations-Portal holder).
+        // A list = restricted: only people holding one of those roles (or Developer) see and open it.
+        // Group and module order here is the order shown on the page.
+        const PORTAL_ROLE = 'Operations-Portal';
+        const PORTAL_PARAM = '?portal=operations';
+
+        const GROUPS = [
+            { title: 'Problem Management', modules: [
+                { name: 'Maintenance Module', icon: '🔧', url: 'MaintenanceModuleTheme.html', roles: ['Maintenance-Team'] },
+                { name: 'Timeline Viewer',    icon: '🕐', url: 'TimelineViewer.html',    roles: [] },
+                { name: 'Problem Queue',      icon: '📋', url: 'ProblemQueueTheme.html',      roles: [] },
+                { name: 'Bulk Submission',    icon: '📝', url: 'BulkSubmissionForm.html', roles: ['Maintenance-Team'] }
+            ]},
+            { title: 'Reporting', modules: [
+                { name: 'Reports Hub',         icon: '📄', url: 'ReportsHub.html',         roles: [] },
+                { name: 'Executive Dashboard', icon: '📈', url: 'ExecutiveDashboard.html', roles: [] },
+                { name: 'Periodic Reports',    icon: '📧', url: 'PeriodicReportsTheme.html',    roles: ['Director'] }
+            ]},
+            { title: 'Analysis', modules: [
+                { name: 'Desktop Explorer', icon: '🖥️', url: 'DesktopExplorer.html', roles: [] }
+            ]},
+            { title: 'Communication', modules: [
+                { name: 'Field Alerts', icon: '🚨', url: 'FieldAlerts.html', roles: ['Maintenance-Team'] }
+            ]},
+            { title: 'Management', modules: [
+                { name: 'Management Central',       icon: '⚙️', url: 'ManagementCentral.html',      roles: ['Management-Central'] },
+                { name: 'Survey Management',        icon: '📊', url: 'SurveyManagement.html',       roles: ['Survey-Manager'] },
+                { name: 'Calendar Manager',         icon: '📅', url: 'CalendarManager.html',        roles: ['Calendar-Manager'] },
+                { name: 'Document Library Manager', icon: '🗂️', url: 'DocumentLibraryManager.html', roles: ['Document-Manager'] }
+            ]},
+            { title: 'Relations', modules: [
+                { name: 'Relations Manager', icon: '🤝', url: 'RelationsManager.html',      roles: ['Relations-Manager'] },
+                { name: 'Chronicle',         icon: '📋', url: 'RelationsChronicle.html',    roles: ['Relations-Manager', 'Director'] },
+                { name: 'Annual Report',     icon: '📑', url: 'RelationsAnnualReport.html', roles: ['Relations-Manager', 'Director'] }
+            ]},
+            { title: 'System', modules: [
+                { name: 'System Logs',         icon: '📋', url: 'SystemLogs.html',         roles: ['System-Admin'] },
+                { name: 'System Dependencies', icon: '🔗', url: 'SystemDependencies.html', roles: ['System-Admin'] }
+            ]}
+        ];
+
+        function esc(s) {
+            return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+        }
+
+        // ── ROLE CHECK ───────────────────────────────────────────────
+        // Uses the shared check in VerificationModal V2.2.1. Developer always passes.
+        function canOpen(mod) {
+            return VerificationModal.checkAccess(mod.roles).ok;
+        }
+
+        // ── RENDER ───────────────────────────────────────────────────
+        function renderGroups() {
+            const host = document.getElementById('groups');
+            // Only modules this person can open are shown; empty groups are hidden.
+            const html = GROUPS.map(function (g, gi) {
+                const cards = g.modules.map(function (m, mi) {
+                    if (!canOpen(m)) return '';
+                    return '<div class="glass-nav-card" role="button" tabindex="0"'
+                        + ' title="' + esc(m.name) + '"'
+                        + ' data-g="' + gi + '" data-m="' + mi + '">'
+                        + '<span class="card-icon">' + m.icon + '</span>'
+                        + '<span>' + esc(m.name) + '</span></div>';
+                }).join('');
+                if (!cards) return '';
+                return '<section class="glass-panel"><h2 class="group-title">' + esc(g.title) + '</h2>'
+                    + '<div class="glass-card-grid">' + cards + '</div></section>';
+            }).join('');
+            host.innerHTML = html || '<section class="glass-panel"><p>No modules are available for your account yet.</p></section>';
+
+            host.querySelectorAll('.glass-nav-card').forEach(function (el) {
+                const go = function () { openModule(GROUPS[el.dataset.g].modules[el.dataset.m]); };
+                el.addEventListener('click', go);
+                el.addEventListener('keydown', function (e) {
+                    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(); }
+                });
+            });
+        }
+
+        function openModule(mod) {
+            if (!canOpen(mod)) return;
+            window.location.href = mod.url + PORTAL_PARAM;
+        }
+
+        // ── ACCESS DENIED (not an Operations Portal holder) ──────────
+        function showDenied(name) {
+            VerificationModal.clearVerification();
+            document.body.innerHTML =
+                '<div style="display:flex;align-items:center;justify-content:center;min-height:100vh;'
+              + 'background:linear-gradient(135deg,var(--theme-bg-1,#1e40af) 0%,var(--theme-bg-2,#1e3a8a) 100%);padding:20px;">'
+              + '<div style="background:rgba(255,255,255,0.08);backdrop-filter:blur(15px);'
+              + 'border:1px solid rgba(255,255,255,0.15);border-radius:2px;padding:40px;'
+              + 'max-width:450px;width:100%;text-align:center;color:white;font-family:-apple-system,BlinkMacSystemFont,\'Segoe UI\',Roboto,sans-serif;">'
+              + '<div style="font-size:3rem;margin-bottom:16px;">🚫</div>'
+              + '<h2 style="font-size:1.4rem;font-weight:600;margin-bottom:12px;">Access Not Authorised</h2>'
+              + '<p style="color:rgba(255,255,255,0.8);margin-bottom:8px;">Verified as: <strong style="color:white;">' + esc(name) + '</strong></p>'
+              + '<p style="color:rgba(255,255,255,0.7);font-size:0.9rem;margin-bottom:28px;">'
+              + 'Your account does not have access to the Operations Portal. '
+              + 'Please contact management if you believe this is an error.</p>'
+              + '<button onclick="window.location.href=\'SystemHub.html\'" '
+              + 'style="background:rgba(255,255,255,0.08);backdrop-filter:blur(15px);border:1px solid rgba(255,255,255,0.15);'
+              + 'color:white;padding:10px 22px;border-radius:2px;font-weight:600;cursor:pointer;font-size:0.9rem;min-height:44px;">'
+              + 'Back to System Hub</button></div></div>';
+        }
+
+        // ── START ────────────────────────────────────────────────────
+        document.addEventListener('DOMContentLoaded', function () {
+            if (window.Theme) Theme.picker('themePicker');
+            const alreadyVerified = VerificationModal.init({
+                moduleName: 'Operations Portal',
+                moduleIcon: '⚙️',
+                sessionKey: 'portalOperationsVerified',
+                // onSuccess runs after a new verification AND when a valid shared
+                // session already exists, so the role check below runs every load.
+                onSuccess: function (userData) {
+                    const r = VerificationModal.checkAccess([PORTAL_ROLE]);
+                    if (!r.ok) { showDenied(userData && userData.name); return; }
+                    renderGroups();
+                    document.getElementById('dashboardView').classList.remove('hidden');
+                    logPortalAccess(userData.name, userData.unit);
+                }
+            });
+            if (!alreadyVerified) VerificationModal.show();
+        });
+
+        function logout() {
+            if (confirm('Are you sure you want to log out?')) {
+                VerificationModal.logout();
+                location.reload();
+            }
+        }
+
+        // V1.2.3: once per person per browser tab/session. Recorded only after
+        // the server confirms the row, so a lost send is retried on the next load.
+        var PORTAL_LOG_KEY = 'lakeIllawongPortalLogged_operations';
+        function portalAlreadyLogged(name) {
+            try { return sessionStorage.getItem(PORTAL_LOG_KEY) === (name || ''); } catch (e) { return false; }
+        }
+        function markPortalLogged(name) {
+            try { sessionStorage.setItem(PORTAL_LOG_KEY, name || ''); } catch (e) {}
+        }
+
+        function logPortalAccess(name, unit) {
+            if (portalAlreadyLogged(name)) return;
+            var cbName = 'logcb_' + Date.now();
+            var script = document.createElement('script');
+            var settled = false;
+            function finish() {
+                if (settled) return;
+                settled = true;
+                window[cbName] = function () {};
+                try { document.head.removeChild(script); } catch (e) {}
+            }
+            window[cbName] = function (r) { if (r && r.success) markPortalLogged(name); finish(); };
+            script.onerror = function () { finish(); };
+            script.src = 'https://script.google.com/macros/s/AKfycbzVF25ss7kEmhE42Sf-i_vpLIL1FpTe2AjNeb0b8MqP_eBXAxV9ghWcuwe25hdEuqBFjw/exec'
+                + '?action=logAccess&callback=' + cbName
+                + '&type=Portal-Login'
+                + '&name=' + encodeURIComponent(name || '')
+                + '&unit=' + encodeURIComponent(unit || '')
+                + '&detail=' + encodeURIComponent('Operations Portal');
+            document.head.appendChild(script);
+        }
+    </script>
+</body>
+</html>
