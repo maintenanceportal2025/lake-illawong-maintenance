@@ -1,0 +1,755 @@
+<!-- TRIAL COPY of RelationsForm.html V1.4.0 using lake.css + theme.js. RelationsFormTheme V1.0.0 (27 Dec 2026). Uses the LIVE backend: submitting here lodges a real dispute. The live page is unchanged. -->
+<!--
+  V1.4.0 (Nov 2026, tidy-up): Tidy-up: logo, title and subtitle follow the Design System header standard; Back button reads "Back to Portal". The logo now sits beside the title (it was above it), with the header divider.
+  (Older history follows in the header block below.)
+-->
+<!--
+=====================================================================
+RelationsForm.html - RELATIONS DISPUTE INTAKE FORM
+=====================================================================
+DOCUMENT INFORMATION:
+  File Name:        RelationsForm.html
+  System:           Lake Illawong Management Central System
+  Component Type:   Resident/Admin Shared Module
+  Frontend Version: V1.4.0
+  Status:           PRODUCTION
+  Created:          Aug 2026
+
+PURPOSE:
+  Single shared intake form serving BOTH OTP-verified resident self-
+  service AND Board (Relations-Manager roleTag) direct-entry -- per
+  Build Log decision, this supersedes the earlier considered pattern
+  of a separate standalone proxy form (ComplaintProxyForm.html) or an
+  inline Board modal inside RelationsManager.html. One field set, zero
+  duplication risk.
+
+  Captures the full field set regardless of eventual dispute type --
+  triage (Management vs Resident, and if Resident, Party B + Issue
+  Detail) happens later, inside RelationsManager.html, not here. This
+  form never asks who the "other party" is.
+
+MODE DETECTION:
+  Single verification, one session key throughout (SESSION_KEY:
+  'portalAdminVerified', per Build Log's original instruction), with
+  Board-vs-resident UI decided AFTER verification, from the roleTags
+  the verification itself returns -- not from whether a session
+  already happened to exist (see V1.0.1 below for why this disputes).
+  sessionKey is purely a frontend caching label (confirmed via
+  VerificationModal_V1_0.js -- it has no bearing on backend identity
+  resolution or which roles come back), so a genuine resident
+  verifying under this label is harmless: if they later navigate to an
+  actual admin page, that page's own role check still correctly denies
+  them -- verification and authorisation remain two separate layers,
+  as everywhere else in this system. Practical benefit: a Board member
+  who already verified at AdminPortal/RelationsManager in this session
+  isn't re-prompted here either, since VerificationModal.init() itself
+  already skips prompting when the session key is already verified.
+
+FIELDS:
+  Name/Unit/Email/Mobile  -- read-only, auto-filled either way (OTP
+                             session data for residents; ManagementCentral
+                             name-search lookup, same pattern
+                             DisputesManager's old Log Dispute modal used,
+                             for Board direct-entry)
+  Description             -- required. Submitter's own raw, unfiltered
+                             account. Internal only, never sent to
+                             anyone -- this is NOT sent back to the
+                             submitter even in the success message.
+  Desired Outcome, Previous Actions, Location, People Involved -- all
+                             optional, ported from Complaints' intake.
+  Category                 -- required dropdown, getRelationsCategories.
+  Incident Date/Time        -- optional.
+  Submission Method          -- hidden, auto 'Digital' for residents;
+                             required dropdown for Board direct-entry
+                             (Verbal/Email/Written Form/Digital).
+
+SUCCESS SCREEN:
+  Deliberately minimal per Build Log -- reference number plus a short,
+  type-agnostic acknowledgement. No timeframe, no VicAssist/CAV detail,
+  nothing assuming a dispute type, since triage hasn't happened yet and
+  nobody knows which applies. That fuller, correct-for-the-type
+  explanation only ever reaches the submitter at triage.
+
+VERSION HISTORY:
+  V1.3.0 (Nov 2026): Operations Portal access, and residents no longer verify
+    under the admin session key. (1) Resident (default) mode now uses the
+    standard resident key 'lakeIllawongVerified' instead of 'portalAdminVerified'.
+    (2) New ?portal=operations mode for Board staff: uses the Operations Portal
+    session (portalOperationsVerified), requires Relations-Manager (or Developer)
+    through VerificationModal.checkAccess (V2.2.1+), and anyone else sees Access
+    Not Authorised. Back and Done go to the Operations Portal / Relations Manager
+    with ?portal=operations. Board mode is still only offered to Relations-Manager
+    or Developer. Fields, validation, submit and backend unchanged.
+  V1.2.2 (Nov 2026): Header only. Status corrected from DEVELOPMENT to PRODUCTION. No code change.
+  V1.2.1 (Nov 2026): Display name corrected to "Lake Illawong Residential Village" (was "Retirement Village"). Text only.
+  V1.2.0 (Nov 2026): Board members can now lodge their OWN dispute as a
+    resident. Previously anyone holding an ADMIN_ROLES tag (Relations-Manager
+    or Developer) was always put straight into Board Direct-Entry, so a Board
+    member who is also a resident (and the Developer, testing) had no way to
+    use the resident form. After verification, anyone with an admin role now
+    sees one short choice: "For myself (as a resident)" or "On behalf of a
+    resident (Board entry)". "For myself" runs the existing resident mode
+    (name and unit from their own verification, good-faith checkbox,
+    submission method Digital, back to the Resident Portal); "On behalf of a
+    resident" is the existing Board Direct-Entry, unchanged. People without
+    an admin role see no choice and go straight to the resident form, exactly
+    as before. The choice is made on each page open and is not stored.
+    Frontend only: same submitMatter call, no backend change. Who may triage
+    or manage a dispute (e.g. not one's own) is a Board matter handled in
+    Relations Manager, not enforced here.
+  V1.1.0 (Nov 2026): Transport migrated to the shared ApiClient.js, and the
+    OTP script tag moved to the generic VerificationModal.js.
+    jsonpCall() and loadResidentList() were hand-rolled single JSONP attempts
+    (30s timeout, no retry). That was the cause of the V1.0.6 report of a
+    lodgement that "timed out client-side while actually succeeding
+    server-side": the page then said "network error, try again" and a second
+    press of Submit would have logged the same dispute twice. Both now go
+    through ApiClient.call(); jsonpCall() keeps its name and (params, baseUrl)
+    signature so every call site is unchanged.
+      - READS (getRelationsCategories, getUnitListData for the Board resident
+        search): up to 3 automatic retries (2s/4s/6s backoff, 30s per attempt).
+        The Category list shows "Connection slow, retrying... (n/4)" meanwhile.
+        Failure behaviour is unchanged.
+      - WRITE (submitMatter): never resent automatically. If no reply arrives
+        within 30s the page now says the dispute MAY have been logged and asks
+        the user to check before submitting again, instead of "network error,
+        try again". Entries stay on the form and Submit stays available.
+      - Text too long to send (ApiClient rejects URLs over 7500 characters;
+        the long text boxes travel in the URL): shows a clear "shorten your
+        text" message instead of failing silently.
+    <script src> changed from VerificationModal_V1_0.js to VerificationModal.js
+    (identical code; Nov 2026 rename). Requires ApiClient.js in the same
+    folder, loaded before VerificationModal.js. Fields, validation, modes,
+    layout, wording and backend are unchanged.
+  V1.0.11 (Sep 2026): Wording changes per Tony -- page header h1 "Relations"
+    -> "Dispute Form"; form-title "Log a Dispute" -> "Lodge a Dispute";
+    VerificationModal moduleName 'Relations' -> 'Disputes' (changes the
+    verification screen's title only, no functional effect -- session
+    key/backend identity resolution unaffected, per file header's existing
+    note that moduleName is purely a display label). Scoped to these three
+    spots only; formDescription/infoBox/backBtn/CONFIG references to
+    "Relations" elsewhere in this file untouched.
+  V1.0.10 (Sep 2026): FIX -- Category was documented and coded as optional
+    (dropdown had no required marker, no submit-time validation), an
+    oversight caught by Tony during Relations documentation work. Category
+    is now a required field in both places: label gets the same
+    "<span class="required">*</span>" marker used on Description/Search
+    resident name, and the submit handler now rejects an empty category
+    with an alert, consistent with the existing description/partyAName/
+    submissionMethod/acknowledge checks. No backend change -- category was
+    already being sent on every submission, so this only closes the gap
+    that let a submission through without one.
+  V1.0.9 (Aug 2026): Resident-mode intro duplication fixed -- Tony
+    caught formDescription ("The Board will review what you've
+    submitted and be in touch.") and infoBox ("Your submission is
+    reviewed by the Board, who will determine the appropriate next
+    steps and keep you informed.") saying the same thing back to back.
+    Trimmed the redundant sentence from formDescription; infoBox alone
+    now carries the "what happens next" message. Board mode unaffected
+    -- enterBoardMode() already overwrites both with distinct text.
+  V1.0.8 (Aug 2026): Resident-mode good-faith acknowledgement checkbox
+    restored -- ComplaintForm.html (this form's field-set source) has
+    always required "I acknowledge that this [dispute] is submitted in
+    good faith and contains accurate information to the best of my
+    knowledge" before submission; this file never carried it, a genuine
+    gap from being built structurally off DisputesManager's old Log
+    Dispute modal (which never had one) rather than off ComplaintForm.
+    Confirmed against ComplaintProxyForm.html (the old Board-entry
+    equivalent) that Board direct-entry never required this either --
+    the declaration is the resident's own, not the Board member
+    recording on their behalf. Resident mode only: checkbox shown and
+    required; hidden and not validated in Board mode. Checkbox/label
+    CSS ported verbatim from ComplaintForm.html (identical glass theme,
+    no adaptation needed). Wording changed from "complaint" to
+    "dispute" to match this form's terminology throughout.
+  V1.0.7 (Aug 2026): "MATTER" purged from every user-visible spot,
+    same pass and same reasoning as RelationsManager.html V1.0.12 --
+    see that file's changelog for the full account. Page title, form
+    title, submit button (initial + reset states), success title/text
+    all updated (Log a Matter -> Log a Dispute, etc.).
+  V1.0.6 (Aug 2026): JSONP timeouts increased -- loadResidentList()
+    15s -> 30s, jsonpCall() (used by submitMatter and
+    getRelationsCategories) 25s -> 30s. Tony reported a lodgement
+    submission that timed out client-side while actually succeeding
+    server-side. Checked against the ReportsHub/ZoneRepReports
+    precedent first (where a timeout increase did NOT fix a similar-
+    sounding symptom -- real cause was oversized-payload delivery
+    failure, not slowness) before making this change -- confirmed this
+    is a different, much smaller-payload context, so cold-start latency
+    is a plausible explanation here and a timeout increase is a
+    reasonable response, unlike there. Not fully diagnosed -- noted as
+    a watch item.
+  V1.0.5 (Aug 2026): Diagnostic console logging added to
+    loadResidentList()/searchResident() -- Tony reports search still
+    not returning matches after V1.0.4's field-name fix. Rather than
+    guess a second time (see "assume nothing" working principle),
+    logging the raw getUnitListData response, the first raw resident
+    object, the post-filter allResidents count and its first entry, and
+    the query/match counts inside searchResident() -- gives real data
+    to diagnose the actual remaining cause, whatever it turns out to
+    be, instead of another unverified guess.
+  V1.0.4 (Aug 2026): FIX -- resident search returned zero matches
+    regardless of input, in both the type-ahead (typing) and the
+    click-Search paths. Root cause: searchResident()/selectResident()
+    were written assuming generic field names (name/unit/mobile) on
+    ManagementCentral's getUnitListData response, never verified
+    against the actual response shape. Confirmed against
+    DisputesManager.html's own working searchParty() -- the real field
+    names are residentName/unitNumber/email/phone. Both functions now
+    read the correct fields; selectResident() normalises onto
+    selectedResident (name/unit/email/mobile) so the rest of the form
+    doesn't need to know the raw field names. Also added a "Resident
+    list still loading" message (matching DisputesManager's own
+    pattern) for the case where a search happens before the
+    ManagementCentral call has completed. Caught by Tony testing V1.0.3
+    directly -- type-ahead and full-name-plus-click-Search both failed
+    identically, which was the tell that pointed at the shared
+    underlying filter rather than two separate bugs.
+  V1.0.3 (Aug 2026): Description field placeholder softened -- no
+    longer presumes another resident is involved ("write a separate
+    tactful summary for anyone else involved" implied a two-party
+    framing even for pure Resident-to-Management submissions, which
+    have no second party at all). Now conditional ("if the Board
+    determines another resident is involved"). Raised by Tony during
+    testing.
+  V1.0.2 (Aug 2026): Diagnostic console logging added to handleVerified()
+    (verified identity + roleTags, resolved isBoardMode) -- added to
+    debug an apparent mode-detection failure that turned out to be
+    stale cached session data from earlier same-tab testing, not a
+    logic bug. Left in place, harmless, useful if this needs
+    troubleshooting again.
+  V1.0.1 (Aug 2026): Mode detection corrected. Original design pre-
+    checked sessionStorage for an already-live 'portalAdminVerified'
+    session before deciding which verification path to run at all --
+    meant anyone arriving without a pre-existing admin session (e.g.
+    via direct URL, not through RelationsManager.html's link) always
+    fell through to the resident path, regardless of their actual
+    roleTags, since those roleTags were never even checked in that
+    case. Caught by Tony testing directly: a Developer-role user
+    landing directly on this page got auto-filled with their own
+    identity instead of the Board lookup. Corrected to a single
+    verification, one session key throughout, Board-vs-resident
+    decided from the roleTags the verification itself returns -- see
+    MODE DETECTION above for the full reasoning.
+  V1.0.0 (Aug 2026): Initial build.
+
+=====================================================================
+-->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Log a Dispute - Lake Illawong</title>
+<script src="ApiClient.js"></script>
+<script src="VerificationModal.js"></script>
+<link rel="stylesheet" href="lake.css">
+<script src="theme.js"></script>
+<style>
+    /* Only what is special to the Dispute Form. Everything else is in lake.css. */
+    .btn-back-glass { text-decoration: none; }
+    .form-header { text-align: center; margin-bottom: 24px; padding-bottom: 16px; border-bottom: 1px solid var(--lake-line); }
+    .form-title { font-size: 1.3rem; font-weight: 600; margin-bottom: 8px; }
+    #boardModeBadge { margin-bottom: 14px; }
+    .form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+    .checkbox-group { display: flex; align-items: flex-start; gap: 12px; margin-bottom: 20px; cursor: pointer; }
+    .checkbox-group input[type="checkbox"] { position: absolute; opacity: 0; width: 0; height: 0; }
+    .checkbox-custom { flex-shrink: 0; width: 28px; height: 28px; display: flex; align-items: center; justify-content: center; border: 2px solid var(--lake-line-hover); border-radius: var(--lake-radius); background: var(--lake-glass); }
+    .checkbox-group input[type="checkbox"]:checked + .checkbox-custom { background: #ffffff; border-color: #ffffff; }
+    .checkbox-group input[type="checkbox"]:checked + .checkbox-custom::after { content: ''; width: 8px; height: 13px; border: solid var(--theme-bg-1, #1e40af); border-width: 0 2px 2px 0; transform: rotate(45deg) translateY(-2px); }
+    .checkbox-label { font-size: 0.9rem; cursor: pointer; }
+    .lookup-row { display: flex; gap: 8px; align-items: flex-end; margin-bottom: 10px; }
+    .lookup-row .form-group { flex: 1; margin-bottom: 0; }
+    .lookup-results { display: none; margin-top: 4px; max-height: 240px; overflow-y: auto; background: #ffffff; color: var(--lake-ink); border-radius: var(--lake-radius); box-shadow: 0 4px 12px rgba(0,0,0,0.25); }
+    .lookup-result-item { padding: 10px 14px; font-size: 0.9rem; cursor: pointer; border-bottom: 1px solid var(--lake-edge); }
+    .lookup-result-item:hover { background: #f8fafc; }
+    .lookup-result-item .unit-tag { margin-left: 8px; }
+    .prefilled-note { font-size: 0.8rem; margin-bottom: 12px; color: var(--lake-muted); }
+    .form-actions { display: flex; gap: 12px; margin-top: 30px; }
+    .form-actions button { flex: 1; }
+    .success-box { padding: 24px; text-align: center; }
+    .success-icon { font-size: 3rem; }
+    .success-title { font-size: 1.2rem; font-weight: 600; margin-bottom: 10px; }
+    .success-text { margin-bottom: 16px; }
+    .ref-display { display: inline-block; margin-bottom: 16px; padding: 10px 20px; font-family: monospace; font-size: 1.15rem; font-weight: 700; background: var(--lake-glass-strong); border: 1px solid var(--lake-line-hover); border-radius: var(--lake-radius); }
+    @media (max-width: 600px) {
+        .form-row { grid-template-columns: 1fr; }
+        .lookup-row { flex-direction: column; align-items: stretch; }
+    }
+</style>
+</head>
+<body>
+<div class="container w-reading">
+
+    <div class="header">
+        <div class="header-content">
+            <img src="logo.png" alt="Lake Illawong Logo" class="logo-image">
+            <div class="header-text">
+                <h1 class="header-title">Dispute Form</h1>
+                <p class="header-subtitle">Lake Illawong Residential Village</p>
+            </div>
+        </div>
+        <div class="header-divider"></div>
+    </div>
+
+    <a href="#" class="btn-back-glass" id="backBtn">&#8592; Back to Portal</a>
+
+    <div class="glass-panel glass-form">
+
+        <!-- V1.2.0: shown only to people with an admin role, after verification -->
+        <div id="modeChoiceView" class="hidden">
+            <div class="form-header">
+                <div class="form-title">How are you lodging this dispute?</div>
+                <p class="form-description">You have Board access, so this form can be used in two ways.</p>
+            </div>
+            <div class="form-actions" style="flex-direction:column;margin-top:0;">
+                <button type="button" class="btn-primary" id="chooseSelfBtn">For myself (as a resident)</button>
+                <button type="button" class="glass-btn" id="chooseBoardBtn">On behalf of a resident (Board entry)</button>
+            </div>
+        </div>
+
+        <div id="formView" class="hidden">
+            <div class="form-header">
+                <div id="boardModeBadge" class="rel-pill-open hidden">Board Direct-Entry</div>
+                <div class="form-title">Lodge a Dispute</div>
+                <p class="form-description" id="formDescription">
+                    Use this form to raise a concern with the Board, or to let the Board know
+                    about a dispute involving another resident.
+                </p>
+            </div>
+
+            <div class="status-line working info-line" id="infoBox">
+                Your submission is reviewed by the Board, who will determine the appropriate
+                next steps and keep you informed.
+            </div>
+
+            <form id="relationsForm">
+
+                <!-- ── PARTY A (self, or lookup in Board mode) ── -->
+                <div id="lookupSection" class="hidden">
+                    <div class="lookup-row">
+                        <div class="form-group">
+                            <label class="form-label">Search resident name <span class="required">*</span></label>
+                            <input type="text" class="form-input" id="partyASearch" placeholder="Type name to search…" autocomplete="off"
+                                oninput="searchResident()" onkeydown="if(event.key==='Enter'){event.preventDefault();searchResident();}">
+                        </div>
+                        <button type="button" class="glass-btn" onclick="searchResident()">Search</button>
+                    </div>
+                    <div id="partyAResults" class="lookup-results"></div>
+                    <div id="partyAPrefilledNote" class="prefilled-note hidden">&#10003; Resident selected — details below.</div>
+                </div>
+
+                <div class="form-row">
+                    <div class="form-group">
+                        <label class="form-label">Name</label>
+                        <input type="text" class="form-input" id="partyAName" readonly>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Unit</label>
+                        <input type="text" class="form-input" id="partyAUnit" readonly>
+                    </div>
+                </div>
+
+                <div class="form-group">
+                    <label class="form-label">Description <span class="required">*</span></label>
+                    <textarea class="form-textarea" id="description" placeholder="Describe what happened, in your own words. This is kept internal and is never sent to anyone else — if the Board determines another resident is involved, they'll write a separate tactful summary for that conversation."></textarea>
+                </div>
+
+                <div class="form-group">
+                    <label class="form-label">What outcome are you hoping for?</label>
+                    <textarea class="form-textarea" id="desiredOutcome" style="min-height:80px;" placeholder="Optional — what would a good resolution look like to you?"></textarea>
+                </div>
+
+                <div class="form-group">
+                    <label class="form-label">What's already been tried?</label>
+                    <textarea class="form-textarea" id="previousActions" style="min-height:80px;" placeholder="Optional — have you already tried to resolve this yourself, or raised it before?"></textarea>
+                </div>
+
+                <div class="form-row">
+                    <div class="form-group">
+                        <label class="form-label">Category <span class="required">*</span></label>
+                        <select class="form-select" id="category" disabled>
+                            <option value="">Loading categories…</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Incident Date/Time</label>
+                        <input type="datetime-local" class="form-input" id="incidentDateTime">
+                    </div>
+                </div>
+
+                <div class="form-row">
+                    <div class="form-group">
+                        <label class="form-label">Location</label>
+                        <input type="text" class="form-input" id="location" placeholder="Optional — where did this happen?">
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">People involved</label>
+                        <input type="text" class="form-input" id="peopleInvolved" placeholder="Optional — names or unit numbers, if known">
+                        <div class="field-hint">An informal hint only — if this dispute turns out to involve another resident directly, the Board will follow up with you separately.</div>
+                    </div>
+                </div>
+
+                <!-- Resident mode only -->
+                <div class="checkbox-group" id="acknowledgeGroup">
+                    <input type="checkbox" id="acknowledge">
+                    <div class="checkbox-custom" onclick="document.getElementById('acknowledge').click()"></div>
+                    <label class="checkbox-label" for="acknowledge">
+                        <span class="required">*</span> I acknowledge that this dispute is submitted in good faith and
+                        contains accurate information to the best of my knowledge.
+                    </label>
+                </div>
+
+                <!-- Board direct-entry only -->
+                <div class="form-group hidden" id="submissionMethodGroup">
+                    <label class="form-label">How was this submitted? <span class="required">*</span></label>
+                    <select class="form-select" id="submissionMethod">
+                        <option value="">— Select —</option>
+                        <option value="Verbal">Verbal</option>
+                        <option value="Email">Email</option>
+                        <option value="Written Form">Written Form</option>
+                        <option value="Digital">Digital</option>
+                    </select>
+                </div>
+
+                <div class="form-actions">
+                    <button type="button" class="glass-btn" onclick="resetForm()">Clear</button>
+                    <button type="submit" class="btn-primary" id="submitBtn">Log Dispute</button>
+                </div>
+            </form>
+        </div>
+
+        <div id="successView" class="hidden">
+            <div class="status-line ok success-box">
+                <div class="success-icon">&#9989;</div>
+                <div class="success-title">Dispute logged</div>
+                <div class="ref-display" id="referenceNumber"></div>
+                <div class="success-text" id="successText">
+                    The Board will review your dispute and be in touch.
+                </div>
+                <button type="button" class="glass-btn" id="successBackBtn">Done</button>
+            </div>
+        </div>
+
+    </div>
+</div>
+
+<script>
+    const IN_OPERATIONS = new URLSearchParams(window.location.search).get('portal') === 'operations';
+    const CONFIG = {
+        BACKEND_URL:      'https://script.google.com/macros/s/AKfycbyTuaQ90JhsVxgzD7olxO_MicP5JNlcTiQk2gQd7cwi0prHSBtx8TVl2GZQTTFT7jVN-A/exec',
+        MGMT_URL:         'https://script.google.com/macros/s/AKfycbzVF25ss7kEmhE42Sf-i_vpLIL1FpTe2AjNeb0b8MqP_eBXAxV9ghWcuwe25hdEuqBFjw/exec',
+        SESSION_KEY:      IN_OPERATIONS ? 'portalOperationsVerified' : 'lakeIllawongVerified',
+        ADMIN_ROLES:      ['Relations-Manager', 'Developer'],
+        RESIDENT_PORTAL:  IN_OPERATIONS ? 'OperationsPortal.html' : 'ResidentPortal.html',
+        ADMIN_MANAGER:    IN_OPERATIONS ? 'RelationsManager.html?portal=operations' : 'RelationsManager.html'
+    };
+
+    let isBoardMode      = false;
+    let currentUserData  = null;
+    let selectedResident = null;  // Board mode only -- set once a lookup result is chosen
+    let allResidents = [];
+
+    // ── MODE DETECTION ───────────────────────────────────────────────────
+    // One verification, one session key -- see file header (V1.0.1
+    // correction) for why. Board-vs-resident is decided in
+    // handleVerified() below, from the roleTags this verification
+    // itself returns, not from any pre-existing session state.
+    document.addEventListener('DOMContentLoaded', function () {
+        const alreadyVerified = VerificationModal.init({
+            moduleName: 'Disputes',
+            moduleIcon: '🤝',
+            sessionKey: CONFIG.SESSION_KEY,
+            onSuccess:  handleVerified
+        });
+        if (!alreadyVerified) { VerificationModal.show(); }
+    });
+
+    function handleVerified(userData) {
+        currentUserData = userData;
+        const roles = userData.roleTags || [];
+        console.log('RelationsForm: verified as', userData.name, '| roleTags:', roles);
+        const hasAdminRole = VerificationModal.checkAccess(CONFIG.ADMIN_ROLES).ok;
+        // V1.3.0: in the Operations Portal this form is for Board staff only
+        if (IN_OPERATIONS && !hasAdminRole) {
+            document.body.innerHTML =
+                '<div class="container w-narrow"><div class="glass-panel denied">' +
+                '<div style="font-size:3rem;margin-bottom:16px;">&#128683;</div>' +
+                '<h2 style="margin-bottom:12px;">Access Not Authorised</h2>' +
+                '<p style="margin-bottom:8px;">Verified as: <strong>' +
+                String(userData.name || '').replace(/&/g, '&amp;').replace(/</g, '&lt;') + '</strong></p>' +
+                '<p class="muted" style="margin-bottom:28px;">' +
+                'Your account does not have access to the Relations Form. Please contact management if you believe this is an error.</p>' +
+                '<button class="btn-back-glass" onclick="window.location.href=\'OperationsPortal.html\'">' +
+                'Back to Portal</button></div></div>';
+            return;
+        }
+        console.log('RelationsForm: hasAdminRole =', hasAdminRole);
+
+        if (hasAdminRole) {
+            // V1.2.0: Board members choose how they are lodging.
+            document.getElementById('modeChoiceView').classList.remove('hidden');
+            document.getElementById('chooseSelfBtn').onclick  = function() { startForm(false); };
+            document.getElementById('chooseBoardBtn').onclick = function() { startForm(true); };
+        } else {
+            startForm(false);
+        }
+    }
+
+    // Applies the chosen mode and shows the form (V1.2.0: split out of
+    // handleVerified so an admin can pick the mode).
+    function startForm(boardMode) {
+        isBoardMode = boardMode;
+        console.log('RelationsForm: isBoardMode =', isBoardMode);
+        document.getElementById('modeChoiceView').classList.add('hidden');
+        document.getElementById('formView').classList.remove('hidden');
+
+        if (isBoardMode) {
+            enterBoardMode();
+        } else {
+            document.getElementById('partyAName').value = currentUserData.name;
+            document.getElementById('partyAUnit').value = currentUserData.unit;
+            document.getElementById('backBtn').href = CONFIG.RESIDENT_PORTAL;
+            document.getElementById('backBtn').textContent = '\u2190 Back to Portal';
+        }
+        loadRelationsCategories();
+    }
+
+    function enterBoardMode() {
+        document.getElementById('boardModeBadge').classList.remove('hidden');
+        document.getElementById('formDescription').textContent =
+            'Log a dispute on behalf of a resident — for phone, verbal, written, or email lodgements.';
+        document.getElementById('infoBox').textContent =
+            'Capture the full field set here regardless of eventual dispute type. Triage (Resident-to-Management vs Resident-to-Resident) happens afterwards in Relations Manager.';
+        document.getElementById('lookupSection').classList.remove('hidden');
+        document.getElementById('submissionMethodGroup').classList.remove('hidden');
+        document.getElementById('acknowledgeGroup').classList.add('hidden');
+        document.getElementById('backBtn').href = CONFIG.ADMIN_MANAGER;
+        document.getElementById('backBtn').textContent = '\u2190 Back to Relations Manager';
+        loadResidentList();
+    }
+
+
+    // ── RESIDENT LOOKUP (Board mode only) ───────────────────────────────
+    // Same ManagementCentral getUnitListData pattern DisputesManager's
+    // old Log Dispute modal used for its party search.
+
+    function loadResidentList() {
+        // V1.1.0: via the shared ApiClient (read -> 3 automatic retries).
+        // Same success handling and same quiet failure as before.
+        if (typeof ApiClient === 'undefined') {
+            console.warn('loadResidentList: ApiClient.js is not loaded');
+            return;
+        }
+        ApiClient.call(CONFIG.MGMT_URL, 'getUnitListData', {}, { write: false }).then(function(data) {
+            console.log('loadResidentList: raw response', data);
+            console.log('loadResidentList: success=' + data.success + ', residents count=' + (data.residents ? data.residents.length : 'none'));
+            if (data.residents && data.residents.length > 0) {
+                console.log('loadResidentList: first raw resident object', data.residents[0]);
+            }
+            if (data.success && data.residents) {
+                allResidents = data.residents.filter(function(r) { return r.stage === 'Stage 1' || r.stage === 1; });
+            }
+            console.log('loadResidentList: allResidents populated, count=' + allResidents.length);
+            if (allResidents.length > 0) {
+                console.log('loadResidentList: first filtered resident', allResidents[0]);
+            }
+        }).catch(function(err) {
+            console.warn('loadResidentList failed:', err && err.message);
+        });
+    }
+
+    function searchResident() {
+        var query = (document.getElementById('partyASearch').value || '').trim().toLowerCase();
+        var resultsEl = document.getElementById('partyAResults');
+        if (!query) { resultsEl.style.display = 'none'; resultsEl.innerHTML = ''; return; }
+        console.log('searchResident: query="' + query + '", allResidents.length=' + allResidents.length);
+
+        if (allResidents.length === 0) {
+            resultsEl.innerHTML = '<div class="lookup-result-item" style="color:#9ca3af;cursor:default;">Resident list still loading — please try again in a moment.</div>';
+            resultsEl.style.display = 'block';
+            return;
+        }
+
+        // Field names match ManagementCentral's getUnitListData response
+        // exactly (residentName/unitNumber/email/phone) -- confirmed
+        // against DisputesManager.html's own working searchParty(), not
+        // assumed.
+        var matches = allResidents.filter(function(r) {
+            return (r.residentName || '').toLowerCase().indexOf(query) !== -1;
+        }).slice(0, 8);
+        console.log('searchResident: matches found=' + matches.length);
+
+        if (matches.length === 0) {
+            resultsEl.innerHTML = '<div class="lookup-result-item" style="color:#9ca3af;cursor:default;">No matching residents</div>';
+            resultsEl.style.display = 'block';
+            return;
+        }
+
+        resultsEl.innerHTML = matches.map(function(r, i) {
+            return '<div class="lookup-result-item" onclick="selectResident(' + i + ')">' + escHtml(r.residentName) +
+                '<span class="unit-tag">' + escHtml(r.unitNumber || '') + '</span></div>';
+        }).join('');
+        resultsEl.style.display = 'block';
+        window._searchMatches = matches;
+    }
+
+    function selectResident(i) {
+        var r = window._searchMatches[i];
+        // Normalised onto selectedResident (name/unit/email/mobile) so
+        // the rest of the form (display fields, submit handler) doesn't
+        // need to know the raw ManagementCentral field names.
+        selectedResident = {
+            name:   r.residentName || '',
+            unit:   r.unitNumber   || '',
+            email:  r.email        || '',
+            mobile: r.phone || r.mobile || ''
+        };
+        document.getElementById('partyAName').value = selectedResident.name;
+        document.getElementById('partyAUnit').value = selectedResident.unit;
+        document.getElementById('partyASearch').value = selectedResident.name;
+        document.getElementById('partyAResults').style.display = 'none';
+        document.getElementById('partyAPrefilledNote').classList.remove('hidden');
+    }
+
+    // ── CATEGORIES ────────────────────────────────────────────────────────
+
+    function loadRelationsCategories() {
+        var select = document.getElementById('category');
+        // V1.1.0: read -> retried by ApiClient; show progress in the dropdown meanwhile.
+        jsonpCall({ action: 'getRelationsCategories' }, null, {
+            onRetry: function(info) {
+                select.innerHTML = '<option value="">Connection slow, retrying… (' + (info.attempt + 1) + '/' + info.maxAttempts + ')</option>';
+            }
+        }).then(function(data) {
+            select.innerHTML = '<option value="">Select a category…</option>';
+            select.disabled = false;
+            var cats = (data.success && data.categories && data.categories.length)
+                ? data.categories
+                : ['Noise', 'Pets / Animals', 'Parking', 'Behaviour / Harassment', 'Common Property Use',
+                   'Boundary / Encroachment', 'Visitors', 'Smoking', 'Maintenance / Facilities', 'Communication', 'Other'];
+            cats.forEach(function(cat) {
+                var opt = document.createElement('option');
+                opt.value = cat; opt.textContent = cat;
+                select.appendChild(opt);
+            });
+        }).catch(function() {
+            select.innerHTML = '<option value="">Select a category…</option>';
+            select.disabled = false;
+        });
+    }
+
+    // ── SUBMIT ────────────────────────────────────────────────────────────
+
+    document.getElementById('relationsForm').addEventListener('submit', function(e) {
+        e.preventDefault();
+        const submitBtn = document.getElementById('submitBtn');
+
+        var partyAName  = document.getElementById('partyAName').value;
+        var partyAUnit  = document.getElementById('partyAUnit').value;
+        var description = document.getElementById('description').value.trim();
+
+        if (!description) { alert('Please describe the dispute before submitting.'); return; }
+        if (!document.getElementById('category').value) { alert('Please select a category before submitting.'); return; }
+        if (isBoardMode && !partyAName) { alert('Please search for and select the resident before submitting.'); return; }
+        if (isBoardMode && !document.getElementById('submissionMethod').value) { alert('Please select how this was submitted.'); return; }
+        if (!isBoardMode && !document.getElementById('acknowledge').checked) { alert('Please confirm the good faith acknowledgement before submitting.'); return; }
+
+        submitBtn.disabled = true;
+        submitBtn.textContent = 'Submitting…';
+
+        var partyAEmail  = isBoardMode ? (selectedResident ? (selectedResident.email  || '') : '') : (currentUserData.email || '');
+        var partyAMobile = isBoardMode ? (selectedResident ? (selectedResident.mobile || '') : '') : (currentUserData.phone || currentUserData.mobile || '');
+
+        var formData = {
+            action:            'submitMatter',
+            loggedBy:          isBoardMode ? currentUserData.name : partyAName,
+            partyAName:        partyAName,
+            partyAUnit:        partyAUnit,
+            partyAEmail:       partyAEmail,
+            partyAMobile:      partyAMobile,
+            description:       description,
+            desiredOutcome:    document.getElementById('desiredOutcome').value,
+            previousActions:   document.getElementById('previousActions').value,
+            location:          document.getElementById('location').value,
+            peopleInvolved:    document.getElementById('peopleInvolved').value,
+            category:          document.getElementById('category').value,
+            incidentDateTime:  document.getElementById('incidentDateTime').value,
+            submissionMethod:  isBoardMode ? document.getElementById('submissionMethod').value : 'Digital'
+        };
+
+        jsonpCall(formData, null, { write: true }).then(function(response) {
+            if (response.success) {
+                document.getElementById('referenceNumber').textContent = response.referenceNumber;
+                document.getElementById('successText').textContent = isBoardMode
+                    ? 'Dispute logged. Reference number above for your records.'
+                    : 'The Board will review your dispute and be in touch.';
+                document.getElementById('successBackBtn').onclick = function() {
+                    window.location.href = isBoardMode ? CONFIG.ADMIN_MANAGER : CONFIG.RESIDENT_PORTAL;
+                };
+                document.getElementById('formView').classList.add('hidden');
+                document.getElementById('successView').classList.remove('hidden');
+            } else {
+                alert('Submission failed: ' + (response.error || 'Please try again or contact management.'));
+                submitBtn.disabled = false;
+                submitBtn.textContent = 'Log Dispute';
+            }
+        }).catch(function(err) {
+            if (err && err.reason === 'url-too-long') {
+                // V1.1.0 - the request can never be sent as written
+                alert('Your text is too long to send. Please shorten the description, outcome or what has been tried, and try again.');
+            } else if (err && err.outcomeUnknown) {
+                // V1.1.0 - no reply, but the dispute may have been logged
+                alert(isBoardMode
+                    ? 'No confirmation was received from the server. This dispute may have been logged. Please check Relations Manager for this resident before logging it again. Your entries are still on this form.'
+                    : 'No confirmation was received. Your dispute may have been logged. Please contact the Board before submitting again, to avoid a duplicate. Your entries are still on this form.');
+            } else {
+                alert('A network error occurred. Please check your connection and try again.');
+            }
+            submitBtn.disabled = false;
+            submitBtn.textContent = 'Log Dispute';
+        });
+    });
+
+    function resetForm() {
+        if (!confirm('Are you sure you want to clear all fields?')) return;
+        document.getElementById('relationsForm').reset();
+        if (!isBoardMode) {
+            document.getElementById('partyAName').value = currentUserData.name;
+            document.getElementById('partyAUnit').value = currentUserData.unit;
+        } else {
+            document.getElementById('partyAName').value = '';
+            document.getElementById('partyAUnit').value = '';
+            selectedResident = null;
+            document.getElementById('partyAPrefilledNote').classList.add('hidden');
+        }
+    }
+
+    // ── JSONP HELPER ──────────────────────────────────────────────────────
+
+    // V1.1.0: thin wrapper over the shared ApiClient (see header). Same name
+    // and (params, baseUrl) signature as before; opts = { write, onRetry }.
+    // `params.action` is split out; everything else travels as parameters.
+    // Rejects with the ApiClient error untouched (reason, outcomeUnknown).
+    function jsonpCall(params, baseUrl, opts) {
+        if (typeof ApiClient === 'undefined') {
+            return Promise.reject(new Error('ApiClient.js is not loaded'));
+        }
+        var p = Object.assign({}, params);
+        var action = p.action;
+        delete p.action;
+        var o = opts || {};
+        return ApiClient.call(baseUrl || CONFIG.BACKEND_URL, action, p, {
+            write: o.write === true,
+            timeout: 30000,
+            onRetry: o.onRetry
+        });
+    }
+
+    function escHtml(str) {
+        if (str === null || str === undefined) return '';
+        return String(str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    }
+</script>
+</body>
+</html>
