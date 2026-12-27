@@ -1,0 +1,383 @@
+<!-- TRIAL COPY of ZoneRepSubmissionForm.html V1.5.0 using lake.css + theme.js. ZoneRepSubmissionFormTheme V1.0.0 (27 Dec 2026). Uses the LIVE backend: submitting here creates a real problem and sends the usual emails. The live page is unchanged. -->
+<!--
+  V1.4.0 (Nov 2026, access log): Opening this module is now recorded in the Access Log (type Module-Access, detail "Submit on Behalf"): one <script src="AccessLog.js" data-module="Submit on Behalf"> line added. AccessLog.js is a new shared file; add it to the same folder as this page. Nothing else changed. System Logs V1.8.0 labels the rows.
+-->
+<!--
+  VERSION: V1.3.0 (Nov 2026, tidy-up): Tidy-up: logo, title and subtitle follow the Design System header standard (90px round cover, 70px mobile; title 2.2rem/700; subtitle 1rem/500); Back button reads "Back to Portal". Renamed "Zone Rep Submission" to "Submit on Behalf" to match its Zone Rep Portal card.
+  (Older history follows in the header block below.)
+-->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Submit on Behalf - Lake Illawong</title>
+    <script src="VerificationModal.js"></script>
+    <script src="ApiClient.js"></script>
+    <!--
+    V1.5.0 (Nov 2026, shared sign-in): Brought into line with the other modules (Access Standard). The page used its own check -- "is the old Zone Rep session key present?" -- and sent anyone without it back to the Zone Rep Portal. It now loads VerificationModal.js: a person who is not signed in is asked for a code right here, a person already signed in (any page) goes straight in, and the role check is VerificationModal.checkAccess(['ZoneRep-Portal']) (the Developer tag always passes). Anyone else sees "Access Not Authorised" and the unit list is never requested. The name and zone come from the shared sign-in. The zone is now taken from the ZoneRep-<number> tag only (before, the first tag starting "ZoneRep-" was used, which could have picked up the ZoneRep-Portal tag if it was listed first). The AccessLog.js line added in V1.4.0 is removed: VerificationModal V2.4.0 now writes the Access Log row (detail "Submit on Behalf"). Form, units, submit and wording unchanged. Requires VerificationModal.js V2.4.0 in the same folder.
+    -->
+    <!--
+    =====================================================================
+    LAKE ILLAWONG - ZONE REP SUBMISSION FORM
+    =====================================================================
+    PURPOSE: Zone Rep problem submission with zone-filtered selection
+    VERSION: V1.5.0
+    LAST UPDATED: November 2026
+    DESIGN SYSTEM: Lake Illawong Unified v2.0
+    - Glass-morphism throughout (converted from V1.4 white card design)
+    - Back button: portal-back-btn standard
+    AUTHENTICATION: OTP via VerificationModal.js (V1.5.0); shared session; role ZoneRep-Portal (or Developer). Session key: portalZoneRepVerified
+    BACKEND: ResidentSubmissionForm_V1.2.js (getZoneUnits, submitFault)
+
+    HOW IT WORKS:
+    1. VerificationModal sign-in + role check (ZoneRep-Portal)
+    2. Zone and name read from the shared sign-in (roleTags / name)
+    3. Units filtered by zone appear in dropdown
+    4. Zone Rep name sent as "reportedBy" to backend
+    5. Backend finds Zone Rep email in UnitList (Zone Reps ARE residents)
+    6. Everything else works exactly like normal submission
+
+    CHANGE LOG
+    - V1.2.1 (Nov 2026): Display name corrected to "Lake Illawong Residential Village" (was "Residential Club"). Text only.
+    - V1.2.0 (Nov 2026): Transport migrated to the shared ApiClient.js, the
+                         same change as ResidentSubmissionForm V1.12.0 (this
+                         form shares that backend). callScript() was a single
+                         JSONP attempt with no timeout and no retry: one lost
+                         reply left "Submitting your report..." spinning
+                         forever, and a failed unit-list load left the Zone
+                         Rep unable to submit at all. callScript() keeps its
+                         name and one-argument form and now calls
+                         ApiClient.call().
+                         - READ (getZoneUnits): 3 automatic retries (2s/4s/6s
+                           backoff, 30s per attempt); the unit dropdown reads
+                           "Connection slow, retrying... (n/4)" meanwhile.
+                           Failure behaviour unchanged.
+                         - WRITE (submitFault): never resent automatically,
+                           so the form cannot create a duplicate record by
+                           itself. If no reply arrives within 30s the page
+                           says the report MAY have been received and to check
+                           for the confirmation email before submitting
+                           again. Entries stay on the form and Submit stays
+                           available.
+                         - A description too long to send (ApiClient rejects
+                           URLs over 7500 characters) shows "shorten the
+                           description" instead of failing silently.
+                         Requires ApiClient.js in the same folder. Zone
+                         filtering, session guard, wording and backend
+                         unchanged.
+    - V1.1.1 (Aug 2026): System-wide JSONP audit fix -- callScript() deleted
+                         its callback on completion/onerror instead of
+                         replacing it with a no-op (onerror/redirect-chain
+                         race variant, no timeout). Same fix as
+                         ResidentSubmissionForm/BulkSubmissionForm's
+                         identical pattern. Note: this shares
+                         ResidentSubmissionForm's backend and its known,
+                         deliberately-deferred concurrency issue (overlapping
+                         trigger runs, no LockService guard) -- not
+                         addressed here, remains a separate backend fix
+                         for after this sweep. No functional change to
+                         submission itself.
+    - V1.1.0 (May 2026): Glass-morphism conversion. Design System V2.0
+                         applied throughout. Back button standardised to
+                         portal-back-btn. All JS unchanged.
+    - V1.0.0 (Oct 2025): Initial release.
+    =====================================================================
+    -->
+    <link rel="stylesheet" href="lake.css">
+    <script src="theme.js"></script>
+    <style>
+        /* Only what is special to Submit on Behalf. Everything else is in lake.css. */
+        .info-line { margin: 0 0 24px; }
+        .panel-title + .muted { margin-bottom: 20px; }
+        .photo-cta { margin: 16px 0; padding: 16px; background: var(--lake-glass); border: 1px solid var(--lake-line); border-radius: var(--lake-radius); }
+        .photo-cta p { margin: 8px 0 14px; }
+        .photo-link { text-decoration: none; }
+        .after-note { margin-top: 12px; }
+        .denied { text-align: center; margin-top: 60px; }
+    </style>
+</head>
+
+<body>
+    <!-- V1.5.0: shown only if the signed-in person is not allowed in (see handleVerified) -->
+    <div class="container w-narrow hidden" id="deniedView">
+        <div class="glass-panel denied">
+            <div style="font-size: 3rem; margin-bottom: 16px;">&#128683;</div>
+            <h2 style="font-size: 1.4rem; font-weight: 600; margin-bottom: 12px;">Access Not Authorised</h2>
+            <p class="muted" style="margin-bottom: 24px;">Your account does not have access to Submit on Behalf. Please contact management if you believe this is an error.</p>
+            <button class="btn-back-glass" onclick="window.location.href='ZoneRepPortal.html'">&#8592; Back to Portal</button>
+        </div>
+    </div>
+
+    <!-- V1.5.0: hidden until the sign-in has passed -->
+    <div class="container w-narrow hidden" id="pageContent">
+
+        <!-- HEADER -->
+        <div class="header">
+            <div class="header-content">
+                <div class="logo-container">
+                    <img src="logo.png" alt="Lake Illawong Logo" class="logo-image">
+                </div>
+                <div class="header-text">
+                    <div class="header-title">Submit on Behalf</div>
+                    <div class="header-subtitle">Lake Illawong Residential Village</div>
+                </div>
+            </div>
+            <div class="header-divider"></div>
+        </div>
+
+        <!-- BACK BUTTON -->
+        <button class="btn-back-glass" onclick="window.location.href='ZoneRepPortal.html'">&#8592; Back to Portal</button>
+
+        <!-- MAIN PANEL -->
+        <div class="glass-panel glass-form">
+            <div class="panel-title">Submit a Problem Report</div>
+            <div class="muted">Submit problems on behalf of residents in your zone</div>
+
+            <!-- Info Box -->
+            <div class="status-line working info-line" id="infoBox">
+                <strong>Zone Representative Submission</strong><br>
+                <span id="infoText">Loading your zone...</span>
+            </div>
+
+            <!-- Form -->
+            <form id="faultForm">
+                <div class="form-group" id="unitGroup" style="display: none;">
+                    <label class="form-label" for="unitNumber">Unit Number *</label>
+                    <select class="form-input" id="unitNumber" required disabled>
+                        <option value="">-- Select Unit --</option>
+                    </select>
+                </div>
+
+                <div class="form-group" id="descriptionGroup" style="display: none;">
+                    <label class="form-label" for="problemDescription">Problem Description *</label>
+                    <textarea
+                        class="form-input form-textarea"
+                        id="problemDescription"
+                        required
+                        disabled
+                        placeholder="Please describe the problem in detail..."></textarea>
+                </div>
+
+                <button type="submit" class="btn-primary btn-block" id="submitBtn" disabled>
+                    Submit Problem Report
+                </button>
+            </form>
+
+            <!-- Loading -->
+            <div class="empty-state" id="loading" style="display: none;">
+                <div class="loading-spinner"></div>
+                <div>Submitting your report...</div>
+            </div>
+
+            <!-- Result -->
+            <div id="result" style="display: none;">
+                <div id="resultMessage"></div>
+            </div>
+        </div>
+
+    </div>
+
+    <script>
+        // V1.5.0: Access Standard. Nothing is requested until accessOk is true.
+        const ALLOWED_ROLES = ['ZoneRep-Portal'];
+        let accessOk = false;
+
+        const WEB_APP_URL = 'https://script.google.com/macros/s/AKfycbyQZ2m6zSnN0LSD1BTBNn3hK81YextFLU89_DHB8ijjFi8U51Pa8QWlpu52H7AdGaXLcA/exec';
+
+        let selectedZoneRepName = '';
+        let selectedZone = '';
+
+        // V1.5.0: sign-in first. Runs on every load, including when a shared
+        // session already exists (onSuccess is then called straight away).
+        document.addEventListener('DOMContentLoaded', function() {
+            const alreadyVerified = VerificationModal.init({
+                moduleName: 'Submit on Behalf',
+                moduleIcon: '\uD83D\uDCDD',
+                sessionKey: 'portalZoneRepVerified',
+                smsOnly: false,
+                onSuccess: handleVerified
+            });
+            if (!alreadyVerified) VerificationModal.show();
+        });
+
+        function handleVerified(userData) {
+            const r = VerificationModal.checkAccess(ALLOWED_ROLES);
+            if (!r.ok) {
+                accessOk = false;
+                document.getElementById('pageContent').classList.add('hidden');
+                document.getElementById('deniedView').classList.remove('hidden');
+                return;
+            }
+            accessOk = true;
+            document.getElementById('deniedView').classList.add('hidden');
+            document.getElementById('pageContent').classList.remove('hidden');
+            initialiseFromSession(r.user);
+        }
+
+        function initialiseFromSession(user) {
+            const name = user.name || '';
+            const roles = user.roleTags || [];
+
+            const zoneRepTag = roles.find(r => /^ZoneRep-\d+$/.test(r));
+            if (!zoneRepTag) {
+                document.getElementById('infoText').textContent = 'No zone assignment found. Please contact management.';
+                return;
+            }
+
+            const zoneNumber = zoneRepTag.replace('ZoneRep-', '');
+            selectedZone = 'Zone ' + zoneNumber;
+            selectedZoneRepName = name;
+
+            document.getElementById('infoText').innerHTML =
+                `Submitting as <strong>${name}</strong> &mdash; ${selectedZone}`;
+
+            loadUnitsForZone(selectedZone);
+        }
+
+        async function loadUnitsForZone(zone) {
+            const unitGroup   = document.getElementById('unitGroup');
+            const unitSelect  = document.getElementById('unitNumber');
+
+            unitGroup.style.display = 'block';
+            unitSelect.disabled = true;
+            unitSelect.innerHTML = '<option value="">Loading units...</option>';
+
+            try {
+                const response = await callScript({ action: 'getZoneUnits', zone: zone }, {
+                    onRetry: function(info) {
+                        unitSelect.innerHTML = '<option value="">Connection slow, retrying... (' + (info.attempt + 1) + '/' + info.maxAttempts + ')</option>';
+                    }
+                });
+                if (response.success && response.units && response.units.length > 0) {
+                    populateUnitDropdown(response.units);
+                    unitSelect.disabled = false;
+                    document.getElementById('descriptionGroup').style.display = 'block';
+                    document.getElementById('problemDescription').disabled = false;
+                    document.getElementById('submitBtn').disabled = false;
+                } else {
+                    unitSelect.innerHTML = '<option value="">No units found</option>';
+                }
+            } catch (error) {
+                console.error('Error:', error);
+                unitSelect.innerHTML = '<option value="">Error loading units</option>';
+            }
+        }
+
+        function populateUnitDropdown(units) {
+            const unitSelect = document.getElementById('unitNumber');
+            unitSelect.innerHTML = '<option value="">-- Select Unit --</option>';
+            units.forEach(unit => {
+                const option = document.createElement('option');
+                option.value = unit;
+                option.textContent = unit;
+                unitSelect.appendChild(option);
+            });
+        }
+
+        function hideAllGroups() {
+            document.getElementById('unitGroup').style.display = 'none';
+            document.getElementById('descriptionGroup').style.display = 'none';
+            document.getElementById('submitBtn').disabled = true;
+        }
+
+        // V1.2.0: thin wrapper over the shared ApiClient (see change log).
+        // getZoneUnits is a READ (retried); everything else is a WRITE and is
+        // never resent -- so a new action is safe by default. The ApiClient
+        // error is passed through untouched so the submit handler can tell
+        // the Zone Rep the truth.
+        const READ_ACTIONS = ['getZoneUnits'];
+
+        async function callScript(data, opts) {
+            if (typeof ApiClient === 'undefined') {
+                throw new Error('ApiClient.js is not loaded');
+            }
+            const params = Object.assign({}, data);
+            const action = params.action;
+            delete params.action;
+            const isRead = READ_ACTIONS.indexOf(action) !== -1;
+            return ApiClient.call(WEB_APP_URL, action, params, {
+                write: !isRead,
+                timeout: 30000,
+                onRetry: opts && opts.onRetry
+            });
+        }
+
+        document.getElementById('faultForm').addEventListener('submit', async function(e) {
+            e.preventDefault();
+            const submitBtn    = document.getElementById('submitBtn');
+            const loading      = document.getElementById('loading');
+            const result       = document.getElementById('result');
+            const resultMessage = document.getElementById('resultMessage');
+
+            submitBtn.disabled = true;
+            loading.style.display = 'block';
+            result.style.display = 'none';
+
+            const formData = {
+                action: 'submitFault',
+                unitNumber: document.getElementById('unitNumber').value,
+                reportedBy: selectedZoneRepName,
+                problemDescription: document.getElementById('problemDescription').value
+            };
+
+            try {
+                const response = await callScript(formData);
+                loading.style.display = 'none';
+
+                if (response.success) {
+                    result.className = 'status-line ok';
+                    resultMessage.innerHTML = `
+                        <strong>Problem Submitted Successfully!</strong><br><br>
+                        <strong>Tracking Number:</strong> ${response.friendlyPID}<br>
+                        <strong>Unit:</strong> ${formData.unitNumber}<br>
+                        <strong>Submitted By:</strong> ${selectedZoneRepName}<br>
+                        <div class="photo-cta">
+                            <strong>Want to add photos?</strong>
+                            <p>Email your photos to <strong>irc.mtceteam@gmail.com</strong><br>
+                            Include tracking number <strong>${response.friendlyPID}</strong> in the subject line</p>
+                            <a href="mailto:irc.mtceteam@gmail.com?subject=Photos ${response.friendlyPID}&body=Hi,%0A%0AAttached are photos for problem request ${response.friendlyPID}%0A%0AUnit: ${formData.unitNumber}%0A%0AThank you"
+                               class="glass-btn photo-link">&#128231; Email Photos Now</a>
+                        </div>
+                        <div class="muted after-note">
+                            Notifications sent to Zone Rep and unit owner.<br>
+                            Our maintenance team will review promptly.
+                        </div>`;
+                    document.getElementById('faultForm').reset();
+                    loadUnitsForZone(selectedZone);
+                } else {
+                    result.className = 'status-line bad';
+                    resultMessage.innerHTML = `
+                        <strong>Submission Failed</strong><br><br>
+                        ${response.message || 'Please try again or contact management.'}`;
+                }
+                result.style.display = 'block';
+
+            } catch (error) {
+                loading.style.display = 'none';
+                result.className = 'status-line bad';
+                result.style.display = 'block';
+                if (error && error.reason === 'url-too-long') {
+                    // V1.2.0 - the request can never be sent as written
+                    resultMessage.innerHTML = `
+                        <strong>Description Too Long</strong><br><br>
+                        The description is too long to send. Please shorten it and try again.`;
+                } else if (error && error.outcomeUnknown) {
+                    // V1.2.0 - no reply, but the report may have been received
+                    resultMessage.innerHTML = `
+                        <strong>No Confirmation Received</strong><br><br>
+                        Your report may have been received. Please check your email for a confirmation
+                        before submitting again. Your details are still on this form.`;
+                } else {
+                    resultMessage.innerHTML = `
+                        <strong>Network Error</strong><br><br>
+                        Please check your connection and try again.`;
+                }
+                result.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+            }
+
+            submitBtn.disabled = false;
+        });
+    </script>
+</body>
+</html>
