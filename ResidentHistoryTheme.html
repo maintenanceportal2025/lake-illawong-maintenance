@@ -1,4 +1,4 @@
-<!-- TRIAL COPY of ResidentHistory.html using lake.css + theme.js. ResidentHistoryTheme V1.0.0 (27 Dec 2026). The live page is unchanged. -->
+<!-- TRIAL COPY of ResidentHistory.html using lake.css + theme.js. ResidentHistoryTheme V1.0.2 (27 Dec 2026). The live page is unchanged. -->
 <!--
   VERSION: V1.5.0 (Dec 2026): LOADING SCREEN, same as the other modules, when View My History is pressed (opening the page loads no data, so it has none). It uses the shared PageLoader.js: sailboat, 'Loading current problems' and 'Loading legacy problems' (both are fetched for the statistics), 'Loading finished', slow cross fade. It stays until the statistics, results and queue positions are all in place. If a load fails: Try again / Back to Portal, plus Change unit (or Show results when only the statistics are affected). Needs PageLoader.js V1.0.7 (without it the page works as V1.4.0). Search, results, wording and layout unchanged; no backend change.
   (Older history follows.)
@@ -516,7 +516,7 @@ CHANGE LOG
                 <div class="request-description">${problem.problemDescription || 'No description provided'}</div>
                 <div class="request-details">
                     <div class="detail-item"><span>&#127968;</span><span>${problem.unitNumber}</span></div>
-                    <div class="detail-item"><span>&#128100;</span><span>${problem.reportedBy || 'Unknown'}</span></div>
+                    ${isOwnUnit(problem) ? `<div class="detail-item"><span>&#128100;</span><span>${problem.reportedBy || 'Unknown'}</span></div>` : ''}
                     ${problem.category ? `<div class="detail-item"><span>&#128203;</span><span>${problem.category}</span></div>` : ''}
                     ${problem.assignedTo ? `<div class="detail-item"><span>&#128295;</span><span>Assigned to ${problem.assignedTo}</span></div>` : ''}
                 </div>`;
@@ -612,6 +612,15 @@ CHANGE LOG
             else window.location.href = 'ResidentPortal.html';
         }
 
+        // Names and contact details are shown only for the signed-in person's own unit.
+        // Internal comments are never shown here.
+        function isOwnUnit(problem) {
+            const clean = u => String(u || '').toUpperCase().replace(/^UNIT\s*/i, '').trim();
+            const user = VerificationModal.getUserData();
+            const mine = clean(user && user.unit);
+            return mine !== '' && clean(problem.unitNumber) === mine;
+        }
+
         function showProblemDetail(record) {
             const problem = safeRecord(record);
             document.getElementById('modalTitle').textContent = `Problem #${getFriendlyPID(record.internalId)}`;
@@ -629,9 +638,6 @@ CHANGE LOG
             modalContent += `<div class="detail-field"><div class="detail-label">Sub-Category</div><div class="detail-value">${problem.subCategory || 'N/A'}</div></div>`;
             modalContent += '</div>';
             modalContent += `<div class="detail-field" style="margin-top:16px;"><div class="detail-label">Problem Description</div><div class="detail-value">${problem.problemDescription || 'No description'}</div></div>`;
-            if (problem.comments) {
-                modalContent += `<div class="detail-field" style="margin-top:16px;"><div class="detail-label">Comments</div><div class="detail-value">${problem.comments}</div></div>`;
-            }
             modalContent += '</div>';
             if (problem.assignedTo || problem.problemStatus !== 'Reported') {
                 modalContent += '<div class="detail-section">';
@@ -641,15 +647,17 @@ CHANGE LOG
                 modalContent += `<div class="detail-field"><div class="detail-label">Completion Date</div><div class="detail-value">${problem.completionDate && problem.completionDate !== '' ? formatDate(problem.completionDate) : 'Not completed'}</div></div>`;
                 modalContent += '</div></div>';
             }
-            modalContent += '<div class="detail-section">';
-            modalContent += '<div class="section-header">&#128222; Contact Information</div>';
-            modalContent += '<div class="detail-grid">';
-            modalContent += `<div class="detail-field"><div class="detail-label">Reported By</div><div class="detail-value">${problem.reportedBy || 'Unknown'}</div></div>`;
-            modalContent += `<div class="detail-field"><div class="detail-label">Reporter Email</div><div class="detail-value">${problem.reporterEmail || 'Not provided'}</div></div>`;
-            modalContent += `<div class="detail-field"><div class="detail-label">Unit Owner</div><div class="detail-value">${problem.unitPrimaryName || 'Not provided'}</div></div>`;
-            modalContent += `<div class="detail-field"><div class="detail-label">Unit Contact</div><div class="detail-value">${problem.unitPrimaryPhone || 'Not provided'}</div></div>`;
-            modalContent += `<div class="detail-field"><div class="detail-label">Unit Email</div><div class="detail-value">${problem.unitPrimaryEmail || 'Not provided'}</div></div>`;
-            modalContent += '</div></div>';
+            if (isOwnUnit(problem)) {
+                modalContent += '<div class="detail-section">';
+                modalContent += '<div class="section-header">&#128222; Contact Information</div>';
+                modalContent += '<div class="detail-grid">';
+                modalContent += `<div class="detail-field"><div class="detail-label">Reported By</div><div class="detail-value">${problem.reportedBy || 'Unknown'}</div></div>`;
+                modalContent += `<div class="detail-field"><div class="detail-label">Reporter Email</div><div class="detail-value">${problem.reporterEmail || 'Not provided'}</div></div>`;
+                modalContent += `<div class="detail-field"><div class="detail-label">Unit Owner</div><div class="detail-value">${problem.unitPrimaryName || 'Not provided'}</div></div>`;
+                modalContent += `<div class="detail-field"><div class="detail-label">Unit Contact</div><div class="detail-value">${problem.unitPrimaryPhone || 'Not provided'}</div></div>`;
+                modalContent += `<div class="detail-field"><div class="detail-label">Unit Email</div><div class="detail-value">${problem.unitPrimaryEmail || 'Not provided'}</div></div>`;
+                modalContent += '</div></div>';
+            }
             if (problem.photoUrls && problem.photoUrls.trim() !== '' && problem.photoUrls.startsWith('https://drive.google.com')) {
                 modalContent += `<div class="detail-section">
                     <div class="section-header">&#128247; Photos</div>
@@ -667,11 +675,17 @@ CHANGE LOG
                 </div>`;
             }
             modalContent += `<div style="margin-top:24px;padding-top:20px;border-top:1px solid #e2e8f0;display:flex;gap:10px;justify-content:flex-end;">`;
-            modalContent += `<button class="report-btn green" onclick='copyProblemReport(${JSON.stringify(record).replace(/&/g, '&amp;').replace(/'/g, "&apos;")})'>&#128203; Copy Report</button>`;
+            modalContent += `<button class="report-btn green" onclick='copyProblemReport(${JSON.stringify(withoutPrivate(record)).replace(/&/g, '&amp;').replace(/'/g, "&apos;")})'>&#128203; Copy Report</button>`;
             modalContent += `<button class="report-btn secondary" onclick="document.getElementById('problemModal').classList.remove('active')">Close</button>`;
             modalContent += '</div>';
             document.getElementById('modalBody').innerHTML = modalContent;
             modal.classList.add('active');
+        }
+
+        // Names, contact details and internal comments are not shown to residents.
+        function withoutPrivate(problem) {
+            const { reportedBy, reporterEmail, unitPrimaryName, unitPrimaryPhone, unitPrimaryEmail, comments, ...rest } = problem;
+            return rest;
         }
 
         function copyProblemReport(problem) {
