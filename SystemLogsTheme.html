@@ -1,0 +1,1467 @@
+<!--
+  v1.9.0 (Dec 2026, security events): new "Security Events" tab (🛡️) showing the SecurityLog sheet. It lists what the Management Central backend now records when it refuses or limits something (Developer-tag attempts, sign-in code lock-outs, contact-change limits, V1.5.17) as well as the older security entries. Reads SystemServices getSecurityLogs (no backend change). Same Quick Range / From / To controls as the other tabs, plus a Status filter built from the rows loaded. Columns: Date, Time, Portal, User, Action, Status, Details, newest first. Existing badge styles are reused (no new styles). Text from the log is escaped before it is shown. All other tabs unchanged.
+-->
+<!--
+  v1.8.0 (Nov 2026, module access): the Access Log tab now recognises the new 'Module-Access' rows written by VerificationModal V2.4.0 (one per person, module, device and day; detail = module name). They are labelled "Module Access" (before, anything that was not a Portal Login was labelled "Directory Access"), and the Type filter gains a "Module Access" option. Directory Access rows still show as before. No new styles, no other change.
+-->
+<!--
+  v1.7.0 (Nov 2026, tidy-up): Role tag renamed to System-Admin (the disused portal tags are gone from this module). Logo, title and subtitle now follow the Design System header standard.
+  (Older history follows in the header block below.)
+-->
+<!--
+=====================================================================
+📋 SYSTEM LOGS - UNIFIED ACTIVITY MONITORING
+=====================================================================
+PURPOSE: Centralized viewer for all system logging activities
+PORTAL: SysAdmin Portal Module
+VERSION: v1.9.0
+LAST UPDATED: December 2026
+DESIGN SYSTEM: Lake Illawong Unified v2.0
+- Glass-morphism applied to all UI panels, stats, filter bars, tab nav
+- Data tables retain white background per Design System rule
+- Preset + date picker on all applicable tabs
+AUTHENTICATION: Shared session + role check (SysAdmin-Portal or Developer), see v1.6.0
+LOG SHEETS:
+• EmailLog - All email notifications
+• SMSLog - SMS notifications (auto-created when first SMS sent)
+• ContactUpdateLog - Resident contact updates
+• AccessLog - Portal logins and module access
+• SecurityLog - Security events and refusals (v1.9.0)
+FEATURES:
+• Email activity tracking (service filter removed — single server)
+• SMS usage and cost monitoring (when active)
+• Contact update history
+• System dashboard with aggregated stats
+• Preset + date picker range filtering on all applicable tabs
+• Access log (Connections by Person summary removed)
+• Security events (v1.9.0)
+VERSION HISTORY:
+* v1.6.0 (Nov 2026): Access control. The old guard only checked that
+*   portalSysAdminVerified existed, which under the shared session no longer
+*   proves a role (a signed-in resident would pass), and the logs include
+*   resident names, emails and phone numbers. Now uses the shared session and
+*   VerificationModal.checkAccess (V2.2.1+): SysAdmin-Portal or Developer only.
+*   Anyone else sees Access Not Authorised and no log data loads. The role
+*   check runs on every load. Added ?portal=operations (Back goes to the
+*   Operations Portal). Add VerificationModal.js (included). Tabs, filters
+*   and display unchanged.
+* v1.5.0 (Nov 2026): Email quota shown the same way everywhere. The Email
+*   Activity tab's quota card ("Emails Today") counted the log rows in the
+*   browser -- calendar day, every status, whatever range was selected -- so
+*   it disagreed with the Dashboard tab and with NotificationServer's quota
+*   check (74 vs 82 seen on 20 Nov 2026). It now asks SystemServices for the
+*   figure (new getEmailQuota action): the rolling last 24 hours of 'sent'
+*   and 'sent-fallback' emails, the same rule as NotificationServer and the
+*   Dashboard tab. The card is relabelled "Emails (last 24h)" with "of N in
+*   the last 24 hours" (N comes from the server, not hard-coded) and its bar
+*   now clears an old warning/danger colour when the figure falls. It no
+*   longer changes with the Quick Range or the From/To dates. On the
+*   Dashboard tab, "emails available today" now reads "emails left (last 24
+*   hours)". Everything else (Period Total, Success Rate, tables, filters) is
+*   unchanged. REQUIRES SystemServices V1.7 (deploy it first); against an
+*   older SystemServices the card shows "-" and "Quota unavailable".
+* v1.4.0 (Nov 2026): API reliability -- transport moved to the shared
+*   ApiClient.js (add <script src="ApiClient.js"> alongside this page).
+*   Every call here is a read, so each now retries automatically (3
+*   retries, 2s/4s/6s, 30s per attempt) and the loading text shows
+*   "Connection slow, retrying... (n/4)". Previously one lost reply
+*   left a tab on "Loading..." until the 30s timeout (Access Log had no
+*   timeout at all). callAPI() keeps its name and promise contract;
+*   loadAccessLog() now uses it, with a stale-reply guard so a slow
+*   earlier request cannot overwrite a newer filter choice. Display,
+*   filters and wording unchanged.
+* v1.3.10 (Aug 2026): Access Log tab -- added a Detail dropdown filter,
+*   populated dynamically from the detail values present in the currently
+*   loaded date range (no hardcoded portal list). Filtering is client-side
+*   against the already-loaded entries, same pattern as the Contact tab's
+*   Detail Type filter -- no backend change. Raised by Tony.
+* v1.3.9 (Aug 2026): Fixed hardcoded "2,000" daily email quota label and
+*   progress-bar divisor on the Email Activity tab -- corrected to 100
+*   (this system runs on a consumer Gmail account, not Workspace).
+*   Raised by Tony. NOTE: the System Dashboard tab's quota display pulls
+*   from SystemServices.js's data.email.quotaLimit dynamically, not
+*   hardcoded here -- also fixed, in that backend file, same session
+*   (see SYSTEMSERVICES_V1_3.js).
+* v1.3.8 (Aug 2026): System-wide JSONP audit fix -- callAPI() (weak
+*   `if (window[callbackName])` timeout check, no true settled-guard,
+*   onerror never removed the script tag) and loadAccessLog()
+*   (onerror/redirect-chain race, no timeout) both deleted their
+*   callback instead of replacing it with a no-op. No functional
+*   change to log display. NOTE: the "Password Changes (24h)" stat
+*   card on the dashboard will now permanently read 0 -- this is a
+*   separate, already-known issue from the PasswordSettings
+*   retirement, not touched here (Tony to decide whether to remove
+*   the card or leave it).
+* v1.3.7 (May 2026): Email tab — sent-fallback status added to filter
+*   dropdown and styled with amber badge. Supports NotificationServer
+*   V3.4.0 MailApp fallback sends.
+* v1.3.6 (May 2026): Email tab — filtered result count added above table.
+*   Displays "Showing X Sent/Failed of Y entries" when status filter active.
+* v1.3.5 (May 2026): Email tab — Error Detail column added. Surfaces
+*   NotificationServer V3.4.0 error messages (quota, throttling etc.)
+*   for failed sends directly in the log view.
+• v1.3.0 (May 2026): Glass-morphism V2.0 restyling; tab nav glass;
+  service filter removed from Email; preset+date picker on all tabs;
+  SMS date range added (was hardcoded 30d); Access Log summary removed.
+• v1.2.0 (Apr 2026): Access Log tab added.
+• v1.1.0 (Mar 2026): Initial implementation.
+=====================================================================
+-->
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<!-- TRIAL COPY of SystemLogs.html using lake.css + theme.js. SystemLogsTheme V1.0.0 (27 Dec 2026). Reads live data. The live page is unchanged. -->
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>📋 System Logs</title>
+    <link rel="stylesheet" href="lake.css">
+    <script src="theme.js"></script>
+    <style>
+        /* Only what is special to System Logs. Everything else is in lake.css. */
+        .nav-tabs { justify-content: center; }
+        .tab-content { display: none; }
+        .tab-content.active { display: block; }
+        .tab-heading { margin-bottom: 18px; font-size: 1.2rem; font-weight: 700; }
+        .section-heading { margin: 28px 0 12px; font-size: 0.85rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; color: var(--lake-muted); }
+        .stat-subtext { margin-top: 4px; font-size: 0.78rem; color: var(--lake-muted); }
+        .stat-card .progress-bar { margin-top: 10px; }
+        .progress-fill.warning { background: #f59e0b; }
+        .progress-fill.danger { background: #ef4444; }
+        .filter-row.glass-panel { padding: 12px 18px; margin-bottom: 16px; }
+        input[type="date"].glass-input { min-width: 0; color-scheme: dark; }
+        .table-container td { overflow-wrap: break-word; }
+        .cell-sub { font-size: 0.75rem; color: #6b7280; }
+        .status-sent, .status-success { background: #d1fae5; color: #065f46; }
+        .status-failed, .status-error { background: #fee2e2; color: #991b1b; }
+        .status-sent-fallback, .status-pending { background: #fef3c7; color: #92400e; }
+        .loading { padding: 40px; text-align: center; color: var(--lake-muted); }
+        .info-strip { margin-top: 20px; padding: 14px 18px; font-size: 0.83rem; line-height: 1.7; color: var(--lake-muted); border: 1px solid var(--lake-line); border-radius: var(--lake-radius); }
+        @media (max-width: 600px) {
+            .content-card.glass-panel { padding: 0; background: none; border: 0; backdrop-filter: none; }
+            .filter-row.glass-panel { padding: 12px; }
+            .filter-row .filter-group { width: 100%; flex-wrap: nowrap; }
+            .filter-row .filter-label { width: 88px; flex: none; white-space: normal; }
+            .filter-row .filter-group .glass-select, .filter-row .filter-group .glass-input { flex: 1; width: 100%; }
+            .table-container table { min-width: 760px; font-size: 0.75rem; }
+            .table-container th, .table-container td { padding: 7px 6px; }
+        }
+    </style>
+</head>
+<body style="display:none">
+    <div class="container w-wide">
+        <!-- HEADER -->
+        <div class="header">
+            <div class="header-content">
+                <div class="logo-container">
+                    <img src="logo.png" alt="Lake Illawong Logo" class="logo-image">
+                </div>
+                <div class="header-text">
+                    <div class="header-title">📋 System Logs</div>
+                    <div class="header-subtitle">Unified Activity Monitoring & Audit Trail</div>
+                </div>
+            </div>
+            <div class="header-divider"></div>
+        </div>
+        <button class="btn-back-glass" onclick="window.location.href=PORTAL_PAGE">&#8592; Back to Portal</button>
+        <!-- TAB NAVIGATION -->
+        <div class="nav-tabs">
+            <button class="tab-btn active" onclick="switchTab('email-activity')">📧 Email Activity</button>
+            <button class="tab-btn" onclick="switchTab('sms-activity')">📱 SMS Activity</button>
+
+            <button class="tab-btn" onclick="switchTab('contact-changes')">👤 Contact Changes</button>
+            <button class="tab-btn" onclick="switchTab('dashboard')">📊 Dashboard</button>
+            <button class="tab-btn" onclick="switchTab('access-log')">🔑 Access Log</button>
+            <button class="tab-btn" onclick="switchTab('security-events')">🛡️ Security Events</button>
+        </div>
+
+        <!-- CONTENT AREA -->
+        <div class="glass-panel content-card">
+            <!-- TAB 1: EMAIL ACTIVITY -->
+            <div id="email-activity" class="tab-content active">
+                <div class="tab-heading">📧 Email Activity</div>
+
+                <div class="stats-row">
+                    <div class="stat-card">
+                        <div class="stat-label">Emails (last 24h)</div>
+                        <div class="stat-value" id="email-today-count">-</div>
+                        <div class="stat-subtext" id="email-quota-sub">of 100 in the last 24 hours</div>
+                        <div class="progress-bar">
+                            <div class="progress-fill" id="email-quota-bar" style="width: 0%"></div>
+                        </div>
+                    </div>
+                    <div class="stat-card">
+                        <div class="stat-label">Period Total</div>
+                        <div class="stat-value" id="email-total-count">-</div>
+                        <div class="stat-subtext">Emails in selected range</div>
+                    </div>
+                    <div class="stat-card">
+                        <div class="stat-label">Success Rate</div>
+                        <div class="stat-value" id="email-success-rate">-</div>
+                        <div class="stat-subtext">Delivery success</div>
+                    </div>
+                </div>
+
+                <div class="glass-panel filter-row">
+                    <div class="filter-group">
+                        <div class="filter-label">Quick Range</div>
+                        <select class="glass-select" id="email-range-select" onchange="onEmailRange(this.value)">
+                            <option value="7">Last 7 days</option>
+                            <option value="30" selected>Last 30 days</option>
+                            <option value="90">Last 90 days</option>
+                            <option value="custom">Custom</option>
+                        </select>
+                    </div>
+                    <div class="filter-group">
+                        <div class="filter-label">From</div>
+                        <input type="date" id="email-date-from" class="glass-input" onchange="document.getElementById('email-range-select').value='custom'; loadEmailLogs();">
+                    </div>
+                    <div class="filter-group">
+                        <div class="filter-label">To</div>
+                        <input type="date" id="email-date-to" class="glass-input" onchange="document.getElementById('email-range-select').value='custom'; loadEmailLogs();">
+                    </div>
+                    <div class="filter-group">
+                        <div class="filter-label">Status</div>
+                        <select class="glass-select" id="email-status-filter" onchange="filterEmailTable()">
+                            <option value="all">All Status</option>
+                            <option value="sent">Sent</option>
+                            <option value="sent-fallback">Sent (Fallback)</option>
+                            <option value="failed">Failed</option>
+                        </select>
+                    </div>
+                </div>
+
+                <div id="email-filter-count" style="display:none; color:rgba(255,255,255,0.85); font-size:0.85rem; font-weight:600; margin-bottom:10px;"></div>
+                <div id="email-logs-container">
+                    <div class="loading">
+                        <div class="loading-spinner"></div>
+                        <div>Loading email logs...</div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- TAB 2: SMS ACTIVITY -->
+            <div id="sms-activity" class="tab-content">
+                <div class="tab-heading">📱 SMS Activity</div>
+
+                <div class="glass-panel filter-row">
+                    <div class="filter-group">
+                        <div class="filter-label">Quick Range</div>
+                        <select class="glass-select" id="sms-range-select" onchange="onSmsRange(this.value)">
+                            <option value="7">Last 7 days</option>
+                            <option value="30" selected>Last 30 days</option>
+                            <option value="90">Last 90 days</option>
+                            <option value="custom">Custom</option>
+                        </select>
+                    </div>
+                    <div class="filter-group">
+                        <div class="filter-label">From</div>
+                        <input type="date" id="sms-date-from" class="glass-input" onchange="document.getElementById('sms-range-select').value='custom'; loadSMSLogs();">
+                    </div>
+                    <div class="filter-group">
+                        <div class="filter-label">To</div>
+                        <input type="date" id="sms-date-to" class="glass-input" onchange="document.getElementById('sms-range-select').value='custom'; loadSMSLogs();">
+                    </div>
+                </div>
+
+                <div id="sms-logs-container">
+                    <div class="loading">
+                        <div class="loading-spinner"></div>
+                        <div>Loading SMS logs...</div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- TAB 3: CONTACT CHANGES -->
+            <div id="contact-changes" class="tab-content">
+                <div class="tab-heading">👤 Contact Changes</div>
+
+                <div class="glass-panel filter-row">
+                    <div class="filter-group">
+                        <div class="filter-label">Quick Range</div>
+                        <select class="glass-select" id="contact-range-select" onchange="onContactRange(this.value)">
+                            <option value="7">Last 7 days</option>
+                            <option value="30" selected>Last 30 days</option>
+                            <option value="90">Last 90 days</option>
+                            <option value="custom">Custom</option>
+                        </select>
+                    </div>
+                    <div class="filter-group">
+                        <div class="filter-label">From</div>
+                        <input type="date" id="contact-date-from" class="glass-input" onchange="document.getElementById('contact-range-select').value='custom'; loadContactLogs();">
+                    </div>
+                    <div class="filter-group">
+                        <div class="filter-label">To</div>
+                        <input type="date" id="contact-date-to" class="glass-input" onchange="document.getElementById('contact-range-select').value='custom'; loadContactLogs();">
+                    </div>
+                    <div class="filter-group">
+                        <div class="filter-label">Detail Type</div>
+                        <select class="glass-select" id="contact-type-filter" onchange="filterContactTable()">
+                            <option value="all">All Types</option>
+                            <option value="email">Email Updates</option>
+                            <option value="phone">Phone Updates</option>
+                        </select>
+                    </div>
+                </div>
+
+                <div id="contact-logs-container">
+                    <div class="loading">
+                        <div class="loading-spinner"></div>
+                        <div>Loading contact update logs...</div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- TAB 6: ACCESS LOG -->
+            <div id="access-log" class="tab-content">
+                <div class="tab-heading">🔑 Access Log</div>
+
+                <div class="glass-panel filter-row">
+                    <div class="filter-group">
+                        <div class="filter-label">Quick Range</div>
+                        <select class="glass-select" id="access-range-select" onchange="onAccessRange(this.value)">
+                            <option value="7">Last 7 days</option>
+                            <option value="30" selected>Last 30 days</option>
+                            <option value="90">Last 90 days</option>
+                            <option value="custom">Custom</option>
+                        </select>
+                    </div>
+                    <div class="filter-group">
+                        <div class="filter-label">From</div>
+                        <input type="date" id="access-date-from" class="glass-input" onchange="document.getElementById('access-range-select').value='custom'; loadAccessLog();">
+                    </div>
+                    <div class="filter-group">
+                        <div class="filter-label">To</div>
+                        <input type="date" id="access-date-to" class="glass-input" onchange="document.getElementById('access-range-select').value='custom'; loadAccessLog();">
+                    </div>
+                    <div class="filter-group">
+                        <div class="filter-label">Type</div>
+                        <select class="glass-select" id="access-type-filter" onchange="loadAccessLog()">
+                            <option value="all">All Types</option>
+                            <option value="Portal-Login">Portal Logins</option>
+                            <option value="Directory-Access">Directory Access</option>
+                            <option value="Module-Access">Module Access</option>
+                        </select>
+                    </div>
+                    <div class="filter-group">
+                        <div class="filter-label">Detail</div>
+                        <select class="glass-select" id="access-detail-filter" onchange="filterAccessTable()">
+                            <option value="all">All Details</option>
+                        </select>
+                    </div>
+                </div>
+
+                <div id="access-log-container">
+                    <div class="loading">
+                        <div class="loading-spinner"></div>
+                        <div>Loading access log...</div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- TAB 7: SECURITY EVENTS (v1.9.0) -->
+            <div id="security-events" class="tab-content">
+                <div class="tab-heading">🛡️ Security Events</div>
+
+                <div class="glass-panel filter-row">
+                    <div class="filter-group">
+                        <div class="filter-label">Quick Range</div>
+                        <select class="glass-select" id="security-range-select" onchange="onSecurityRange(this.value)">
+                            <option value="7">Last 7 days</option>
+                            <option value="30" selected>Last 30 days</option>
+                            <option value="90">Last 90 days</option>
+                            <option value="custom">Custom</option>
+                        </select>
+                    </div>
+                    <div class="filter-group">
+                        <div class="filter-label">From</div>
+                        <input type="date" id="security-date-from" class="glass-input" onchange="document.getElementById('security-range-select').value='custom'; loadSecurityLogs();">
+                    </div>
+                    <div class="filter-group">
+                        <div class="filter-label">To</div>
+                        <input type="date" id="security-date-to" class="glass-input" onchange="document.getElementById('security-range-select').value='custom'; loadSecurityLogs();">
+                    </div>
+                    <div class="filter-group">
+                        <div class="filter-label">Status</div>
+                        <select class="glass-select" id="security-status-filter" onchange="filterSecurityTable()">
+                            <option value="all">All Status</option>
+                        </select>
+                    </div>
+                </div>
+
+                <div id="security-logs-container">
+                    <div class="loading">
+                        <div class="loading-spinner"></div>
+                        <div>Loading security events...</div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- TAB 5: DASHBOARD -->
+            <div id="dashboard" class="tab-content">
+                <div class="tab-heading">📊 System Dashboard</div>
+
+                <div id="dashboard-container">
+                    <div class="loading">
+                        <div class="loading-spinner"></div>
+                        <div>Loading system dashboard...</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script src="ApiClient.js"></script>
+    <script src="VerificationModal.js"></script>
+    <script>
+
+// SESSION GUARD + ROLE CHECK. Shared session; role check runs on every load.
+        // ?portal=operations -> Operations Portal; otherwise SysAdminPortal.html as before.
+        const IN_OPERATIONS = new URLSearchParams(window.location.search).get('portal') === 'operations';
+        const PORTAL_PAGE = IN_OPERATIONS ? 'OperationsPortal.html' : 'SysAdminPortal.html';
+        const ALLOWED_ROLES = ['System-Admin'];
+
+        function showDenied(name) {
+            document.body.style.display = '';
+            document.body.innerHTML =
+                '<div style="display:flex;align-items:center;justify-content:center;min-height:100vh;' +
+                'background:linear-gradient(135deg,var(--theme-bg-1,#1e40af),var(--theme-bg-2,#1e3a8a));padding:20px;">' +
+                '<div style="background:rgba(255,255,255,0.08);backdrop-filter:blur(15px);' +
+                'border:1px solid rgba(255,255,255,0.15);border-radius:2px;padding:40px;max-width:450px;' +
+                'width:100%;text-align:center;color:white;font-family:-apple-system,BlinkMacSystemFont,\'Segoe UI\',Roboto,sans-serif;">' +
+                '<div style="font-size:3rem;margin-bottom:16px;">&#128683;</div>' +
+                '<h2 style="font-size:1.4rem;font-weight:600;margin-bottom:12px;">Access Not Authorised</h2>' +
+                '<p style="color:rgba(255,255,255,0.8);margin-bottom:8px;">Verified as: <strong style="color:white;">' +
+                String(name || '').replace(/&/g, '&amp;').replace(/</g, '&lt;') + '</strong></p>' +
+                '<p style="color:rgba(255,255,255,0.7);font-size:0.9rem;margin-bottom:28px;">' +
+                'Your account does not have access to System Logs. Please contact management if you believe this is an error.</p>' +
+                '<button onclick="window.location.href=\'' + PORTAL_PAGE + '\'" ' +
+                'style="background:rgba(255,255,255,0.08);backdrop-filter:blur(15px);border:1px solid rgba(255,255,255,0.15);' +
+                'color:white;padding:10px 22px;border-radius:2px;font-weight:600;cursor:pointer;font-size:0.9rem;min-height:44px;">' +
+                'Back to Portal</button></div></div>';
+        }
+
+        let accessOk = false, domReady = false, pageStarted = false;
+        function maybeStartPage() {
+            if (accessOk && domReady && !pageStarted) {
+                pageStarted = true;
+                startSystemLogs();
+            }
+        }
+
+        const alreadyVerified = VerificationModal.init({
+            moduleName: 'System Logs',
+            sessionKey: IN_OPERATIONS ? 'portalOperationsVerified' : 'portalSysAdminVerified',
+            storageType: 'local',
+            expiryDays: 30,
+            onSuccess: function(userData) {
+                if (!VerificationModal.checkAccess(ALLOWED_ROLES).ok) {
+                    showDenied(userData && userData.name);
+                    return;
+                }
+                document.body.style.display = '';
+                accessOk = true;
+                maybeStartPage();
+            }
+        });
+        if (!alreadyVerified) {
+            window.location.href = PORTAL_PAGE;
+        }
+
+        // =====================================================================
+        // CONFIGURATION
+        // =====================================================================
+
+        const API_URL = 'https://script.google.com/macros/s/AKfycbyu0RdVfmlQEnr1wi5tfkPi-tGNLzKcs5H3R9DAnKXzZROwqEPhnCvpNq3CsjKGeaxXwA/exec';
+        const MGMT_URL = 'https://script.google.com/macros/s/AKfycbzVF25ss7kEmhE42Sf-i_vpLIL1FpTe2AjNeb0b8MqP_eBXAxV9ghWcuwe25hdEuqBFjw/exec';
+
+        let emailLogsData = [];
+        let smsLogsData = [];
+        let contactLogsData = [];
+        let accessLogData = [];
+        let securityLogData = [];
+        let dashboardData = null;
+
+        // =====================================================================
+        // TAB SWITCHING
+        // =====================================================================
+
+        function switchTab(tabName) {
+            // Hide all tabs
+            document.querySelectorAll('.tab-content').forEach(tab => {
+                tab.classList.remove('active');
+            });
+
+            // Remove active class from all buttons
+            document.querySelectorAll('.tab-btn').forEach(btn => {
+                btn.classList.remove('active');
+            });
+
+            // Show selected tab
+            document.getElementById(tabName).classList.add('active');
+
+            // Add active class to clicked button
+            event.target.classList.add('active');
+
+            // Load data if not loaded
+            switch(tabName) {
+                case 'email-activity':
+                    if (emailLogsData.length === 0) loadEmailLogs();
+                    break;
+                case 'sms-activity':
+                    if (smsLogsData.length === 0) loadSMSLogs();
+                    break;
+                case 'contact-changes':
+                    if (contactLogsData.length === 0) loadContactLogs();
+                    break;
+                case 'dashboard':
+                    if (!dashboardData) loadDashboard();
+                    break;
+                case 'access-log':
+                    loadAccessLog();
+                    break;
+                case 'security-events':
+                    loadSecurityLogs();
+                    break;
+            }
+        }
+
+        // =====================================================================
+        // API CALLS WITH JSONP
+        // =====================================================================
+
+        // Reads only: retried automatically by ApiClient.js
+        function apiRetryHint(info) {
+            const text = 'Connection slow, retrying... (' + (info.attempt + 1) + '/' + info.maxAttempts + ')';
+            document.querySelectorAll('.loading > div:last-child').forEach(function(el) { el.textContent = text; });
+        }
+
+        function callAPI(action, params = {}, baseUrl = API_URL) {
+            if (typeof ApiClient === 'undefined') {
+                return Promise.reject(new Error('ApiClient.js is not loaded'));
+            }
+            return ApiClient.call(baseUrl, action, params, {
+                timeout: 30000,
+                onRetry: apiRetryHint
+            }).catch(function(err) {
+                throw new Error('Could not reach the server after several attempts. Please check your connection and try again.');
+            });
+        }
+
+        // =====================================================================
+        // DATE RANGE HELPERS
+        // =====================================================================
+
+        function getDateRange(fromId, toId) {
+            const from = document.getElementById(fromId).value;
+            const to   = document.getElementById(toId).value;
+            return { from: from || '', to: to || '' };
+        }
+
+        // Calculate days between the two date picker values for backend
+        function getDays(fromId, toId, rangeSelectId) {
+            const rangeVal = document.getElementById(rangeSelectId).value;
+            if (rangeVal !== 'custom') return parseInt(rangeVal);
+            const from = document.getElementById(fromId).value;
+            const to   = document.getElementById(toId).value;
+            if (!from || !to) return 30;
+            const diff = Math.round((new Date(to) - new Date(from)) / 86400000);
+            return Math.min(Math.max(diff, 1), 90);
+        }
+
+        // Apply a preset number of days: populate the date pickers then reload
+        function applyPreset(days, fromId, toId, loadFn) {
+            if (days === 'custom') { loadFn(); return; }
+            const to   = new Date();
+            const from = new Date();
+            from.setDate(from.getDate() - (parseInt(days) - 1));
+            document.getElementById(fromId).value = from.toISOString().split('T')[0];
+            document.getElementById(toId).value   = to.toISOString().split('T')[0];
+            loadFn();
+        }
+
+        function onEmailRange(val)    { applyPreset(val, 'email-date-from',    'email-date-to',    loadEmailLogs); }
+        function onSmsRange(val)      { applyPreset(val, 'sms-date-from',      'sms-date-to',      loadSMSLogs); }
+        function onContactRange(val)  { applyPreset(val, 'contact-date-from',  'contact-date-to',  loadContactLogs); }
+        function onAccessRange(val)   { applyPreset(val, 'access-date-from',   'access-date-to',   loadAccessLog); }
+        function onSecurityRange(val) { applyPreset(val, 'security-date-from', 'security-date-to', loadSecurityLogs); }
+
+        function initDatePicker(fromId, toId, rangeSelectId, days) {
+            const to   = new Date();
+            const from = new Date();
+            from.setDate(from.getDate() - (days - 1));
+            document.getElementById(fromId).value = from.toISOString().split('T')[0];
+            document.getElementById(toId).value   = to.toISOString().split('T')[0];
+            if (rangeSelectId) document.getElementById(rangeSelectId).value = String(days);
+        }
+
+        // =====================================================================
+        // LOAD EMAIL LOGS
+        // =====================================================================
+
+        async function loadEmailLogs() {
+            const container = document.getElementById('email-logs-container');
+            const { from, to } = getDateRange('email-date-from', 'email-date-to');
+            const days = getDays('email-date-from', 'email-date-to', 'email-range-select');
+
+            // v1.5.0: the quota card is asked of the server, independent of the range
+            loadEmailQuota();
+
+            container.innerHTML = `
+                <div class="loading">
+                    <div class="loading-spinner"></div>
+                    <div>Loading email logs...</div>
+                </div>
+            `;
+
+            try {
+                const response = await callAPI('getEmailLogs', { days: days });
+
+                if (!response.success) {
+                    throw new Error(response.error || 'Failed to load email logs');
+                }
+
+                if (!response.exists || response.data.length === 0) {
+                    container.innerHTML = `
+                        <div class="empty-state">
+                            <div class="empty-state-icon">📧</div>
+                            <div class="empty-state-title">No Email Activity</div>
+                            <div class="empty-state-description">${escapeHtml(response.message || 'No email logs found for the selected period.')}</div>
+                        </div>
+                    `;
+                    return;
+                }
+
+                emailLogsData = response.data;
+
+                // Update stats
+                updateEmailStats(emailLogsData);
+
+                // Render table
+                renderEmailTable(emailLogsData);
+
+            } catch (error) {
+                console.error('Error loading email logs:', error);
+                container.innerHTML = `
+                    <div class="empty-state">
+                        <div class="empty-state-icon">⚠️</div>
+                        <div class="empty-state-title">Error Loading Logs</div>
+                        <div class="empty-state-description">${escapeHtml(error.message)}</div>
+                    </div>
+                `;
+            }
+        }
+
+        // v1.5.0: Period Total and Success Rate only. The quota card is filled
+        // by loadEmailQuota() from the server (rolling last 24 hours of sent +
+        // sent-fallback emails), no longer counted here from the loaded rows.
+        function updateEmailStats(data) {
+            document.getElementById('email-total-count').textContent = data.length;
+
+            const sentCount = data.filter(log => log.status === 'sent' || log.status === 'Success').length;
+            const successRate = data.length > 0 ? ((sentCount / data.length) * 100).toFixed(1) : 0;
+            document.getElementById('email-success-rate').textContent = successRate + '%';
+        }
+
+        // v1.5.0: email quota used in the last 24 hours, from SystemServices
+        // V1.7 getEmailQuota -- the same figure as the Dashboard tab and
+        // NotificationServer's quota check.
+        async function loadEmailQuota() {
+            const countEl = document.getElementById('email-today-count');
+            const subEl = document.getElementById('email-quota-sub');
+            const bar = document.getElementById('email-quota-bar');
+
+            try {
+                const response = await callAPI('getEmailQuota');
+                if (!response.success) {
+                    throw new Error(response.error || 'Failed to load email quota');
+                }
+
+                countEl.textContent = response.used;
+                subEl.textContent = 'of ' + response.limit + ' in the last 24 hours';
+
+                const quotaPercentage = parseFloat(response.percentage) || 0;
+                bar.style.width = Math.min(quotaPercentage, 100) + '%';
+                bar.classList.remove('warning', 'danger');
+                if (quotaPercentage >= 90) {
+                    bar.classList.add('danger');
+                } else if (quotaPercentage >= 70) {
+                    bar.classList.add('warning');
+                }
+            } catch (error) {
+                console.error('Error loading email quota:', error);
+                countEl.textContent = '-';
+                subEl.textContent = 'Quota unavailable';
+                bar.style.width = '0%';
+                bar.classList.remove('warning', 'danger');
+            }
+        }
+
+        function renderEmailTable(data) {
+    const container = document.getElementById('email-logs-container');
+
+    const tableHTML = `
+        <div class="table-container">
+        <table>
+            <thead>
+                <tr>
+                    <th>Date</th>
+                    <th>Time</th>
+                    <th>Recipient</th>
+                    <th>Subject</th>
+                    <th>Status</th>
+                    <th>Service</th>
+                    <th>Error Detail</th>
+                </tr>
+            </thead>
+            <tbody id="email-table-body">
+                ${data.map(log => {
+                    const timestamp = new Date(log.timestamp);
+                    const dateStr = formatDate(timestamp);
+                    const timeStr = formatTime(timestamp);
+                    return `
+                        <tr>
+                            <td>${escapeHtml(dateStr)}</td>
+                            <td>${escapeHtml(timeStr)}</td>
+                            <td>
+                                <div style="font-weight: 600;">${escapeHtml(log.name || 'Unknown')}</div>
+                                <div class="cell-sub">${escapeHtml(log.email)}</div>
+                            </td>
+                            <td>${escapeHtml(truncate(log.subject, 50))}</td>
+                            <td><span class="status-badge status-${escapeHtml(log.status.toLowerCase())}">${escapeHtml(log.status)}</span></td>
+                            <td>${escapeHtml(log.service || 'Unknown')}</td>
+                            <td>${escapeHtml(log.errorDetail || '')}</td>
+                        </tr>
+                    `;
+                }).join('')}
+            </tbody>
+        </table>
+        </div>
+    `;
+
+    container.innerHTML = tableHTML;
+}
+
+        function filterEmailTable() {
+    const statusFilter = document.getElementById('email-status-filter').value;
+    let filteredData = emailLogsData;
+    const countEl = document.getElementById('email-filter-count');
+    if (statusFilter !== 'all') {
+        filteredData = filteredData.filter(log => log.status.toLowerCase() === statusFilter);
+        const label = statusFilter.charAt(0).toUpperCase() + statusFilter.slice(1);
+        countEl.textContent = `Showing ${filteredData.length} ${label} of ${emailLogsData.length} entries in selected period`;
+        countEl.style.display = 'block';
+    } else {
+        countEl.style.display = 'none';
+    }
+    renderEmailTable(filteredData);
+}
+
+        // =====================================================================
+        // LOAD SMS LOGS
+        // =====================================================================
+
+        async function loadSMSLogs() {
+            const container = document.getElementById('sms-logs-container');
+            const { from, to } = getDateRange('sms-date-from', 'sms-date-to');
+            const days = getDays('sms-date-from', 'sms-date-to', 'sms-range-select');
+
+            container.innerHTML = `
+                <div class="loading">
+                    <div class="loading-spinner"></div>
+                    <div>Loading SMS logs...</div>
+                </div>
+            `;
+
+            try {
+                const response = await callAPI('getSMSLogs', { days: days });
+
+                if (!response.success) {
+                    throw new Error(response.error || 'Failed to load SMS logs');
+                }
+
+                if (!response.exists) {
+                    container.innerHTML = `
+                        <div class="empty-state">
+                            <div class="empty-state-icon">📱</div>
+                            <div class="empty-state-title">SMS Feature Not Yet Active</div>
+                            <div class="empty-state-description">
+                                ${escapeHtml(response.message || 'SMS logging is ready but no messages have been sent yet.')}<br><br>
+                                <strong>Status:</strong> ${escapeHtml(response.readyStatus || 'Ready for activation')}<br>
+                                <strong>Service:</strong> NotificationServer V3.0 with Cellcast API<br>
+                                <strong>Logging:</strong> Will auto-create SMSLog sheet on first SMS
+                            </div>
+                        </div>
+                    `;
+                    return;
+                }
+
+                if (response.data.length === 0) {
+                    container.innerHTML = `
+                        <div class="empty-state">
+                            <div class="empty-state-icon">📱</div>
+                            <div class="empty-state-title">No SMS Activity</div>
+                            <div class="empty-state-description">${escapeHtml(response.message || 'No SMS messages found for the selected period.')}</div>
+                        </div>
+                    `;
+                    return;
+                }
+
+                smsLogsData = response.data;
+
+                // Render SMS stats and table
+                renderSMSView(smsLogsData, response.totalCost);
+
+            } catch (error) {
+                console.error('Error loading SMS logs:', error);
+                container.innerHTML = `
+                    <div class="empty-state">
+                        <div class="empty-state-icon">⚠️</div>
+                        <div class="empty-state-title">Error Loading SMS Logs</div>
+                        <div class="empty-state-description">${escapeHtml(error.message)}</div>
+                    </div>
+                `;
+            }
+        }
+
+        function renderSMSView(data, totalCost) {
+    const container = document.getElementById('sms-logs-container');
+
+    const today = new Date().toDateString();
+    const todaySMS = data.filter(log => new Date(log.timestamp).toDateString() === today);
+    const todayCost = todaySMS.reduce((sum, log) => sum + parseFloat(log.cost || 0), 0).toFixed(2);
+
+    const html = `
+        <div class="stats-row" style="margin-bottom: 30px;">
+            <div class="stat-card">
+                <div class="stat-label">SMS Today</div>
+                <div class="stat-value">${todaySMS.length}</div>
+                <div class="stat-subtext">Cost: $${todayCost}</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-label">Last 30 Days</div>
+                <div class="stat-value">${data.length}</div>
+                <div class="stat-subtext">Total messages sent</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-label">Total Cost</div>
+                <div class="stat-value">$${escapeHtml(totalCost)}</div>
+                <div class="stat-subtext">Last 30 days ($0.037/SMS)</div>
+            </div>
+        </div>
+
+        <div class="table-container">
+        <table>
+            <thead>
+                <tr>
+                    <th>Date</th>
+                    <th>Time</th>
+                    <th>Recipient</th>
+                    <th>Message</th>
+                    <th>Status</th>
+                    <th>Cost</th>
+                </tr>
+            </thead>
+            <tbody>
+                ${data.map(log => {
+                    const timestamp = new Date(log.timestamp);
+                    const dateStr = formatDate(timestamp);
+                    const timeStr = formatTime(timestamp);
+                    return `
+                        <tr>
+                            <td>${escapeHtml(dateStr)}</td>
+                            <td>${escapeHtml(timeStr)}</td>
+                            <td>
+                                <div style="font-weight: 600;">${escapeHtml(log.name || 'Unknown')}</div>
+                                <div class="cell-sub">${escapeHtml(log.phone)}</div>
+                            </td>
+                            <td>${escapeHtml(truncate(log.message, 60))}</td>
+                            <td><span class="status-badge status-${escapeHtml(log.status)}">${escapeHtml(log.status)}</span></td>
+                            <td>$${parseFloat(log.cost || 0).toFixed(2)}</td>
+                        </tr>
+                    `;
+                }).join('')}
+            </tbody>
+        </table>
+        </div>
+    `;
+
+    container.innerHTML = html;
+}
+
+        // =====================================================================
+        // DATE / TIME FORMATTING
+        // =====================================================================
+
+        function formatDate(dateValue) {
+            if (!dateValue) return '';
+
+            try {
+                const date = new Date(dateValue);
+                if (isNaN(date.getTime())) return dateValue; // Return as-is if invalid
+
+                // Format as YYYY-MM-DD
+                const year = date.getFullYear();
+                const month = String(date.getMonth() + 1).padStart(2, '0');
+                const day = String(date.getDate()).padStart(2, '0');
+
+                return `${year}-${month}-${day}`;
+            } catch (e) {
+                return dateValue; // Return original if formatting fails
+            }
+        }
+
+        function formatTime(timeValue) {
+            if (!timeValue) return '';
+
+            try {
+                const time = new Date(timeValue);
+                if (isNaN(time.getTime())) return timeValue; // Return as-is if invalid
+
+                // Format as HH:MM
+                const hours = String(time.getHours()).padStart(2, '0');
+                const minutes = String(time.getMinutes()).padStart(2, '0');
+
+                return `${hours}:${minutes}`;
+            } catch (e) {
+                return timeValue; // Return original if formatting fails
+            }
+        }
+
+
+
+
+        // =====================================================================
+        // LOAD CONTACT LOGS
+        // =====================================================================
+
+        async function loadContactLogs() {
+            const container = document.getElementById('contact-logs-container');
+            const { from, to } = getDateRange('contact-date-from', 'contact-date-to');
+            const days = getDays('contact-date-from', 'contact-date-to', 'contact-range-select');
+
+            container.innerHTML = `
+                <div class="loading">
+                    <div class="loading-spinner"></div>
+                    <div>Loading contact update logs...</div>
+                </div>
+            `;
+
+            try {
+                const response = await callAPI('getContactLogs', { days: days });
+
+                if (!response.success) {
+                    throw new Error(response.error || 'Failed to load contact logs');
+                }
+
+                if (!response.exists || response.data.length === 0) {
+                    container.innerHTML = `
+                        <div class="empty-state">
+                            <div class="empty-state-icon">👤</div>
+                            <div class="empty-state-title">No Contact Updates</div>
+                            <div class="empty-state-description">${escapeHtml(response.message || 'No contact updates found for the selected period.')}</div>
+                        </div>
+                    `;
+                    return;
+                }
+
+                contactLogsData = response.data;
+                renderContactTable(contactLogsData);
+
+            } catch (error) {
+                console.error('Error loading contact logs:', error);
+                container.innerHTML = `
+                    <div class="empty-state">
+                        <div class="empty-state-icon">⚠️</div>
+                        <div class="empty-state-title">Error Loading Contact Logs</div>
+                        <div class="empty-state-description">${escapeHtml(error.message)}</div>
+                    </div>
+                `;
+            }
+        }
+
+        function renderContactTable(data) {
+    const container = document.getElementById('contact-logs-container');
+
+    const tableHTML = `
+        <div class="table-container">
+        <table>
+            <thead>
+                <tr>
+                    <th>Date</th>
+                    <th>Time</th>
+                    <th>Unit / Resident</th>
+                    <th>Detail Type</th>
+                    <th>Old Value</th>
+                    <th>New Value</th>
+                    <th>Method</th>
+                </tr>
+            </thead>
+            <tbody id="contact-table-body">
+                ${data.map(log => {
+                    const timestamp = new Date(log.timestamp);
+                    const dateStr = formatDate(timestamp);
+                    const timeStr = formatTime(timestamp);
+                    return `
+                        <tr>
+                            <td>${escapeHtml(dateStr)}</td>
+                            <td>${escapeHtml(timeStr)}</td>
+                            <td>
+                                <div style="font-weight: 600;">${escapeHtml(log.unitNumber)}</div>
+                                <div class="cell-sub">${escapeHtml(log.residentName)}${log.isPrimary === 'Yes' ? ' (Primary)' : ''}</div>
+                            </td>
+                            <td><strong>${escapeHtml(log.detailType)}</strong></td>
+                            <td style="color: #6b7280;">${escapeHtml(truncate(log.oldValue, 30))}</td>
+                            <td style="color: #059669; font-weight: 600;">${escapeHtml(truncate(log.newValue, 30))}</td>
+                            <td>${escapeHtml(log.updateMethod)}</td>
+                        </tr>
+                    `;
+                }).join('')}
+            </tbody>
+        </table>
+        </div>
+    `;
+
+    container.innerHTML = tableHTML;
+}
+
+        function filterContactTable() {
+            const typeFilter = document.getElementById('contact-type-filter').value;
+
+            let filteredData = contactLogsData;
+
+            if (typeFilter !== 'all') {
+                filteredData = filteredData.filter(log => log.detailType === typeFilter);
+            }
+
+            renderContactTable(filteredData);
+        }
+
+        // =====================================================================
+        // LOAD DASHBOARD
+        // =====================================================================
+
+        async function loadDashboard() {
+            const container = document.getElementById('dashboard-container');
+
+            container.innerHTML = `
+                <div class="loading">
+                    <div class="loading-spinner"></div>
+                    <div>Loading system dashboard...</div>
+                </div>
+            `;
+
+            try {
+                const response = await callAPI('getSystemDashboard');
+
+                if (!response.success) {
+                    throw new Error(response.error || 'Failed to load dashboard');
+                }
+
+                dashboardData = response;
+                renderDashboard(dashboardData);
+
+            } catch (error) {
+                console.error('Error loading dashboard:', error);
+                container.innerHTML = `
+                    <div class="empty-state">
+                        <div class="empty-state-icon">⚠️</div>
+                        <div class="empty-state-title">Error Loading Dashboard</div>
+                        <div class="empty-state-description">${escapeHtml(error.message)}</div>
+                    </div>
+                `;
+            }
+        }
+
+        function renderDashboard(data) {
+            const container = document.getElementById('dashboard-container');
+
+            const html = `
+
+
+                <!-- Email Stats -->
+                <h3 class="section-heading">📧 Email System</h3>
+                <div class="stats-row">
+                    <div class="stat-card">
+                        <div class="stat-label">Daily Quota Usage</div>
+                        <div class="stat-value">${data.email.quotaUsed} / ${data.email.quotaLimit}</div>
+                        <div class="stat-subtext">${data.email.quotaPercentage}% used</div>
+                        <div class="progress-bar">
+                            <div class="progress-fill ${data.email.quotaPercentage >= 90 ? 'danger' : data.email.quotaPercentage >= 70 ? 'warning' : ''}" style="width: ${data.email.quotaPercentage}%"></div>
+                        </div>
+                    </div>
+                    <div class="stat-card">
+                        <div class="stat-label">Quota Remaining</div>
+                        <div class="stat-value">${data.email.quotaRemaining}</div>
+                        <div class="stat-subtext">emails left (last 24 hours)</div>
+                    </div>
+                    <div class="stat-card">
+                        <div class="stat-label">Success Rate</div>
+                        <div class="stat-value">${data.email.successRate}%</div>
+                        <div class="stat-subtext">delivery success</div>
+                    </div>
+                </div>
+
+                <!-- SMS Stats (if active) -->
+                ${data.sms.exists ? `
+                    <h3 class="section-heading">📱 SMS System</h3>
+                    <div class="stats-row">
+                        <div class="stat-card">
+                            <div class="stat-label">SMS Today</div>
+                            <div class="stat-value">${data.sms.todayCount}</div>
+                            <div class="stat-subtext">Cost: $${data.sms.todayCost}</div>
+                        </div>
+                        <div class="stat-card">
+                            <div class="stat-label">This Month</div>
+                            <div class="stat-value">${data.sms.monthCount}</div>
+                            <div class="stat-subtext">Total messages</div>
+                        </div>
+                        <div class="stat-card">
+                            <div class="stat-label">Month Cost</div>
+                            <div class="stat-value">$${data.sms.monthCost}</div>
+                            <div class="stat-subtext">at $0.037/SMS</div>
+                        </div>
+                    </div>
+                ` : `
+                    <h3 class="section-heading">📱 SMS System</h3>
+                    <div class="empty-state" style="padding: 30px;">
+                        <div class="empty-state-icon" style="font-size: 2rem;">📱</div>
+                        <div class="empty-state-title" style="font-size: 1rem;">SMS Not Yet Active</div>
+                        <div class="empty-state-description" style="font-size: 0.85rem;">SMS functionality available in NotificationServer V3.0 but not yet used.</div>
+                    </div>
+                `}
+
+                <!-- Security & Contact Stats -->
+                <h3 class="section-heading">🔐 Security & Updates</h3>
+                <div class="stats-row">
+                    <div class="stat-card">
+                        <div class="stat-label">Password Changes (24h)</div>
+                        <div class="stat-value">${data.security.last24Hours}</div>
+                        <div class="stat-subtext">${data.security.recentChanges} in last 7 days</div>
+                    </div>
+                    <div class="stat-card">
+                        <div class="stat-label">Contact Updates (7d)</div>
+                        <div class="stat-value">${data.contacts.last7Days}</div>
+                        <div class="stat-subtext">Self-service updates</div>
+                    </div>
+                    <div class="stat-card">
+                        <div class="stat-label">System Status</div>
+                        <div class="stat-value">✅</div>
+                        <div class="stat-subtext">All systems operational</div>
+                    </div>
+                </div>
+
+                <div class="info-strip">
+                    <strong>Last Updated:</strong> ${formatTimestamp(data.timestamp)}<br>
+                    <strong>Monitoring:</strong> Email, SMS, Security, Contact Updates
+                </div>
+            `;
+
+            container.innerHTML = html;
+        }
+
+        // =====================================================================
+        // UTILITY FUNCTIONS
+        // =====================================================================
+
+        function formatTimestamp(timestamp) {
+            const date = new Date(timestamp);
+            const now = new Date();
+            const diffMs = now - date;
+            const diffMins = Math.floor(diffMs / 60000);
+            const diffHours = Math.floor(diffMs / 3600000);
+            const diffDays = Math.floor(diffMs / 86400000);
+
+            if (diffMins < 1) return 'Just now';
+            if (diffMins < 60) return `${diffMins}m ago`;
+            if (diffHours < 24) return `${diffHours}h ago`;
+            if (diffDays < 7) return `${diffDays}d ago`;
+
+            return date.toLocaleString('en-AU', {
+                year: 'numeric',
+                month: 'short',
+                day: 'numeric',
+                hour: '2-digit',
+                minute: '2-digit'
+            });
+        }
+
+        function truncate(str, length) {
+            if (!str) return '';
+            return str.length > length ? str.substring(0, length) + '...' : str;
+        }
+
+        // v1.9.0: escape text from the log before it goes into the page
+        function escapeHtml(value) {
+            return String(value === undefined || value === null ? '' : value)
+                .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+        }
+
+        // =====================================================================
+        // INITIALIZATION
+        // =====================================================================
+
+        document.addEventListener('DOMContentLoaded', function() {
+            domReady = true;
+            maybeStartPage();   // v1.6.0: only once the role check has passed
+        });
+
+        function startSystemLogs() {
+            console.log('📋 System Logs V1.9 - Unified Activity Monitoring');
+
+            // Initialise all date pickers to last 30 days
+            initDatePicker('email-date-from',    'email-date-to',    'email-range-select',    30);
+            initDatePicker('sms-date-from',      'sms-date-to',      'sms-range-select',      30);
+            initDatePicker('contact-date-from',  'contact-date-to',  'contact-range-select',  30);
+            initDatePicker('access-date-from',   'access-date-to',   'access-range-select',   30);
+            initDatePicker('security-date-from', 'security-date-to', 'security-range-select', 30);
+
+            // Load initial tab
+            loadEmailLogs();
+
+            console.log('✅ System Logs initialized');
+        }
+
+        // Error handling
+        window.addEventListener('error', function(e) {
+            console.error('⚠️ System Logs error:', e.error);
+        });
+
+        // Performance monitoring
+        window.addEventListener('load', function() {
+            const loadTime = (performance.now() / 1000).toFixed(2);
+            console.log(`⚡ System Logs loaded in ${loadTime} seconds`);
+        });
+// =====================================================================
+        // LOAD ACCESS LOG
+        // =====================================================================
+
+        let accessLoadSeq = 0;
+
+        function loadAccessLog() {
+            const { from, to } = getDateRange('access-date-from', 'access-date-to');
+            const days = getDays('access-date-from', 'access-date-to', 'access-range-select');
+            const type = document.getElementById('access-type-filter').value;
+
+            document.getElementById('access-log-container').innerHTML = `
+                <div class="loading">
+                    <div class="loading-spinner"></div>
+                    <div>Loading access log...</div>
+                </div>`;
+
+            const seq = ++accessLoadSeq;
+            callAPI('getAccessLog', { days: days, type: type }, MGMT_URL).then(function(response) {
+                if (seq !== accessLoadSeq) return;
+                if (response.success) {
+                    accessLogData = response.data || [];
+                    populateAccessDetailFilter(accessLogData);
+                    filterAccessTable();
+                } else {
+                    document.getElementById('access-log-container').innerHTML = `
+                        <div class="empty-state">
+                            <div class="empty-state-icon">&#9888;&#65039;</div>
+                            <div class="empty-state-title">Error Loading Access Log</div>
+                            <div class="empty-state-description">${escapeHtml(response.error || 'Unknown error')}</div>
+                        </div>`;
+                }
+            }, function() {
+                if (seq !== accessLoadSeq) return;
+                document.getElementById('access-log-container').innerHTML = `
+                    <div class="empty-state">
+                        <div class="empty-state-icon">&#9888;&#65039;</div>
+                        <div class="empty-state-title">Connection Failed</div>
+                        <div class="empty-state-description">Could not reach ManagementCentral backend.</div>
+                    </div>`;
+            });
+        }
+
+        function populateAccessDetailFilter(entries) {
+            const select = document.getElementById('access-detail-filter');
+            const current = select.value;
+            const details = Array.from(new Set(entries.map(e => e.detail).filter(Boolean))).sort();
+
+            select.innerHTML = '<option value="all">All Details</option>' +
+                details.map(d => `<option value="${escapeHtml(d)}">${escapeHtml(d)}</option>`).join('');
+
+            // Preserve the user's previous selection if it's still a valid option
+            select.value = details.includes(current) ? current : 'all';
+        }
+
+        function filterAccessTable() {
+            const detailFilter = document.getElementById('access-detail-filter').value;
+            const filtered = detailFilter === 'all'
+                ? accessLogData
+                : accessLogData.filter(e => e.detail === detailFilter);
+            renderAccessTable(filtered);
+        }
+
+        function renderAccessTable(entries) {
+            const container = document.getElementById('access-log-container');
+            if (!entries.length) {
+                const detailFilter = document.getElementById('access-detail-filter').value;
+                const filterActive = detailFilter !== 'all';
+                container.innerHTML = `
+                    <div class="empty-state">
+                        <div class="empty-state-icon">🔑</div>
+                        <div class="empty-state-title">No Access Records</div>
+                        <div class="empty-state-description">${filterActive
+                            ? 'No access events match the selected detail filter.'
+                            : 'No access events recorded in this date range.'}</div>
+                    </div>`;
+                return;
+            }
+            const rows = entries.map(function(e) {
+                const typeBadge = e.type === 'Portal-Login'
+                    ? '<span class="status-badge status-success">Portal Login</span>'
+                    : (e.type === 'Module-Access'
+                        ? '<span class="status-badge status-pending">Module Access</span>'
+                        : '<span class="status-badge status-pending">Directory Access</span>');
+                return `
+                   <tr>
+                        <td>${escapeHtml(formatDate(e.timestamp))}</td>
+                        <td>${escapeHtml(formatTime(e.timestamp))}</td>
+                        <td>${typeBadge}</td>
+                        <td>${escapeHtml(e.name || '—')}</td>
+                        <td>${escapeHtml(e.unit || '—')}</td>
+                        <td>${escapeHtml(e.detail || '—')}</td>
+                   </tr>`;
+            }).join('');
+            container.innerHTML = `
+                <div class="table-container">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Date</th>
+                            <th>Time</th>
+                            <th>Type</th>
+                            <th>Name</th>
+                            <th>Unit</th>
+                            <th>Detail</th>
+                        </tr>
+                    </thead>
+                    <tbody>${rows}</tbody>
+                </table>
+                </div>`;
+        }
+
+        // =====================================================================
+        // LOAD SECURITY EVENTS (v1.9.0) -- SecurityLog sheet via SystemServices
+        // =====================================================================
+
+        let securityLoadSeq = 0;
+
+        function loadSecurityLogs() {
+            const days = getDays('security-date-from', 'security-date-to', 'security-range-select');
+            const container = document.getElementById('security-logs-container');
+
+            container.innerHTML = `
+                <div class="loading">
+                    <div class="loading-spinner"></div>
+                    <div>Loading security events...</div>
+                </div>`;
+
+            const seq = ++securityLoadSeq;
+            callAPI('getSecurityLogs', { days: days }).then(function(response) {
+                if (seq !== securityLoadSeq) return;
+                if (!response.success) {
+                    container.innerHTML = `
+                        <div class="empty-state">
+                            <div class="empty-state-icon">&#9888;&#65039;</div>
+                            <div class="empty-state-title">Error Loading Security Events</div>
+                            <div class="empty-state-description">${escapeHtml(response.error || 'Unknown error')}</div>
+                        </div>`;
+                    return;
+                }
+                securityLogData = (response.data || []).slice().sort(function(a, b) {
+                    return new Date(b.timestamp) - new Date(a.timestamp);
+                });
+                populateSecurityStatusFilter(securityLogData);
+                filterSecurityTable();
+            }, function(err) {
+                if (seq !== securityLoadSeq) return;
+                container.innerHTML = `
+                    <div class="empty-state">
+                        <div class="empty-state-icon">&#9888;&#65039;</div>
+                        <div class="empty-state-title">Error Loading Security Events</div>
+                        <div class="empty-state-description">${escapeHtml(err && err.message)}</div>
+                    </div>`;
+            });
+        }
+
+        function populateSecurityStatusFilter(entries) {
+            const select = document.getElementById('security-status-filter');
+            const current = select.value;
+            const statuses = Array.from(new Set(entries.map(e => e.status).filter(Boolean))).sort();
+
+            select.innerHTML = '<option value="all">All Status</option>' +
+                statuses.map(s => `<option value="${escapeHtml(s)}">${escapeHtml(s)}</option>`).join('');
+
+            // Keep the previous choice if it is still available
+            select.value = statuses.includes(current) ? current : 'all';
+        }
+
+        function filterSecurityTable() {
+            const statusFilter = document.getElementById('security-status-filter').value;
+            const filtered = statusFilter === 'all'
+                ? securityLogData
+                : securityLogData.filter(e => e.status === statusFilter);
+            renderSecurityTable(filtered);
+        }
+
+        function securityBadge(status) {
+            const s = String(status || '').toUpperCase();
+            const cls = s === 'SUCCESS' ? 'status-success'
+                      : (s === 'WARNING' || s === 'PENDING') ? 'status-pending'
+                      : 'status-failed';
+            return '<span class="status-badge ' + cls + '">' + escapeHtml(status || '—') + '</span>';
+        }
+
+        function renderSecurityTable(entries) {
+            const container = document.getElementById('security-logs-container');
+            if (!entries.length) {
+                const filterActive = document.getElementById('security-status-filter').value !== 'all';
+                container.innerHTML = `
+                    <div class="empty-state">
+                        <div class="empty-state-icon">🛡️</div>
+                        <div class="empty-state-title">No Security Events</div>
+                        <div class="empty-state-description">${filterActive
+                            ? 'No security events match the selected status.'
+                            : 'No security events recorded in this date range.'}</div>
+                    </div>`;
+                return;
+            }
+            const rows = entries.map(function(e) {
+                return `
+                   <tr>
+                        <td>${escapeHtml(formatDate(e.timestamp))}</td>
+                        <td>${escapeHtml(formatTime(e.timestamp))}</td>
+                        <td>${escapeHtml(e.portal) || '—'}</td>
+                        <td>${escapeHtml(e.user) || '—'}</td>
+                        <td>${escapeHtml(e.action) || '—'}</td>
+                        <td>${securityBadge(e.status)}</td>
+                        <td>${escapeHtml(e.details) || '—'}</td>
+                   </tr>`;
+            }).join('');
+            container.innerHTML = `
+                <div class="table-container">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Date</th>
+                            <th>Time</th>
+                            <th>Portal</th>
+                            <th>User</th>
+                            <th>Action</th>
+                            <th>Status</th>
+                            <th>Details</th>
+                        </tr>
+                    </thead>
+                    <tbody>${rows}</tbody>
+                </table>
+                </div>`;
+        }
+
+    </script>
+</body>
+</html>
