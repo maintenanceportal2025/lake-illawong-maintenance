@@ -1,0 +1,662 @@
+<!-- TRIAL COPY of TimelineViewer.html using lake.css + theme.js. TimelineViewerTheme V1.0.0 (27 Dec 2026). Reads live data; changes nothing. The live page is unchanged. -->
+<!--
+  V1.4.0 (Nov 2026, tidy-up): Role tag renamed to Operations-Portal only (Field-Ops-Portal removed) (the disused portal tags are gone from this module). Logo, title and subtitle now follow the Design System header standard. 
+  (Older history follows in the header block below.)
+-->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Timeline Viewer - Lake Illawong Maintenance</title>
+    <!--
+    =====================================================================
+    LAKE ILLAWONG - TIMELINE VIEWER
+    =====================================================================
+    PURPOSE: Activity history and problem tracking for Field Ops
+    PORTAL: Operations Portal (opened with ?portal=operations) or the
+            Field Operations Portal (default, until cut-over)
+    VERSION: V1.4.0
+    LAST UPDATED: November 2026
+    DESIGN SYSTEM: Lake Illawong Unified v2.0
+    - Glass-morphism throughout (converted from white card design)
+    - CSS variables remapped to glass equivalents so JS-generated
+      HTML using var() automatically inherits correct glass styling
+    AUTHENTICATION: Shared session via VerificationModal (V2.2.1 or later),
+      role check via VerificationModal.checkAccess on every load.
+      Roles accepted: Field-Ops-Portal, Operations-Portal (Developer always).
+    BACKEND: Explorer V1.2.1 (getFaultLogData)
+
+    CHANGE LOG
+    - V1.3.0 (Nov 2026): Operations Portal support, shared role check.
+                         (1) This page previously only checked that a
+                         session existed, never the person's role. It now
+                         runs VerificationModal.checkAccess on every load
+                         (including when already signed in) and shows an
+                         "Access Not Authorised" screen, without signing the
+                         person out, if they hold neither Field-Ops-Portal
+                         nor Operations-Portal (Developer always passes).
+                         (2) ?portal=operations: Back button goes to
+                         OperationsPortal.html and, if not signed in, the
+                         person is sent there to verify. Without the
+                         parameter behaviour is as before (Back to
+                         FieldOperationsPortal.html). Session key is
+                         portalOperationsVerified in operations mode.
+                         (3) The problem list is now loaded only after the role
+                         check passes (it used to load on page load whatever
+                         the person's role).
+                         No change to search, filters, timeline display,
+                         export, API use or styling.
+    - V1.2.1 (Nov 2026): Script tag changed from VerificationModal_V1_0.js to the generic VerificationModal.js (identical code; V2.1.0 adds a quiet warm-up call that cuts slow first verification codes). No other change.
+    - V1.2.0 (Nov 2026): Transport migrated to the shared ApiClient.js.
+                         makeAPICall() was a single JSONP attempt with a
+                         15s timeout and no retry, so one slow or lost
+                         reply meant "Failed to load problem data" until
+                         the page was reloaded. It is now a thin wrapper
+                         over ApiClient.call() (read: 3 automatic retries,
+                         2s/4s/6s backoff, 30s timeout per attempt) with
+                         the same signature and the same rejection
+                         behaviour, so loadAllProblems() is unchanged. While
+                         a retry is pending the results panel reads
+                         "Connection slow, retrying... (n/4)". Read-only
+                         page, so no write handling is needed. Requires
+                         ApiClient.js in the same folder. No change to
+                         search, filters, timeline display, export or
+                         styling.
+    - V1.1.2 (Aug 2026): Persistent session, matching FieldOperationsPortal
+                         V2.1.2 and MaintenanceModule V1.2.5 -- this file
+                         previously read the portalFieldOpsVerified session
+                         guard directly against sessionStorage, bypassing
+                         VerificationModal entirely. Now includes
+                         VerificationModal_V1_0.js and calls
+                         VerificationModal.init() with the same
+                         storageType:'local', expiryDays:30 config as its
+                         siblings. No other functional change.
+    - V1.1.1 (Aug 2026): System-wide JSONP audit fix -- makeAPICall()
+                         (same compounding pattern as DesktopExplorer:
+                         weak `if (window[callbackName])` timeout check,
+                         could race success/onerror and double-
+                         removeChild) deleted its callback instead of
+                         replacing it with a no-op. No functional change
+                         to timeline display or search.
+    - V1.1.0 (May 2026): Glass-morphism conversion. CSS variables
+                         remapped to glass values. Back button
+                         standardised to portal-back-btn. Header
+                         divider added. All JS unchanged.
+    =====================================================================
+    -->
+    <link rel="stylesheet" href="lake.css">
+    <script src="theme.js"></script>
+    <style>
+        /* Only what is special to the Timeline Viewer. Everything else is in lake.css. */
+        .search-form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px; }
+        .search-group { flex: 1; min-width: 200px; }
+        .search-group .glass-input, .search-group .glass-select { width: 100%; min-width: 0; }
+        .filters-section { margin-top: 18px; padding-top: 18px; border-top: 1px solid var(--lake-line); }
+        .filters-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin-bottom: 14px; }
+        .results-header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 16px; }
+        .results-title { font-size: 1.2rem; font-weight: 600; }
+        .export-menu { position: relative; }
+        .export-dropdown { position: absolute; top: 100%; right: 0; z-index: 1000; display: none; min-width: 180px; color: var(--lake-ink); background: #fff; border-radius: var(--lake-radius); box-shadow: 0 8px 25px rgba(0,0,0,0.3); }
+        .export-dropdown.show { display: block; }
+        .export-option { min-height: 44px; padding: 11px 16px; cursor: pointer; font-size: 0.9rem; }
+        .export-option:hover { background: #f1f5f9; }
+        .problem-summary.white-panel, #resultsContent > .timeline-container { overflow-wrap: anywhere; }
+        #resultsContent > .timeline-container { padding: 20px 24px; color: var(--lake-ink); background: #fff; border-radius: var(--lake-radius); }
+        .problem-summary-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
+        .summary-item { display: flex; flex-direction: column; min-width: 0; }
+        .summary-label { font-size: 0.72rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; color: var(--lake-ink-soft); }
+        .summary-value { font-size: 0.9rem; font-weight: 600; }
+        .description-box { margin: 14px 0; padding: 12px 14px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: var(--lake-radius); }
+        .timeline-container .timeline-item { border-left-color: #cbd5e1; }
+        .timeline-container .timeline-item.recent { border-left-color: #10b981; }
+        .timeline-header { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px 12px; }
+        .timeline-user { font-weight: 700; }
+        .timeline-action, .timeline-time, .timeline-field, .timeline-arrow { font-size: 0.85rem; color: var(--lake-ink-soft); }
+        .timeline-change { margin-top: 8px; }
+        .timeline-field { font-weight: 600; }
+        .timeline-values { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 0.875rem; }
+        .timeline-old-value { color: var(--lake-ink-soft); text-decoration: line-through; }
+        .timeline-new-value { font-weight: 600; }
+        .timeline-comment-content { margin-top: 4px; padding: 10px 14px; font-style: italic; background: #f8fafc; border-left: 3px solid var(--theme-bg-1, #1e40af); }
+        .white-panel .empty-state, .timeline-container .empty-state { color: var(--lake-ink-soft); }
+        .white-panel .empty-state-title { color: var(--lake-ink); }
+        @media (max-width: 600px) {
+            .search-form { flex-direction: column; align-items: stretch; }
+            .search-group { min-width: 0; flex: none; }
+        }
+    </style>
+    <script src="ApiClient.js"></script>
+    <script src="VerificationModal.js"></script>
+</head>
+<body style="display:none">
+    <div class="container w-reading">
+
+        <!-- HEADER -->
+        <div class="header">
+            <div class="header-content">
+                <div class="logo-container">
+                    <img src="logo.png" alt="Lake Illawong Logo" class="logo-image">
+                </div>
+                <div class="header-text">
+                    <h1 class="header-title">Timeline Viewer</h1>
+                    <p class="header-subtitle">Activity History &amp; Problem Tracking</p>
+                </div>
+            </div>
+            <div class="header-divider"></div>
+        </div>
+
+        <!-- BACK BUTTON (target set from ?portal= in the script below) -->
+        <button class="btn-back-glass" id="backBtn" onclick="window.location.href=PORTAL_PAGE">&#8592; Back to Portal</button>
+
+        <!-- SEARCH SECTION -->
+        <div class="glass-panel">
+            <div class="search-form">
+                <div class="search-group">
+                    <label class="filter-label">Search (Optional)</label>
+                    <input type="text" id="searchInput" class="glass-input" placeholder="Enter Problem ID (222323) or Unit Number (9)">
+                </div>
+                <button class="btn-primary" onclick="performSearch()">Search</button>
+                <button class="btn-secondary" onclick="toggleFilters()">Filters</button>
+                <button class="btn-secondary" onclick="clearResults()">Clear</button>
+            </div>
+
+            <div id="filtersSection" class="filters-section" style="display: none;">
+                <h4>Filters</h4>
+                <div class="filters-grid">
+                    <div class="search-group">
+                        <label class="filter-label">Zone</label>
+                        <select id="zoneFilter" class="glass-select" onchange="applyFilters()">
+                            <option value="">All Zones</option>
+                        </select>
+                    </div>
+                    <div class="search-group">
+                        <label class="filter-label">Status</label>
+                        <select id="statusFilter" class="glass-select" onchange="applyFilters()">
+                            <option value="">All Status</option>
+                        </select>
+                    </div>
+                    <div class="search-group">
+                        <label class="filter-label">Priority</label>
+                        <select id="priorityFilter" class="glass-select" onchange="applyFilters()">
+                            <option value="">All Priority</option>
+                        </select>
+                    </div>
+                </div>
+                <button class="glass-btn" onclick="clearFilters()">Clear Filters</button>
+            </div>
+        </div>
+
+        <!-- RESULTS SECTION -->
+        <div class="glass-panel">
+            <div class="results-header">
+                <h2 class="results-title">Timeline Results</h2>
+                <div id="resultsCount" class="badge" style="display: none;">0 activities found</div>
+                <div class="export-menu">
+                    <button class="btn-secondary" onclick="toggleExportMenu()" id="exportBtn" style="display: none;">Export</button>
+                    <div class="export-dropdown" id="exportDropdown">
+                        <div class="export-option" onclick="exportToPDF()">Download Report</div>
+                        <div class="export-option" onclick="copyToClipboard()">Copy Summary</div>
+                        <div class="export-option" onclick="exportToCSV()">Export CSV</div>
+                    </div>
+                </div>
+            </div>
+
+            <div id="resultsContent">
+                <div class="empty-state">
+                    <div class="empty-state-icon">&#128269;</div>
+                    <div class="empty-state-title">Ready to Search or Filter</div>
+                    <p>Enter a Problem ID or Unit Number to search, or use filters to browse all problems</p>
+                </div>
+            </div>
+        </div>
+
+    </div>
+
+    <script>
+        // SESSION GUARD + ROLE CHECK (V1.3.0).
+        // ?portal=operations -> Operations Portal; anything else -> Field Operations
+        // Portal (as before). A signed-in person must hold Field-Ops-Portal or
+        // Operations-Portal (Developer always passes). The check runs on every
+        // load, including when the person is already signed in.
+        const IN_OPERATIONS = new URLSearchParams(window.location.search).get('portal') === 'operations';
+        const PORTAL_PAGE = IN_OPERATIONS ? 'OperationsPortal.html' : 'FieldOperationsPortal.html';
+        const ALLOWED_ROLES = ['Operations-Portal'];
+
+        function showDenied(name) {
+            document.body.style.display = '';
+            document.body.innerHTML =
+                '<div style="display:flex;align-items:center;justify-content:center;min-height:100vh;' +
+                'background:linear-gradient(135deg,var(--theme-bg-1,#1e40af),var(--theme-bg-2,#1e3a8a));padding:20px;">' +
+                '<div style="background:rgba(255,255,255,0.08);backdrop-filter:blur(15px);' +
+                'border:1px solid rgba(255,255,255,0.15);border-radius:2px;padding:40px;max-width:450px;' +
+                'width:100%;text-align:center;color:white;font-family:-apple-system,BlinkMacSystemFont,\'Segoe UI\',Roboto,sans-serif;">' +
+                '<div style="font-size:3rem;margin-bottom:16px;">&#128683;</div>' +
+                '<h2 style="font-size:1.4rem;font-weight:600;margin-bottom:12px;">Access Not Authorised</h2>' +
+                '<p style="color:rgba(255,255,255,0.8);margin-bottom:8px;">Verified as: <strong style="color:white;">' +
+                String(name || '').replace(/&/g, '&amp;').replace(/</g, '&lt;') + '</strong></p>' +
+                '<p style="color:rgba(255,255,255,0.7);font-size:0.9rem;margin-bottom:28px;">' +
+                'Your account does not have access to the Timeline Viewer. Please contact management if you believe this is an error.</p>' +
+                '<button onclick="window.location.href=\'' + PORTAL_PAGE + '\'" ' +
+                'style="background:rgba(255,255,255,0.08);backdrop-filter:blur(15px);border:1px solid rgba(255,255,255,0.15);' +
+                'color:white;padding:10px 22px;border-radius:2px;font-weight:600;cursor:pointer;font-size:0.9rem;min-height:44px;">' +
+                'Back to Portal</button></div></div>';
+        }
+
+        const alreadyVerified = VerificationModal.init({
+            moduleName: 'Timeline Viewer',
+            sessionKey: IN_OPERATIONS ? 'portalOperationsVerified' : 'portalFieldOpsVerified',
+            storageType: 'local',
+            expiryDays: 30,
+            onSuccess: function(userData) {
+                if (!VerificationModal.checkAccess(ALLOWED_ROLES).ok) {
+                    showDenied(userData && userData.name);
+                    return;
+                }
+                document.body.style.display = '';
+                startPage();
+            }
+        });
+        if (!alreadyVerified) {
+            window.location.href = PORTAL_PAGE;
+        }
+
+        const API_URL = 'https://script.google.com/macros/s/AKfycbxtdMfxB5b1F5K401X0lJxnK2-DGkiG2zYZNukJvAHx0K1AqgPTMIdiunwS3etm0FOL/exec';
+        let currentProblems = [], currentTimeline = [], filteredProblems = [];
+        let allZones = new Set(), allStatuses = new Set(), allPriorities = new Set();
+
+        // Runs once, only after the role check passes (V1.3.0: previously ran on
+        // DOMContentLoaded whether or not the person was authorised).
+        let pageStarted = false;
+        function startPage() {
+            if (pageStarted) return;
+            pageStarted = true;
+            loadAllProblems();
+            document.getElementById('searchInput').addEventListener('keypress', function(e) {
+                if (e.key === 'Enter') performSearch();
+            });
+        }
+
+        async function loadAllProblems() {
+            try {
+                const response = await makeAPICall('getFaultLogData');
+                if (response.success) {
+                    currentProblems = response.data || [];
+                    currentProblems.forEach(problem => {
+                        if (problem.zone) allZones.add(problem.zone);
+                        if (problem.problemStatus) allStatuses.add(problem.problemStatus);
+                        if (problem.problemPriority) allPriorities.add(problem.problemPriority);
+                    });
+                    populateFilterDropdowns();
+                    displayAllProblems();
+                } else {
+                    showError('Backend error: ' + (response.error || 'Unknown error'));
+                }
+            } catch (error) {
+                showError('Failed to load problem data. Please check your connection and try again.');
+            }
+        }
+
+        // V1.2.0: thin wrapper over the shared ApiClient (see header). This
+        // page only ever reads, so every call is a retried read. Rejects
+        // with an Error exactly as the old hand-rolled version did.
+        async function makeAPICall(action, params = {}) {
+            try {
+                return await ApiClient.call(API_URL, action, params, {
+                    write: false,
+                    onRetry: function(info) {
+                        document.getElementById('resultsContent').innerHTML =
+                            `<div class="empty-state"><div class="empty-state-icon">&#8987;</div><div class="empty-state-title">Connection slow, retrying... (${info.attempt + 1}/${info.maxAttempts})</div><p>Loading problem history</p></div>`;
+                    }
+                });
+            } catch (err) {
+                throw new Error(err.reason === 'timeout' ? 'Request timeout' : 'Network request failed');
+            }
+        }
+
+        function performSearch() {
+            const searchInput = document.getElementById('searchInput').value.trim();
+            if (!searchInput) { applyFilters(); return; }
+            const isUnitKeyword = /unit/i.test(searchInput);
+            const isProblemId = /PID/i.test(searchInput) || /^\d{8}-\d{6}$/.test(searchInput);
+            const is6DigitPID = /^\d{6}$/.test(searchInput);
+            const isShortNumber = /^\d{1,2}$/.test(searchInput);
+            if (isUnitKeyword) { searchByUnit(searchInput); }
+            else if (isShortNumber) { searchByUnit(searchInput); }
+            else if (is6DigitPID) { if (!searchByProblemId(searchInput)) searchByUnit(searchInput); }
+            else if (isProblemId) { searchByProblemId(searchInput); }
+            else if (/^\d+$/.test(searchInput)) { if (!searchByUnit(searchInput)) searchByProblemId(searchInput); }
+            else { if (!searchByProblemId(searchInput)) searchByUnit(searchInput); }
+        }
+
+        function searchByProblemId(problemIdInput) {
+            let searchTerms = [];
+            if (problemIdInput.includes('-')) searchTerms.push(problemIdInput);
+            if (problemIdInput.toUpperCase().startsWith('PID')) searchTerms.push(problemIdInput.replace(/^PID\s*/i, '').trim());
+            if (/^\d{6}$/.test(problemIdInput)) searchTerms.push(problemIdInput);
+            if (searchTerms.length === 0) searchTerms.push(problemIdInput);
+            const problem = currentProblems.find(p => {
+                if (searchTerms.some(term => p.internalId === term)) return true;
+                const friendlyPID = getFriendlyPID(p.internalId);
+                if (searchTerms.some(term => friendlyPID.includes(term))) return true;
+                if (p.internalId && p.internalId.includes('-')) {
+                    const lastPart = p.internalId.split('-')[1];
+                    if (searchTerms.some(term => term === lastPart)) return true;
+                }
+                return false;
+            });
+            if (problem) { displaySingleProblem(problem, `Problem ${getFriendlyPID(problem.internalId)}`); return true; }
+            else { showError(`Problem ID "${problemIdInput}" not found. Try using the 6-digit format like "222323".`); return false; }
+        }
+
+        function searchByUnit(unitNumber) {
+            const allUnits = [...new Set(currentProblems.map(p => p.unitNumber?.toString().trim()).filter(Boolean))];
+            const normalizeUnit = (str) => { if (!str) return ''; return str.toString().trim().toLowerCase().replace(/^unit\s*/i, '').replace(/\s+/g, ''); };
+            const normalizedSearch = normalizeUnit(unitNumber);
+            const unitProblems = currentProblems.filter(p => { if (!p.unitNumber) return false; return normalizeUnit(p.unitNumber) === normalizedSearch; });
+            if (unitProblems.length > 0) {
+                const displayUnit = /^\d+$/.test(normalizedSearch) ? `Unit ${normalizedSearch}` : normalizedSearch;
+                displayMultipleProblems(unitProblems, displayUnit, true);
+                return true;
+            } else {
+                const availableUnits = allUnits.map(u => normalizeUnit(u)).filter(u => u && /^\d+$/.test(u)).sort((a, b) => parseInt(a) - parseInt(b)).slice(0, 15);
+                showError(`No problems found for Unit ${normalizedSearch}. Available units with problems: ${availableUnits.length > 0 ? availableUnits.join(', ') : 'None found'}`);
+                return false;
+            }
+        }
+
+        function displayAllProblems() {
+            if (currentProblems.length === 0) { updateResults('All Problems', 0, getEmptyStateHTML()); return; }
+            displayMultipleProblems(currentProblems, 'All Problems', false);
+        }
+
+        function displaySingleProblem(problem, title) {
+            let activities = [];
+            try { activities = problem.activityLogParsed || JSON.parse(problem.activityLog || '[]'); } catch (e) { activities = []; }
+            const summaryHTML = createProblemSummary(problem);
+            const timelineHTML = createTimelineHTML(activities);
+            updateResults(`${title} Timeline`, activities.length, summaryHTML + timelineHTML);
+            currentTimeline = [{ problem: problem, activities: activities }];
+            filteredProblems = [problem];
+        }
+
+        function displayMultipleProblems(problems, title, fromSearch) {
+            let timelineHTML = '';
+            let totalActivities = 0;
+            const sortedProblems = [...problems].sort((a, b) => (a.internalId || '').localeCompare(b.internalId || ''));
+            sortedProblems.forEach(problem => {
+                let activities = [];
+                try { activities = problem.activityLogParsed || JSON.parse(problem.activityLog || '[]'); } catch (e) { activities = []; }
+                totalActivities += activities.length;
+                timelineHTML += `
+                    <div class="white-panel problem-summary">
+                        <div class="problem-summary-grid">
+                            <div class="summary-item"><span class="summary-label">Problem ID</span><span class="summary-value">${esc(getFriendlyPID(problem.internalId))}</span></div>
+                            <div class="summary-item"><span class="summary-label">Unit Number</span><span class="summary-value">${esc(problem.unitNumber || 'Unknown')}</span></div>
+                            <div class="summary-item"><span class="summary-label">Zone</span><span class="summary-value">${esc(problem.zone || 'Unknown')}</span></div>
+                            <div class="summary-item"><span class="summary-label">Status</span><span class="summary-value">${esc(problem.problemStatus || 'Unknown')}</span></div>
+                            <div class="summary-item"><span class="summary-label">Priority</span><span class="summary-value">${esc(problem.problemPriority || 'Unknown')}</span></div>
+                            <div class="summary-item"><span class="summary-label">Category</span><span class="summary-value">${esc(problem.category || 'Not assigned')}</span></div>
+                            <div class="summary-item"><span class="summary-label">Reported Date</span><span class="summary-value">${formatDate(problem.timestamp)}</span></div>
+                            <div class="summary-item"><span class="summary-label">Reported By</span><span class="summary-value">${esc(problem.reportedBy || 'Unknown')}</span></div>
+                        </div>
+                        <div class="description-box">
+                            <span class="summary-label">Description</span>
+                            <div>${esc(problem.problemDescription || 'No description available')}</div>
+                        </div>
+                        ${createTimelineHTML(activities)}
+                    </div>`;
+            });
+            const displayTitle = fromSearch ? `${title} Timeline (${problems.length} problems)` :
+                                problems.length === currentProblems.length ? `${title} (${problems.length} problems)` :
+                                `${title} (${problems.length} of ${currentProblems.length} problems)`;
+            updateResults(displayTitle, totalActivities, timelineHTML);
+            currentTimeline = problems.map(problem => ({ problem: problem, activities: problem.activityLogParsed || [] }));
+            filteredProblems = problems;
+        }
+
+        function esc(v) {
+            return String(v == null ? '' : v).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');
+        }
+
+        function createProblemSummary(problem) {
+            return `
+                <div class="white-panel problem-summary">
+                    <div class="problem-summary-grid">
+                        <div class="summary-item"><span class="summary-label">Problem ID</span><span class="summary-value">${esc(getFriendlyPID(problem.internalId))}</span></div>
+                        <div class="summary-item"><span class="summary-label">Unit Number</span><span class="summary-value">${esc(problem.unitNumber || 'Unknown')}</span></div>
+                        <div class="summary-item"><span class="summary-label">Zone</span><span class="summary-value">${esc(problem.zone || 'Unknown')}</span></div>
+                        <div class="summary-item"><span class="summary-label">Status</span><span class="summary-value">${esc(problem.problemStatus || 'Unknown')}</span></div>
+                        <div class="summary-item"><span class="summary-label">Priority</span><span class="summary-value">${esc(problem.problemPriority || 'Unknown')}</span></div>
+                        <div class="summary-item"><span class="summary-label">Category</span><span class="summary-value">${esc(problem.category || 'Not assigned')}</span></div>
+                        <div class="summary-item"><span class="summary-label">Reported Date</span><span class="summary-value">${formatDate(problem.timestamp)}</span></div>
+                        <div class="summary-item"><span class="summary-label">Reported By</span><span class="summary-value">${esc(problem.reportedBy || 'Unknown')}</span></div>
+                    </div>
+                    <div class="description-box">
+                        <span class="summary-label">Description</span>
+                        <div>${esc(problem.problemDescription || 'No description available')}</div>
+                    </div>
+                </div>`;
+        }
+
+        function createTimelineHTML(activities) {
+            if (!activities || activities.length === 0) {
+                return `<div class="empty-state"><div class="empty-state-icon">&#128221;</div><div class="empty-state-title">No Activity History</div><p>No activity has been recorded for this problem yet</p></div>`;
+            }
+            const sortedActivities = [...activities].sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp));
+            let html = '<div class="timeline-container">';
+            sortedActivities.forEach((activity, index) => { html += createTimelineItem(activity, index === 0); });
+            html += '</div>';
+            return html;
+        }
+
+        function createTimelineItem(activity, isRecent) {
+            const formattedTime = new Date(activity.timestamp).toLocaleString('en-AU');
+            const iconClass = isRecent ? 'recent' : '';
+            let changesHTML = '';
+            if (activity.changes && activity.changes.length > 0) {
+                changesHTML = '<div class="timeline-changes">';
+                activity.changes.forEach(change => {
+                    if (change.field === 'Comments' && change.newValue) {
+                        changesHTML += `<div class="timeline-change"><div class="timeline-field">&#128172; Comment Added</div><div class="timeline-comment-content">"${esc(change.newValue)}"</div></div>`;
+                    } else {
+                        const oldValue = change.oldValue || '(empty)';
+                        const newValue = change.newValue || '(empty)';
+                        changesHTML += `<div class="timeline-change"><div class="timeline-field">${esc(change.field)} Changed</div><div class="timeline-values"><span class="timeline-old-value">${esc(oldValue)}</span><span class="timeline-arrow">&#8594;</span><span class="timeline-new-value">${esc(newValue)}</span></div></div>`;
+                    }
+                });
+                changesHTML += '</div>';
+            }
+            return `
+                <div class="timeline-item ${iconClass}">
+                    <div class="timeline-content">
+                        <div class="timeline-header">
+                            <span class="timeline-user">${esc(activity.user || 'System')}</span>
+                            <span class="timeline-action">${esc(activity.action || 'Updated')}</span>
+                            <span class="timeline-time">${formattedTime}</span>
+                        </div>
+                        ${changesHTML}
+                    </div>
+                </div>`;
+        }
+
+        function toggleFilters() {
+            const f = document.getElementById('filtersSection');
+            f.style.display = f.style.display !== 'none' ? 'none' : 'block';
+        }
+
+        function populateFilterDropdowns() {
+            const populate = (id, values, placeholder) => {
+                const sel = document.getElementById(id);
+                sel.innerHTML = `<option value="">${placeholder}</option>`;
+                Array.from(values).sort().forEach(v => {
+                    const opt = document.createElement('option');
+                    opt.value = v; opt.textContent = v;
+                    sel.appendChild(opt);
+                });
+            };
+            populate('zoneFilter', allZones, 'All Zones');
+            populate('statusFilter', allStatuses, 'All Status');
+            populate('priorityFilter', allPriorities, 'All Priority');
+        }
+
+        function applyFilters() {
+            const searchTerm = document.getElementById('searchInput').value.trim();
+            const zoneFilter = document.getElementById('zoneFilter').value;
+            const statusFilter = document.getElementById('statusFilter').value;
+            const priorityFilter = document.getElementById('priorityFilter').value;
+            let dataToFilter = searchTerm ? filteredProblems : currentProblems;
+            let filtered = dataToFilter.filter(problem => {
+                if (zoneFilter && problem.zone !== zoneFilter) return false;
+                if (statusFilter && problem.problemStatus !== statusFilter) return false;
+                if (priorityFilter && problem.problemPriority !== priorityFilter) return false;
+                return true;
+            });
+            if (filtered.length > 0) {
+                let titlePrefix = searchTerm ? (searchTerm.match(/^\d+$/) ? `Unit ${searchTerm}` : `Search: ${searchTerm}`) : 'Filtered Results';
+                let filters = [];
+                if (zoneFilter) filters.push(`Zone: ${zoneFilter}`);
+                if (statusFilter) filters.push(`Status: ${statusFilter}`);
+                if (priorityFilter) filters.push(`Priority: ${priorityFilter}`);
+                displayMultipleProblems(filtered, `${titlePrefix}${filters.length > 0 ? ` (${filters.join(', ')})` : ''}`, false);
+            } else {
+                showError(searchTerm ? `No problems found matching search "${searchTerm}" with applied filters` : 'No problems found matching the selected filters');
+            }
+        }
+
+        function clearFilters() {
+            document.getElementById('zoneFilter').value = '';
+            document.getElementById('statusFilter').value = '';
+            document.getElementById('priorityFilter').value = '';
+            document.getElementById('searchInput').value.trim() ? performSearch() : displayAllProblems();
+        }
+
+        function updateResults(title, count, content) {
+            document.querySelector('.results-title').textContent = title;
+            const countEl = document.getElementById('resultsCount');
+            const exportBtn = document.getElementById('exportBtn');
+            if (count > 0) { countEl.textContent = `${count} activities found`; countEl.style.display = 'block'; exportBtn.style.display = 'block'; }
+            else { countEl.style.display = 'none'; exportBtn.style.display = 'none'; }
+            document.getElementById('resultsContent').innerHTML = content;
+        }
+
+        function clearResults() {
+            ['searchInput'].forEach(id => document.getElementById(id).value = '');
+            ['zoneFilter','statusFilter','priorityFilter'].forEach(id => document.getElementById(id).value = '');
+            document.getElementById('filtersSection').style.display = 'none';
+            displayAllProblems();
+        }
+
+        function showError(message) {
+            updateResults('Search Error', 0,
+                `<div class="status-message error"><strong>Error:</strong> ${esc(message)}</div>
+                <div class="empty-state"><div class="empty-state-icon">&#10060;</div><div class="empty-state-title">No Results Found</div><p>Please adjust your search or filter criteria and try again</p></div>`);
+        }
+
+        function getEmptyStateHTML() {
+            return `<div class="empty-state"><div class="empty-state-icon">&#128269;</div><div class="empty-state-title">Ready to Search or Filter</div><p>Enter a Problem ID or Unit Number to search, or use filters to browse all problems</p></div>`;
+        }
+
+        function getFriendlyPID(internalId) {
+            if (!internalId) return 'PID Unknown';
+            const parts = internalId.split('-');
+            return parts.length === 2 ? `PID ${parts[1]}` : `PID ${internalId}`;
+        }
+
+        function formatDate(dateString) {
+            if (!dateString) return 'Unknown';
+            try {
+                const date = new Date(dateString);
+                return date.toLocaleDateString('en-AU') + ' ' + date.toLocaleTimeString('en-AU', { hour: '2-digit', minute: '2-digit' });
+            } catch (e) { return dateString; }
+        }
+
+        function toggleExportMenu() { document.getElementById('exportDropdown').classList.toggle('show'); }
+
+        document.addEventListener('click', function(e) {
+            if (!e.target.closest('.export-menu')) document.getElementById('exportDropdown').classList.remove('show');
+        });
+
+        function exportToPDF() {
+            document.getElementById('exportDropdown').classList.remove('show');
+            if (currentTimeline.length === 0) { alert('No timeline data to export'); return; }
+            let report = 'MAINTENANCE PORTAL - TIMELINE REPORT\n' + '='.repeat(60) + '\n' + `Generated: ${new Date().toLocaleString('en-AU')}\n\n`;
+            currentTimeline.forEach(item => {
+                const problem = item.problem;
+                const activities = item.activities;
+                report += `PROBLEM: ${getFriendlyPID(problem.internalId)}\n` + '-'.repeat(40) + '\n';
+                report += `Unit: ${problem.unitNumber || 'Unknown'}\nZone: ${problem.zone || 'Unknown'}\nStatus: ${problem.problemStatus || 'Unknown'}\nPriority: ${problem.problemPriority || 'Unknown'}\nDescription: ${problem.problemDescription || 'No description'}\nReported: ${formatDate(problem.timestamp)}\n\n`;
+                if (activities.length > 0) {
+                    report += 'ACTIVITY HISTORY:\n';
+                    activities.forEach(activity => {
+                        report += `\n${new Date(activity.timestamp).toLocaleString('en-AU')}\nUser: ${activity.user || 'System'}\nAction: ${activity.action || 'Updated'}\n`;
+                        if (activity.changes && activity.changes.length > 0) {
+                            activity.changes.forEach(change => {
+                                report += change.field === 'Comments' && change.newValue ? `Comment: "${change.newValue}"\n` : `${change.field}: ${change.oldValue || '(empty)'} → ${change.newValue || '(empty)'}\n`;
+                            });
+                        }
+                        report += '\n';
+                    });
+                } else { report += 'No activity history available.\n'; }
+                report += '\n' + '='.repeat(60) + '\n\n';
+            });
+            downloadFile(report, `timeline_report_${new Date().toISOString().split('T')[0]}.txt`, 'text/plain');
+            alert('Timeline report downloaded');
+        }
+
+        function exportToCSV() {
+            document.getElementById('exportDropdown').classList.remove('show');
+            if (currentTimeline.length === 0) { alert('No timeline data to export'); return; }
+            let csv = 'Problem ID,Unit,Zone,Timestamp,User,Action,Field Changed,Old Value,New Value,Comment\n';
+            currentTimeline.forEach(item => {
+                item.activities.forEach(activity => {
+                    if (activity.changes && activity.changes.length > 0) {
+                        activity.changes.forEach(change => {
+                            const row = [getFriendlyPID(item.problem.internalId), item.problem.unitNumber || '', item.problem.zone || '', activity.timestamp, activity.user || 'System', activity.action || 'Updated', change.field || '', change.oldValue || '', change.newValue || '', change.field === 'Comments' ? change.newValue : ''].map(f => `"${(f || '').toString().replace(/"/g, '""')}"`).join(',');
+                            csv += row + '\n';
+                        });
+                    }
+                });
+            });
+            downloadFile(csv, `timeline_data_${new Date().toISOString().split('T')[0]}.csv`, 'text/csv');
+            alert('Timeline data exported to CSV');
+        }
+
+        function copyToClipboard() {
+            document.getElementById('exportDropdown').classList.remove('show');
+            if (currentTimeline.length === 0) { alert('No timeline data to copy'); return; }
+            let text = 'MAINTENANCE TIMELINE SUMMARY\n===========================\n' + `Generated: ${new Date().toLocaleString('en-AU')}\n\n`;
+            currentTimeline.forEach(item => {
+                const p = item.problem;
+                text += `Problem ${getFriendlyPID(p.internalId)} - Unit ${p.unitNumber || 'Unknown'}\nStatus: ${p.problemStatus || 'Unknown'} | Priority: ${p.problemPriority || 'Unknown'}\nDescription: ${p.problemDescription || 'No description'}\n\n`;
+                if (item.activities.length > 0) {
+                    text += 'Recent Activity:\n';
+                    item.activities.slice(0, 3).forEach(a => { text += `• ${new Date(a.timestamp).toLocaleString('en-AU')} - ${a.user || 'System'}: ${a.action || 'Updated'}\n`; });
+                    if (item.activities.length > 3) text += `• ... and ${item.activities.length - 3} more activities\n`;
+                } else { text += 'No activity recorded.\n'; }
+                text += '\n---\n\n';
+            });
+            navigator.clipboard.writeText(text).then(() => { alert('Timeline summary copied to clipboard'); }).catch(() => {
+                const ta = document.createElement('textarea');
+                ta.value = text;
+                document.body.appendChild(ta);
+                ta.select();
+                document.execCommand('copy');
+                document.body.removeChild(ta);
+                alert('Timeline summary copied to clipboard');
+            });
+        }
+
+        function downloadFile(content, filename, type) {
+            const blob = new Blob([content], { type: type });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url; a.download = filename;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            URL.revokeObjectURL(url);
+        }
+    </script>
+</body>
+</html>
