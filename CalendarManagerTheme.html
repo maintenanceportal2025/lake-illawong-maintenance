@@ -1,0 +1,2391 @@
+<!--
+  V2.3.0 (Nov 2026, tidy-up): Tidy-up: logo, title and subtitle follow the Design System header standard; Back button reads "Back to Portal". 
+  (Older history follows in the header block below.)
+-->
+<!--
+=====================================================================
+CalendarManager.html - FACILITY BOOKING ADMIN MODULE
+=====================================================================
+DOCUMENT INFORMATION:
+  File Name:        CalendarManager.html
+  System:           Lake Illawong Management Central System
+  Component Type:   Staff Module
+  Frontend Version: V2.3.0
+  Status:           COLD STORAGE (facility not yet open for online
+                     booking - module brought up to system standards
+                     as part of the wider audit pass regardless of
+                     launch timing)
+  Created:          August 2026
+
+VERSION HISTORY:
+  V2.2.0 (Nov 2026): Operations Portal access. The role check now uses the shared session (VerificationModal.checkAccess, V2.2.1+): Calendar-Manager (Developer always passes); the page loads data only after it passes. Added ?portal=operations: uses the Operations Portal session (portalOperationsVerified) and Back returns to the Operations Portal; the default (Admin Portal) behaviour is unchanged. Nothing else changed.
+  V2.1.0 (Nov 2026): Transport moved to the shared ApiClient.js (API
+    reliability initiative; same read/write split as FacilitiesBooking
+    V2.10.0, which shares this backend). _jsonpCall() keeps its name and
+    (targetUrl, action, data, callback) contract, and still ignores an
+    identical call already in flight, but now calls ApiClient.
+    - READS (getBookings, checkAvailability, getUnitListData) retry
+      automatically (3 retries, 2s/4s/6s backoff, 30s per attempt); the
+      loading overlay reads "Connection slow, retrying... (n/4)".
+    - WRITES (createBooking, createRecurringBooking, cancelBooking,
+      cancelSeries, updateBooking, and any action not listed as a read)
+      are sent once and never resent, so a slow reply can no longer
+      create a duplicate booking or series. If no reply arrives the
+      message says the change MAY have been saved, the bookings list is
+      refreshed so the admin can see what happened, and the booking form
+      is left as it was.
+    - A request too long to send (URL limit) is reported instead of
+      failing silently.
+    Script tag changed from VerificationModal_V1_0.js to the generic
+    VerificationModal.js (identical code). Requires ApiClient.js in the
+    same folder. Booking rules, wording, layout and calendar views
+    unchanged.
+  V2.0.2 (Aug 2026): Fixed re-verification bug -- SESSION_KEY was
+    'calendarManagerVerified', a module-specific key that never matched
+    AdminPortal's own session key ('portalAdminVerified'), so an admin
+    who'd just verified in AdminPortal was shown the verification modal
+    again anyway on entering Calendar Manager, unlike every other admin
+    module. Now shares AdminPortal's session key, same as ComplaintsManager,
+    DocumentLibraryManager, etc. Role gating (ALLOWED_ROLES) is unaffected.
+  V2.0.1 (Aug 2026): Bug fix surfaced by a critical-review pass of the
+    whole module. showBlockTimeModal() quick-fills the Book tab for a
+    one-off block but never reset the recurring toggle -- if it had been
+    left checked from an earlier interaction, Submit Booking would
+    silently create a recurring series of block-time entries instead of a
+    single block. Now unchecks the toggle (and hides the Pattern/End Date
+    fields) as part of the same quick-fill.
+  V2.0.0 (Aug 2026): Week/Month calendar view switcher on the Calendar
+    tab. Design choice made deliberately over a dropdown (as Google
+    Calendar uses) in favour of a segmented pill toggle -- reuses this
+    module's own established filter-pill visual language (Manage
+    Bookings' Upcoming/Past/Cancelled/All and facility filters) rather
+    than introducing a new component. Scoped to Week/Month only -- Day
+    view and a Year overview were both considered and deliberately
+    dropped: Day adds a third click-depth for little gain over Week, and
+    Year's value (spotting busy-day patterns at a glance) doesn't really
+    pay off at this module's booking volume (3 facilities, modest use).
+    - Both previousMonth()/nextMonth()/goToToday() keep their original
+      names (the header's onclick attributes are unchanged) but now branch
+      on the active view -- shift by week instead of by month when Week
+      view is active. No change to month-view behaviour.
+    - New renderWeekView() (7 cells, Sun-Sat from currentWeekStart, none
+      dimmed as "other month" since every day shown is equally relevant in
+      a week view) alongside the existing renderCalendar() (month, only
+      change: now clears the week-view CSS class it previously never had
+      to care about). New renderCalendarView() dispatches between them;
+      both leave an identical set of .day-cell elements behind, so
+      updateCalendarEvents() and showDayDetails() work unchanged for
+      either view.
+    - updateCalendarEvents() now shows up to 6 bookings per day before
+      truncating to "+N more" in Week view (was always 3) -- week cells
+      have far more vertical room than month cells (7 cells vs. up to 42).
+    - Manage Bookings, Book, and Guidelines tabs are untouched by this
+      version.
+  V1.9.0 (Aug 2026): Recurring bookings -- admin-only, this file being
+    the only place they can be created or managed (matches backend
+    FacilitiesBooking V2.6.0's createRecurringBooking/cancelSeries
+    actions, scoped and designed in a dedicated session after confirming
+    the original V1.0 file's "Recurring Event" button was always a stub).
+    - Book tab: new "Make this a recurring booking" checkbox reveals a
+      Pattern (Weekly/Fortnightly/Monthly) dropdown and an End Date field.
+      Submit Booking routes to the new createRecurringSeriesBooking() when
+      checked, leaving the existing single-booking createAdminBooking()
+      path completely untouched for the unchecked (default) case -- no
+      shared code was refactored, to avoid any risk of regressing the
+      already-working single-booking flow.
+    - Success is shown via a new showRecurringBookingSuccess() summary
+      modal -- "N occurrences confirmed" plus, when applicable, which
+      dates were skipped due to a conflict. This is a genuinely different
+      shape of result from a single booking (partial success is normal
+      and expected here, not an error state), so it gets its own summary
+      rather than being forced through showAdminBookingSuccess().
+    - Manage Bookings: a booking card belonging to a series now shows a
+      small "Part of series" tag next to its date/time line. The booking
+      detail modal gains a "Cancel Remaining Series" action (alongside the
+      existing Edit/Cancel) for any not-yet-cancelled, not-past booking
+      that has a seriesId -- calls the new cancelSeries backend action,
+      which only touches present-or-future occurrences of that series and
+      leaves past ones as history, same principle as a regular cancel.
+    - Guidelines tab's "Recurring Bookings" section rewritten from "not
+      yet available" to reflect the real behaviour (pattern options,
+      partial-success-on-conflict handling, series cancellation).
+    - Recurring bookings remain deliberately unavailable to residents --
+      FacilitiesBooking.html is untouched by this version. Reasoning
+      (conflict-policy complexity scales badly per-resident, thin real
+      use case at 44 units) was confirmed in the design discussion before
+      any of V1.9.0's code was written.
+  V1.8.5 (Aug 2026): Two fixes from the same round of testing feedback.
+    - .btn-back-glass was missing `margin-bottom: 20px` -- the identical
+      rule in FacilitiesBooking.html already had it, this one never did,
+      which is why the back link sat flush against .nav-tabs below it
+      with no gap. Added, matching FacilitiesBooking.html exactly.
+    - Manage Bookings now shows "Cancelled by Admin" instead of just
+      "Cancelled" when an admin performed the cancellation, using the new
+      cancelledBy field getBookings() now returns (backend V2.4.0, which
+      also added the underlying "Cancelled By" sheet column). Applied to
+      both the list card and the detail modal -- the day-popup doesn't
+      need this, since it already filters out cancelled bookings.
+  V1.8.4 (Aug 2026): Two unrelated fixes landed together.
+    - "Back to Admin Portal" was wrapped in a .header-top-row flex div
+      that put it above the header/divider entirely, inconsistent with
+      every other module (FacilitiesBooking.html etc.), which places a
+      plain .btn-back-glass link after .header-divider. Fixed the markup
+      to match and removed the now-unused .header-top-row CSS rule.
+    - Admin-booking notification policy: createAdminBooking() no longer
+      defaults a genuine admin-only booking's email to currentAdminEmail
+      (the admin's own login email). That default was the only reason
+      admin ever got a "Dear Admin Booking" confirmation for their own
+      admin-only bookings (e.g. Block Time) -- per Tony's decision, that
+      notification isn't wanted or needed. Left blank instead; the
+      backend (FacilitiesBooking V2.3.0) now skips queuing a notification
+      entirely when there's no resident contact at all, so this results
+      in no notification going anywhere for a genuine admin-only booking,
+      exactly as intended. The edit-booking modal's contact-method check
+      (V1.8.3, just below) is now also exempted for this same case
+      (unitNumber === 'Admin' sentinel), since it would otherwise block
+      saving any edit to a booking that deliberately has no email/phone.
+  V1.8.3 (Aug 2026): Email is no longer individually required in either
+    the create-booking form or the edit-booking modal -- two of four
+    places found to hard-require email specifically rather than accepting
+    email OR phone (the other two: FacilitiesBooking's resident form and
+    the backend itself, fixed alongside this).
+    - createAdminBooking(): was `if (residentNameInput && !residentEmailInput)`
+      -- blocked an on-behalf-of-resident booking whenever a name was
+      entered without an email, even if a phone number was provided.
+      Now only blocks if *both* are missing. Updated the Resident Phone
+      placeholder (was "Optional", now a real example number) and the
+      explanatory hint text to reflect "at least one, not necessarily
+      both" rather than implying phone never matters.
+    - The edit-booking modal had this twice over: an HTML `required` on
+      the Resident Email input, and a second JS check bundling
+      `!residentEmail` into the same condition as genuinely-required
+      fields like date/time/purpose. Removed the HTML `required`, and
+      split the JS check in two -- the real required fields stay
+      required, email/phone gets its own "at least one" check.
+    Matches the backend's V2.2.0 change to handleBookingSubmission() and
+    FacilitiesBooking.html's V2.9.3 change to its own booking form. This
+    was a deliberate email-vs-SMS cost decision (email is free, SMS has a
+    per-message cost) that never accounted for a resident having no email
+    at all -- Stage 2 currently only collects a mobile number.
+  V1.8.2 (Aug 2026): "Booked by" wording overhaul, plus a time-format
+    consistency fix, across this file and FacilitiesBooking.html together
+    (see that file's V2.9.1 changelog for the full picture).
+    - V1.8.1's fix (suppress "Unit Admin", keep the separate "Booked by
+      Admin" badge) turned out to still read badly for a real on-behalf-
+      of-resident booking: "Booked by: Tony Barnett • Unit 9 • Booked by
+      Admin" reads like two competing claims about who booked it. Added
+      formatBookedByAdmin() (ported from FacilitiesBooking.html V2.9.1)
+      to replace both the badge and the suppression logic with one
+      consistent line, in three cases: a resident's own booking is
+      unchanged; an admin booking made for a named resident now reads
+      "Booked by Admin on behalf of {name} • Unit {unit}"; a genuine
+      no-resident admin booking (Block Time, or an admin's own use) now
+      reads just "Booked by Admin" -- no behalf/unit claim attached,
+      since nothing was done on anyone's behalf in that case. Applied to
+      the day-details popup and the Manage Bookings list card. The
+      booking detail modal keeps its existing "Booked By:" name/email/
+      phone block (unchanged) but its separate admin info box now uses
+      matching wording for the two admin cases instead of always saying
+      "on this resident's behalf".
+    - Every toLocaleTimeString() call in this file now explicitly passes
+      hour12: true, matching FacilitiesBooking.html V2.9.1 -- previously
+      left to the browser/OS's regional format setting, which is why the
+      same booking could show as "2:00 pm" here and "14:00" there despite
+      identical code in both files.
+  V1.8.1 (Aug 2026): "Unit Admin" display fix. Genuine admin-only
+    bookings (e.g. Block Time) carry the 'Admin' sentinel in
+    unitNumber, since there's deliberately no resident/unit to
+    attribute them to. All three places that render a "Unit ..."
+    segment or field (day-details popup, Manage Bookings list card,
+    booking detail modal) showed this verbatim as "Unit Admin", which
+    read oddly next to the "Booked by Admin" badge already shown in
+    the same views. Suppressed the "Unit ..." segment/field wherever
+    the cleaned unit number is exactly 'Admin' -- the existing "Booked
+    by Admin" badge already conveys the same information, so nothing
+    is lost. Purely a display fix: no backend or sheet change, and it
+    correctly covers bookings already written to the sheet before this
+    fix, not just new ones.
+  V1.8.0 (Aug 2026): Two fixes.
+    - "Booked by: X • Unit Unit 9" -- the resident directory's
+      unitNumber (from getUnitListData) comes through with a "Unit "
+      style prefix already in some records, same root cause fixed in
+      FacilitiesBooking.html, just never ported to this file. Added
+      cleanUnitNumber(), applied both where selectAdminResident()
+      autofills the field (so new bookings won't carry the prefix) and
+      at every read-only unit-number display (so already-written data
+      with the prefix still shows correctly).
+    - This file never actually showed that a booking was Admin-created
+      anywhere in its own views (day-details popup, Manage Bookings
+      list, booking detail modal) -- only FacilitiesBooking.html's My
+      Bookings got that treatment. Added a "Booked by Admin" indicator
+      to all three, using the createdBy field from backend V1.7.
+  V1.7.0 (Aug 2026): Quick Create now sends createdBy: 'Admin' with
+    every booking, so the backend (V1.7+) can actually record who
+    created it -- previously nothing distinguished a Calendar Manager
+    booking made on a resident's behalf from that resident's own self-
+    service booking. Enables FacilitiesBooking.html's My Bookings to
+    show "Unit 9 (booked by Admin)" instead of just "Unit: 9".
+  V1.6.0 (Aug 2026): Fixed "Failed to create booking: Unknown error"
+    when a Quick Create submission genuinely conflicts with an existing
+    booking (confirmed happening without running Check Availability
+    first). Root cause: backend V1.6's conflict rejection returns
+    {success:false, message, conflicts} -- there's no .error field at
+    all -- but the failure handler only ever checked response.error,
+    so a real conflict always fell through to "Unknown error" instead
+    of showing the actual clash. Now shows the conflicting time(s),
+    matching FacilitiesBooking's own conflict messaging. Found and
+    fixed the identical bug in the admin edit save step too.
+  V1.5.0 (Aug 2026): Two fixes raised before installing V1.4.0.
+    - ADMIN_EMAIL was a hardcoded constant (irc.mtceteam@gmail.com) used
+      as the resident-email fallback for genuine admin-only bookings
+      (e.g. Block Time). This assumed whoever operates Calendar Manager
+      has access to that inbox -- not true once a Stage 2 resident takes
+      over manual calendar management. Replaced with currentAdminEmail,
+      captured from the verified session's own email at login. No
+      lookup table needed -- it's simply whoever is actually logged in.
+    - Quick Create's Resident Name field now does a live search against
+      the resident directory (ManagementCentral's getUnitListData --
+      the same data source ComplaintProxyForm already uses for its
+      resident lookup) as the admin types, with a dropdown to select a
+      match and auto-fill Email/Phone/Unit Number. Matches "quick
+      booking" intent -- the admin only needs to know the resident's
+      name, not look up their contact details separately.
+    - While in this area: found and fixed the same "callback_X is not
+      defined" JSONP lifecycle bug fixed in FacilitiesBooking V2.4.0,
+      which had never been ported to this file. Refactored into a
+      shared _jsonpCall() helper used by both the FacilitiesBooking
+      backend calls (callAPI) and the new ManagementCentral calls
+      (callAPI2), so both get the fix and any future one in one place.
+  V1.4.0 (Aug 2026): Fixed a real gap -- every Quick Create booking was
+    hardcoded as residentName: 'Admin Booking', with no way to record
+    who a booking was actually for when the admin submits on a
+    resident's behalf. Added Resident Name / Email / Phone / Unit Number
+    fields to the Book tab. If Resident Name is filled in, that becomes
+    the booking's real resident record (email required alongside it);
+    left blank, the booking falls back to the old Admin Booking
+    placeholder, for genuine admin-only bookings like Block Time (which
+    now explicitly clears these fields, so a resident's details can't
+    accidentally carry over into an unrelated block). Success
+    confirmation now shows who the booking was for when applicable.
+    Also fixed a stray "click Create Booking" message left over from the
+    V1.3.0 button rename to "Submit Booking".
+  V1.3.0 (Aug 2026): Two small consistency fixes.
+    - Book tab's facility selector changed from a plain dropdown to the
+      same clickable icon cards FacilitiesBooking.html uses (Clubhouse/
+      Gazebo/Rec Room), instead of looking like a different, older
+      widget style. Defaults to Clubhouse selected, matching the old
+      dropdown's default. New selectAdminFacility() function; the
+      hidden #adminFacility field it writes to keeps every existing
+      function (createAdminBooking, checkAdminAvailability, etc.)
+      working unchanged.
+    - "Create Booking" button renamed to "Submit Booking", matching
+      FacilitiesBooking.html's button label for the same action.
+  V1.2.0 (Aug 2026): Removed the "smart caching" layer, matching
+    FacilitiesBooking V2.8.0 -- background polling (setupCacheRefresh/
+    loadBookingsSilently), the TTL/staleness comparison inside
+    loadBookings(), and the "Cache: X ago" UI display. Built ahead of an
+    anticipated performance problem tied to a separate BookingDataService
+    that was apparently explored at some point but never went into use --
+    its Apps Script project has since been renamed "Deprecated". Every
+    real call site already always passed forceRefresh=true, so the
+    staleness-check branch had never once been exercised. loadBookings()
+    now simply fetches, every time it's called. No behavioural change
+    from an admin's perspective.
+  V1.1.0 (Aug 2026): Restructured into tabs (Calendar / Book / Manage
+    Bookings / Guidelines), matching FacilitiesBooking.html's nav
+    pattern. Two omissions from the split fixed:
+    - The visual calendar itself was missing entirely -- the original
+      combined file's admin tab shared the same calendar grid residents
+      get, but the split only carried over the management-list content
+      into CalendarManager.html, not the grid. Ported the calendar
+      rendering (month view, day-click detail, navigation) from
+      FacilitiesBooking.html unchanged.
+    - Every remaining rounded panel/card corner (16px/12px/8px/6px)
+      squared to 2px, matching FacilitiesBooking V2.7.0 -- previously
+      only buttons and filter pills had been squared here.
+    Tab naming: "My Bookings" was deliberately NOT reused for the
+    booking-list tab -- for an admin that's everyone's bookings, not
+    the admin's own, so it's labelled "Manage Bookings" instead.
+    "Guidelines" holds admin-specific reference content (Block Time,
+    double-booking prevention, roles, cancel-vs-delete, recurring
+    bookings status) rather than resident facility policy -- different
+    audience, different content, same tab position/name for consistency.
+    No functional changes to booking creation/edit/cancel logic.
+  V1.0.1 (Aug 2026): Styling parity fix. Built from FacilitiesBooking's
+    original V2.0.0 foundation, but FacilitiesBooking has since gone
+    through several rounds of styling refinement (glass Book/My
+    Bookings, squared buttons/filters, Clubhouse colour fix) that never
+    got mirrored back here, so Calendar Manager looked visibly older/
+    different once both were actually side by side. Brought in line:
+    - Buttons and filter pills squared up (border-radius 2px, was 8px/
+      20px), matching FacilitiesBooking's current styling.
+    - Quick Create Booking and Bookings List sections now use the same
+      glass-form-section / glass-input / glass-select treatment as
+      FacilitiesBooking's Book / My Bookings tabs, instead of sitting
+      as plain white cards.
+    - The admin edit form (inside the white booking-detail modal)
+      deliberately kept as regular form-input/form-select, not glass --
+      matches FacilitiesBooking's own edit modal, consistent with the
+      Design System's "dense inputs stay white" rule for modal content.
+    No functional changes -- field IDs and all JS logic unchanged.
+  V1.0.0 (Aug 2026): New file — split out of the original combined
+    FacilitiesBooking.html (V1.0), which mixed resident booking and
+    admin calendar management in one file gated by a shared password.
+    Resident-facing booking now lives in FacilitiesBooking.html V2.0.0
+    (OTP-gated, no admin functions). This file carries the admin side:
+    - VerificationModal (OTP) + role check: Calendar-Manager or
+      Developer roleTag required. Matches the ComplaintsManager /
+      DisputesManager pattern exactly.
+    - Quick-create booking, block-time convenience prefill, facility/
+      status filtered booking list grouped by facility, cancel any
+      booking, admin edit of any booking.
+    - Admin edit rebuilt to use the real updateBooking backend action.
+      The old admin edit function (in the original combined file)
+      faked an edit by cancelling the original booking and creating a
+      brand new one — residents' own self-edit already used the real
+      updateBooking action correctly; this brings admin edit in line
+      with that, rather than carrying the hack forward.
+    - Dropped: the "Delete" button for cancelled/past bookings, which
+      called a deleteBooking backend action that has never existed
+      (always returned "Invalid action"). No backend change was
+      warranted just to add permanent deletion; cancelled bookings
+      stay visible for audit purposes, same as everywhere else in
+      this system.
+    - Dropped: "Recurring Event" button, which was a literal
+      alert('to be implemented') stub with no real functionality.
+    - Migrated styling to Design System v2.4.
+
+AUTHENTICATION:
+  VerificationModal (OTP), sessionKey: portalAdminVerified (shared with
+  AdminPortal and all other admin modules -- see V2.0.2).
+  ALLOWED_ROLES: Calendar-Manager, Developer. Denied view shown for
+  verified users without either role tag.
+
+SYSTEM CONNECTIONS:
+  Backend API: FacilitiesBooking backend (JSONP, currently V1.4) —
+    getBookings, createBooking, cancelBooking, updateBooking,
+    checkAvailability, createRecurringBooking, cancelSeries,
+    testConnection
+  URL Parameters: none
+
+PRIMARY FEATURES:
+  Quick-create booking (incl. block-time prefill, recurring series),
+  facility/status filtered booking list, view booking detail, edit any
+  booking, cancel any booking, cancel remaining series.
+
+TECHNICAL:
+  Technology: HTML5 + CSS3 + Vanilla JavaScript
+  API Protocol: JSONP
+  Design System: Lake Illawong Unified Design System v2.4
+  Hosting: Netlify
+=====================================================================
+-->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<!-- TRIAL COPY of CalendarManager.html using lake.css + theme.js. CalendarManagerTheme V1.0.0 (27 Dec 2026). LIVE backend: bookings, changes and cancellations are real. The live page is unchanged. -->
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Calendar Manager - Lake Illawong</title>
+<script src="ApiClient.js"></script>
+<script src="VerificationModal.js"></script>
+<link rel="stylesheet" href="lake.css">
+<script src="theme.js"></script>
+<style>
+    /* Only what is special to Calendar Manager. Everything else is in lake.css. */
+    :root {
+        --glass-bg: var(--lake-glass); --glass-bg-hover: rgba(255,255,255,0.12); --glass-bg-strong: var(--lake-glass-strong);
+        --glass-border: var(--lake-line); --glass-border-hover: var(--lake-line-hover); --glass-blur: var(--lake-blur);
+        --glass-text: var(--lake-text); --glass-text-muted: var(--lake-muted); --glass-text-subtle: var(--lake-subtle);
+        --facility-clubhouse: #2dd4bf; --facility-gazebo: #d12360; --facility-recroom: #f6bf26;
+    }
+
+    .header { margin-bottom: 0; }
+    .header-divider { margin: 0 0 20px; }
+    a.btn-back-glass { text-decoration: none; }
+
+    .denied-container { display: flex; justify-content: center; align-items: center; min-height: 100vh; padding: 20px; }
+    .denied-card { width: 100%; max-width: 480px; padding: 50px 40px; text-align: center; background: var(--lake-glass); border: 1px solid rgba(239,68,68,0.4); border-radius: var(--lake-radius); }
+    .denied-icon { font-size: 3.5rem; margin-bottom: 20px; }
+    .denied-title { font-size: 1.8rem; font-weight: 700; margin-bottom: 16px; }
+    .denied-detail { margin-bottom: 20px; padding: 14px 16px; font-size: 0.875rem; text-align: left; background: rgba(239,68,68,0.15); border: 1px solid rgba(239,68,68,0.4); border-radius: var(--lake-radius); }
+    .denied-msg { margin-bottom: 28px; font-size: 0.875rem; color: var(--lake-muted); }
+    .denied-card button { margin-bottom: 12px; }
+
+    .message { display: none; position: relative; margin-bottom: 20px; padding: 16px 40px 16px 16px; font-size: 0.9rem; border-left: 4px solid; border-radius: var(--lake-radius); }
+    .message-success { background: #d1fae5; border-left-color: #10b981; color: #166534; }
+    .message-error   { background: #fee2e2; border-left-color: #ef4444; color: #b91c1c; }
+    .message-warning { background: #fef3c7; border-left-color: #f59e0b; color: #92400e; }
+    .message-info    { background: #dbeafe; border-left-color: #3b82f6; color: #1e40af; }
+    .message-close-btn { position: absolute; top: 10px; right: 12px; background: none; border: none; font-size: 20px; cursor: pointer; color: inherit; opacity: 0.6; }
+
+    .form-section { margin-bottom: 20px; padding: 24px; background: #fff; color: var(--lake-ink); border-radius: var(--lake-radius); }
+    .form-title { margin-bottom: 16px; font-size: 1.2rem; font-weight: 700; }
+    .form-group { margin-bottom: 16px; }
+    .form-label.required::after { content: ' *'; color: #ef4444; }
+    .required.form-label { color: var(--lake-ink); }
+    .glass-input, .glass-select { width: 100%; min-width: 0; font-size: 1rem; }
+    .glass-input[type="date"], .glass-input[type="time"] { color-scheme: dark; }
+    .glass-form-section { background: var(--lake-glass); color: var(--lake-text); border: 1px solid var(--lake-line); }
+    .glass-form-section .form-label { color: var(--lake-text); }
+
+    .btn-full { width: 100%; }
+    .btn-small { min-height: 36px; padding: 6px 14px; font-size: 0.85rem; }
+    .btn-group { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 16px; }
+
+    .facility-options { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-bottom: 4px; }
+    .facility-option { padding: 16px 8px; text-align: center; cursor: pointer; background: var(--lake-glass); border: 1px solid var(--lake-line); border-radius: var(--lake-radius); }
+    .facility-option:hover { background: var(--glass-bg-hover); border-color: var(--lake-line-hover); }
+    .facility-option.selected.clubhouse { border-color: var(--facility-clubhouse); background: rgba(45,212,191,0.25); }
+    .facility-option.selected.gazebo { border-color: var(--facility-gazebo); background: rgba(209,35,96,0.25); }
+    .facility-option.selected.recroom { border-color: var(--facility-recroom); background: rgba(246,191,42,0.25); }
+
+    .facility-filters, .filters { margin-bottom: 16px; }
+    .facility-filter { display: flex; align-items: center; gap: 6px; }
+    .facility-filter.clubhouse.active { background: var(--facility-clubhouse); border-color: var(--facility-clubhouse); color: #0f172a; }
+    .facility-filter.gazebo.active { background: var(--facility-gazebo); border-color: var(--facility-gazebo); color: #fff; }
+    .facility-filter.recroom.active { background: var(--facility-recroom); border-color: var(--facility-recroom); color: #0f172a; }
+
+    /* ===== BOOKING CARDS ===== */
+    .booking-card {
+        color: var(--lake-ink); background: white; border: 1px solid var(--lake-edge); border-left: 4px solid var(--facility-clubhouse);
+        border-radius: 2px; padding: 14px 16px; margin-bottom: 10px; cursor: pointer; transition: all 0.2s;
+    }
+    .booking-card:hover { box-shadow: 0 2px 8px rgba(0,0,0,0.1); transform: translateY(-1px); }
+    .booking-card.gazebo { border-left-color: var(--facility-gazebo); }
+    .booking-card.recroom { border-left-color: var(--facility-recroom); }
+    .booking-card.cancelled { opacity: 0.6; }
+    .booking-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; gap: 8px; }
+    .booking-title { font-weight: 600; font-size: 0.95rem; }
+    .booking-status { font-size: 0.7rem; font-weight: 700; padding: 3px 8px; border-radius: var(--lake-pill); text-transform: uppercase; white-space: nowrap; }
+    .status-confirmed { background: #d1fae5; color: #166534; }
+    .status-cancelled { background: #fee2e2; color: #dc2626; }
+    .status-past { background: #f1f5f9; color: #64748b; }
+    .booking-details { font-size: 0.85rem; color: #64748b; }
+    /* V1.9.0 */
+    .series-tag {
+        display: inline-block; background: #dbeafe; color: #1e40af;
+        font-size: 0.72rem; font-weight: 600; padding: 2px 8px; border-radius: 2px;
+        margin-left: 4px; vertical-align: middle;
+    }
+
+    /* ===== ADMIN CHECK RESULT ===== */
+    .admin-check-result { margin-top: 10px; }
+
+    /* ===== RESIDENT LOOKUP (Book tab — V1.5.0) ===== */
+    .resident-lookup-wrap { position: relative; }
+    .resident-lookup-results {
+        display: none; position: absolute; top: 100%; left: 0; right: 0; z-index: 50;
+        background: #1e3a8a; border: 1px solid var(--glass-border-hover); border-radius: 2px;
+        max-height: 220px; overflow-y: auto; margin-top: 4px; box-shadow: 0 8px 20px rgba(0,0,0,0.3);
+    }
+    .resident-lookup-results.active { display: block; }
+    .resident-lookup-item {
+        padding: 10px 14px; cursor: pointer; color: white; font-size: 0.9rem;
+        display: flex; justify-content: space-between; align-items: center; gap: 10px;
+    }
+    .resident-lookup-item:hover { background: rgba(255,255,255,0.12); }
+    .resident-lookup-item .unit-tag { font-size: 0.75rem; color: var(--glass-text-subtle); white-space: nowrap; }
+    .resident-lookup-empty { padding: 10px 14px; color: var(--glass-text-subtle); font-size: 0.85rem; font-style: italic; }
+    .admin-check-error, .admin-check-conflict { background: #fee2e2; color: #721c24; padding: 12px; border-radius: 2px; }
+    .admin-check-available { background: #d1fae5; color: #155724; padding: 12px; border-radius: 2px; }
+
+    .resident-lookup-wrap { position: relative; }
+    .resident-lookup-results { display: none; position: absolute; top: 100%; left: 0; right: 0; z-index: 50; max-height: 220px; margin-top: 4px; overflow-y: auto; background: var(--theme-bg-2, #1e3a8a); border: 1px solid var(--lake-line-hover); border-radius: var(--lake-radius); box-shadow: 0 8px 20px rgba(0,0,0,0.3); }
+    .resident-lookup-results.active { display: block; }
+    .resident-lookup-item { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 10px 14px; font-size: 0.9rem; cursor: pointer; }
+    .resident-lookup-item:hover { background: var(--glass-bg-hover); }
+    .resident-lookup-empty { padding: 10px 14px; font-size: 0.85rem; font-style: italic; color: var(--lake-muted); }
+    .admin-check-result { margin-top: 10px; }
+    .admin-check-error, .admin-check-conflict { padding: 12px; background: #fee2e2; color: #721c24; border-radius: var(--lake-radius); }
+    .admin-check-available { padding: 12px; background: #d1fae5; color: #155724; border-radius: var(--lake-radius); }
+    .admin-check-result > div[style] { color: var(--lake-muted) !important; }
+    #adminBookingsByFacility > p { color: var(--lake-muted) !important; }
+
+    .modal { display: none; position: fixed; inset: 0; z-index: 1000; align-items: center; justify-content: center; padding: 20px; background: rgba(0,0,0,0.5); }
+    .modal.active { display: flex; }
+    .modal-header { position: sticky; top: 0; z-index: 10; }
+    .modal-body { color: var(--lake-ink); }
+    .success-modal-overlay { position: fixed; inset: 0; z-index: 2100; display: flex; align-items: center; justify-content: center; padding: 20px; background: rgba(0,0,0,0.6); }
+    .success-modal-content { width: 100%; max-width: 480px; max-height: 90vh; overflow-y: auto; padding: 36px 32px; text-align: center; background: #fff; color: var(--lake-ink); border-radius: var(--lake-radius); box-shadow: 0 20px 60px rgba(0,0,0,0.3); }
+
+    .loading-overlay { display: none; position: fixed; inset: 0; z-index: 3000; align-items: center; justify-content: center; flex-direction: column; background: rgba(255,255,255,0.95); }
+    .loading-overlay.active { display: flex; }
+    .loading-overlay .loading-spinner { border-color: #e5e7eb; border-top-color: var(--theme-bg-1, #1e40af); margin-bottom: 16px; }
+    .loading-text { font-weight: 500; color: #1e293b; }
+
+    .nav-tabs .tab-btn { flex: 1; min-width: 100px; }
+    .tab-content { display: none; }
+    .tab-content.active { display: block; }
+
+    .calendar-section {
+        background: var(--glass-bg);
+        backdrop-filter: var(--glass-blur);
+        border: 1px solid var(--glass-border);
+        border-radius: 2px;
+        padding: 20px;
+        color: var(--glass-text);
+    }
+    .calendar-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; flex-wrap: wrap; gap: 12px; }
+    .calendar-nav { display: flex; align-items: center; gap: 16px; }
+    .calendar-nav-btn {
+        background: var(--glass-bg); border: 1px solid var(--glass-border); color: white;
+        width: 36px; height: 36px; border-radius: 2px; font-size: 1.2rem; cursor: pointer;
+    }
+    .calendar-nav-btn:hover { background: var(--glass-bg-strong); }
+    .calendar-title { font-size: 1.2rem; font-weight: 700; min-width: 160px; text-align: center; }
+    .calendar-actions { display: flex; gap: 8px; align-items: center; }
+    /* V2.0.0: Week/Month view toggle -- glass-pill styling scoped to
+       .calendar-section since the base .filter/.facility-filter rule is
+       styled for a white card background (Manage Bookings), not the
+       glass calendar panel. Mirrors .glass-form-section .filter's look
+       rather than introducing a new visual style. */
+    .view-toggle { display: flex; gap: 4px; background: var(--glass-bg); border: 1px solid var(--glass-border); border-radius: 2px; padding: 3px; }
+    .view-toggle-btn {
+        background: transparent; border: none; color: var(--glass-text-muted);
+        padding: 6px 14px; border-radius: 2px; font-size: 0.8rem; font-weight: 600;
+        cursor: pointer; transition: all 0.2s;
+    }
+    .view-toggle-btn:hover { color: white; }
+    .view-toggle-btn.active { background: var(--glass-bg-strong); color: white; }
+
+    .week-days {
+        display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px;
+        margin-bottom: 4px; text-align: center; font-size: 0.75rem; font-weight: 600;
+        color: var(--glass-text-muted); text-transform: uppercase;
+    }
+    .days-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
+    /* V2.0.0: week view has 7 cells instead of up to 42, so each gets much
+       more room -- taller cells means updateCalendarEvents() can also show
+       more bookings per day before truncating to "+N more". */
+    .days-grid.week-view .day-cell { min-height: 160px; }
+    .day-cell {
+        background: rgba(255,255,255,0.04); border: 1px solid var(--glass-border);
+        border-radius: 2px; min-height: 70px; padding: 6px; cursor: pointer; transition: all 0.2s;
+    }
+    .day-cell:hover { background: var(--glass-bg-hover); }
+    .day-cell.other-month { opacity: 0.35; }
+    .day-cell.today { border-color: #10b981; border-width: 2px; }
+    .day-number { font-size: 0.8rem; font-weight: 600; margin-bottom: 4px; }
+    .day-events-list { display: flex; flex-direction: column; gap: 2px; }
+    .day-event-item { display: flex; align-items: center; gap: 4px; font-size: 0.65rem; color: var(--glass-text-muted); overflow: hidden; }
+    .event-time { flex-shrink: 0; }
+    .event-dot { width: 6px; height: 6px; border-radius: 50%; flex-shrink: 0; }
+    .event-dot.clubhouse { background: var(--facility-clubhouse); }
+    .event-dot.gazebo { background: var(--facility-gazebo); }
+    .event-dot.recroom { background: var(--facility-recroom); }
+    .event-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+    .view-toggle-btn.active { background: #fff; color: var(--theme-bg-1, #1e40af); }
+    .guideline-section { border: 1px solid var(--lake-edge); background: white; border-radius: 2px; padding: 24px; margin-bottom: 20px; box-shadow: 0 2px 8px rgba(0,0,0,0.08); }
+    .guideline-heading { color: var(--theme-bg-1, #1e40af); font-size: 1.3rem; margin-bottom: 14px; padding-bottom: 10px; border-bottom: 2px solid var(--lake-edge); }
+    .guideline-content { color: #333; line-height: 1.7; }
+    .guideline-content p { margin-bottom: 10px; }
+    .guideline-content ol, .guideline-content ul { margin-left: 22px; margin-bottom: 14px; }
+    .guideline-content li { margin-bottom: 6px; }
+    .guideline-content strong { color: var(--theme-bg-1, #1e40af); font-weight: 600; }
+    .policy-item { background: #fef3c7; padding: 14px; border-radius: 2px; margin-bottom: 14px; border-left: 4px solid #f59e0b; }
+    .policy-item strong { color: #92400e; font-size: 1rem; display: block; margin-bottom: 6px; }
+    .policy-item p { margin: 0; color: #333; }
+
+    @media (max-width: 600px) {
+        .day-cell { min-height: 44px; }
+        .day-events-list { align-items: center; }
+        .days-grid.week-view .day-cell { min-height: 90px; }
+    }
+    @media (max-width: 768px) {
+        .form-section { padding: 16px; }
+        .facility-options { grid-template-columns: 1fr; }
+        .nav-tabs .tab-btn { flex: 1 1 40%; }
+        .filter-buttons { flex-direction: row; }
+    }
+</style>
+</head>
+<body>
+
+<!-- ACCESS DENIED SCREEN -->
+<div id="deniedView" class="denied-container hidden">
+    <div class="denied-card">
+        <div class="denied-icon">&#128683;</div>
+        <div class="denied-title">Access Denied</div>
+        <div class="denied-detail">
+            Your account does not have the <strong>Calendar-Manager</strong> roleTag required for this module.<br><br>
+            Verified as: <strong id="deniedName">&mdash;</strong><br>
+            Assigned roles: <strong id="deniedRoles">None</strong>
+        </div>
+        <div class="denied-msg">Contact the system administrator to discuss access requirements</div>
+        <button class="btn-reverify glass-btn btn-block" onclick="reVerify()">&#128260; Try a Different Account</button>
+        <button class="glass-btn btn-block" onclick="window.location.href=PORTAL_PAGE">&#8592; Back to Portal</button>
+    </div>
+</div>
+
+<div class="container" id="mainContent" style="display:none;">
+
+    <div class="header">
+        <div class="header-content">
+            <img src="logo.png" alt="Lake Illawong Logo" class="logo-image">
+            <div class="header-text">
+                <h1 class="header-title">Calendar Manager</h1>
+                <p class="header-subtitle">Manage Clubhouse, Gazebo, and Rec Room bookings</p>
+            </div>
+        </div>
+    </div>
+    <div class="header-divider"></div>
+
+    <a href="AdminPortal.html" class="btn-back-glass" data-portal-back onclick="window.location.href=PORTAL_PAGE; return false;">&#8592; Back to Portal</a>
+
+    <div class="nav-tabs">
+        <button class="nav-tab tab-btn active" data-tab="calendar" onclick="showTab('calendar')">Calendar</button>
+        <button class="nav-tab tab-btn" data-tab="book" onclick="showTab('book')">Book</button>
+        <button class="nav-tab tab-btn" data-tab="managebookings" onclick="showTab('managebookings')">Manage Bookings</button>
+        <button class="nav-tab tab-btn" data-tab="guidelines" onclick="showTab('guidelines')">Guidelines</button>
+    </div>
+
+    <div id="message" class="message"></div>
+
+    <!-- Calendar Tab -->
+    <div id="calendar-tab" class="tab-content active">
+        <div class="calendar-section">
+            <div class="calendar-header">
+                <div class="calendar-nav">
+                    <button class="calendar-nav-btn" onclick="previousMonth()">&#8249;</button>
+                    <div class="calendar-title" id="monthTitle">December 2025</div>
+                    <button class="calendar-nav-btn" onclick="nextMonth()">&#8250;</button>
+                </div>
+                <div class="calendar-actions">
+                    <div class="view-toggle">
+                        <button class="view-toggle-btn" id="viewToggleWeek" onclick="setCalendarView('week')">Week</button>
+                        <button class="view-toggle-btn active" id="viewToggleMonth" onclick="setCalendarView('month')">Month</button>
+                    </div>
+                    <button class="glass-btn btn-small" onclick="goToToday()">Today</button>
+                    <button class="glass-btn btn-small" onclick="loadBookings(true)"><span id="refreshIcon">&#128260;</span> Refresh</button>
+                </div>
+            </div>
+            <div class="week-days">
+                <div>Sun</div><div>Mon</div><div>Tue</div><div>Wed</div><div>Thu</div><div>Fri</div><div>Sat</div>
+            </div>
+            <div class="days-grid" id="daysGrid"></div>
+        </div>
+    </div>
+
+    <!-- Book Tab (Quick Create) -->
+    <div id="book-tab" class="tab-content">
+        <div class="form-section glass-form-section">
+            <div class="form-title">Quick Create Booking</div>
+            <div class="form-group">
+                <label class="form-label">Facility</label>
+                <div class="facility-options">
+                    <div class="facility-option clubhouse selected" onclick="selectAdminFacility(this, 'Clubhouse')">
+                        <div style="font-size: 22px; margin-bottom: 4px;">&#127968;</div>
+                        <div style="font-weight: 500;">Clubhouse</div>
+                    </div>
+                    <div class="facility-option gazebo" onclick="selectAdminFacility(this, 'Gazebo')">
+                        <div style="font-size: 22px; margin-bottom: 4px;">&#127795;</div>
+                        <div style="font-weight: 500;">Gazebo</div>
+                    </div>
+                    <div class="facility-option recroom" onclick="selectAdminFacility(this, 'Rec Room')">
+                        <div style="font-size: 22px; margin-bottom: 4px;">&#127918;</div>
+                        <div style="font-weight: 500;">Rec Room</div>
+                    </div>
+                </div>
+                <input type="hidden" id="adminFacility" value="Clubhouse">
+            </div>
+            <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin-bottom: 12px;">
+                <div class="form-group">
+                    <label class="form-label">Event Name</label>
+                    <input type="text" class="glass-input" id="adminEventName" placeholder="e.g., Maintenance">
+                </div>
+            </div>
+            <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin-bottom: 4px;">
+                <div class="form-group">
+                    <label class="form-label">Date</label>
+                    <input type="date" class="glass-input" id="adminDate">
+                </div>
+                <div class="form-group">
+                    <label class="form-label">Start Time</label>
+                    <input type="time" class="glass-input" id="adminStartTime" value="14:00">
+                </div>
+                <div class="form-group">
+                    <label class="form-label">End Time</label>
+                    <input type="time" class="glass-input" id="adminEndTime" value="16:00">
+                </div>
+            </div>
+            <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin-bottom: 4px;">
+                <div class="form-group resident-lookup-wrap">
+                    <label class="form-label">Resident Name</label>
+                    <input type="text" class="glass-input" id="adminResidentName" placeholder="Start typing to search, or leave blank for an admin-only block" autocomplete="off">
+                    <div id="residentLookupResults" class="resident-lookup-results"></div>
+                </div>
+                <div class="form-group">
+                    <label class="form-label">Unit Number</label>
+                    <input type="text" class="glass-input" id="adminUnitNumber" placeholder="e.g., 12">
+                </div>
+            </div>
+            <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin-bottom: 12px;">
+                <div class="form-group">
+                    <label class="form-label">Resident Email</label>
+                    <input type="email" class="glass-input" id="adminResidentEmail" placeholder="resident@example.com">
+                </div>
+                <div class="form-group">
+                    <label class="form-label">Resident Phone</label>
+                    <input type="tel" class="glass-input" id="adminResidentPhone" placeholder="e.g., 0412 345 678">
+                </div>
+            </div>
+            <p style="color: var(--glass-text-muted); font-size: 0.8rem; margin: -8px 0 12px;">
+                Booking on behalf of a resident? Start typing their name and select
+                them to fill in their details automatically. Provide at least one of
+                email or phone for them (not necessarily both). Leave Resident Name
+                blank for a genuine admin-only booking (e.g. Block Time for
+                maintenance/cleaning).
+            </p>
+            <!-- V1.9.0: recurring booking. Date/Start Time/End Time above are
+                 reused as the first occurrence's date and time-of-day for every
+                 occurrence in the series -- only Pattern and End Date are new. -->
+            <div class="form-group" style="margin-bottom: 4px;">
+                <label style="display: flex; align-items: center; gap: 8px; cursor: pointer; color: var(--glass-text); font-size: 0.9rem;">
+                    <input type="checkbox" id="adminRecurringToggle" onchange="toggleRecurringOptions()">
+                    Make this a recurring booking
+                </label>
+            </div>
+            <div id="adminRecurringOptions" class="hidden" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin-bottom: 12px;">
+                <div class="form-group">
+                    <label class="form-label">Repeats</label>
+                    <select class="glass-select" id="adminRecurringPattern">
+                        <option value="weekly">Weekly</option>
+                        <option value="fortnightly">Fortnightly</option>
+                        <option value="monthly">Monthly (same weekday of month)</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label class="form-label">Until (inclusive)</label>
+                    <input type="date" class="glass-input" id="adminRecurringEndDate">
+                </div>
+            </div>
+            <p id="adminRecurringHint" class="hidden" style="color: var(--glass-text-muted); font-size: 0.8rem; margin: -8px 0 12px;">
+                Uses the Date/Start Time/End Time above for the first occurrence and
+                every one after it. Any occurrence that conflicts with an existing
+                booking is skipped, not rejected -- you'll get a summary of what was
+                created and what was skipped. Up to 52 occurrences per series.
+            </p>
+            <div class="btn-group">
+                <button class="glass-btn" onclick="clearAdminForm()">Clear</button>
+                <button class="btn btn-success" onclick="createAdminBooking()">Submit Booking</button>
+                <button class="glass-btn" onclick="checkAdminAvailability()">Check Availability</button>
+                <button class="btn btn-warning" onclick="showBlockTimeModal()">&#9940; Block Time</button>
+                <button class="glass-btn" onclick="refreshAdminData()">&#128260; Refresh All</button>
+            </div>
+            <div id="adminCheckResult" class="admin-check-result"></div>
+        </div>
+    </div>
+
+    <!-- Manage Bookings Tab -->
+    <div id="managebookings-tab" class="tab-content">
+        <div class="form-section glass-form-section">
+            <div class="facility-filters filter-buttons">
+                <button class="facility-filter clubhouse filter-btn active" onclick="setAdminFacilityFilter('Clubhouse')"><span>&#127968;</span> Clubhouse</button>
+                <button class="facility-filter gazebo filter-btn" onclick="setAdminFacilityFilter('Gazebo')"><span>&#127795;</span> Gazebo</button>
+                <button class="facility-filter recroom filter-btn" onclick="setAdminFacilityFilter('Rec Room')"><span>&#127918;</span> Rec Room</button>
+                <button class="facility-filter filter-btn active" onclick="setAdminFacilityFilter('all')"><span>&#128203;</span> All</button>
+            </div>
+            <div class="filters filter-buttons">
+                <button class="filter filter-btn active" onclick="setAdminFilter('upcoming')">Upcoming</button>
+                <button class="filter filter-btn" onclick="setAdminFilter('past')">Past</button>
+                <button class="filter filter-btn" onclick="setAdminFilter('cancelled')">Cancelled</button>
+                <button class="filter filter-btn" onclick="setAdminFilter('all')">All</button>
+            </div>
+            <div id="adminBookingsByFacility"></div>
+        </div>
+    </div>
+
+    <!-- Guidelines Tab (admin-specific reference, not resident policy content) -->
+    <div id="guidelines-tab" class="tab-content">
+        <div class="form-section" style="max-width: 900px; margin: 0 auto;">
+            <div class="form-title">&#128203; Calendar Manager — Admin Reference</div>
+
+            <div class="guideline-section">
+                <h3 class="guideline-heading">&#9940; Block Time</h3>
+                <div class="guideline-content">
+                    <p>Pre-fills the Book tab with a full-day placeholder (8:00 AM &ndash; 10:00 PM,
+                    titled "BLOCKED: Maintenance/Cleaning") for the selected facility. Review and
+                    adjust the date/time/title before clicking <strong>Create Booking</strong> — it
+                    doesn't create anything on its own, it's a convenience starting point, same as
+                    any other booking once created.</p>
+                </div>
+            </div>
+
+            <div class="guideline-section">
+                <h3 class="guideline-heading">&#9888;&#65039; Double-Booking Prevention</h3>
+                <div class="guideline-content">
+                    <p>The backend rejects any create or edit that overlaps an existing active
+                    booking for that facility — this is enforced server-side (FacilitiesBooking
+                    backend V1.6+), not just a warning. <strong>Check Availability</strong> on the
+                    Book tab is a preview of that same check; you don't need to run it separately
+                    before creating, but it can save a round trip if you suspect a clash.</p>
+                    <div class="policy-item">
+                        <strong>Editing a booking's own time</strong>
+                        <p>Won't falsely conflict with itself — the backend excludes the booking
+                        being edited from its own conflict check.</p>
+                    </div>
+                </div>
+            </div>
+
+            <div class="guideline-section">
+                <h3 class="guideline-heading">&#128100; Roles</h3>
+                <div class="guideline-content">
+                    <p>Access requires the <strong>Calendar-Manager</strong> or <strong>Developer</strong>
+                    roleTag, verified via OTP. Calendar-Manager is a standalone role — assign it to
+                    anyone who needs to manage facility bookings; it doesn't carry any Board/Admin
+                    access on its own.</p>
+                </div>
+            </div>
+
+            <div class="guideline-section">
+                <h3 class="guideline-heading">&#128683; Cancel vs. Delete</h3>
+                <div class="guideline-content">
+                    <p>Cancelling a booking marks it <strong>Cancelled</strong> and removes it from
+                    the facility calendar, but keeps the record for audit purposes — it stays
+                    visible under the "Cancelled" filter on Manage Bookings. There's no permanent
+                    delete function; this matches how records are retained elsewhere in the system.</p>
+                </div>
+            </div>
+
+            <div class="guideline-section">
+                <h3 class="guideline-heading">&#128197; Recurring Bookings</h3>
+                <div class="guideline-content">
+                    <p>Available from the Book tab — tick "Make this a recurring booking" to reveal
+                    Pattern (Weekly / Fortnightly / Monthly) and an end date. The Date/Start Time/End
+                    Time fields above are used for every occurrence. Admin-only: residents can't
+                    create a recurring booking themselves.</p>
+                    <div class="policy-item">
+                        <strong>Conflicts skip, they don't block the series</strong>
+                        <p>If an occurrence clashes with an existing booking, that date is skipped and
+                        the rest of the series is still created — you'll see a summary of what was
+                        confirmed and what was skipped, right after submitting.</p>
+                    </div>
+                    <div class="policy-item">
+                        <strong>Cancelling a series</strong>
+                        <p>Open any occurrence's detail (Manage Bookings) and use "Cancel Remaining
+                        Series" — this cancels every not-yet-cancelled occurrence from today onward.
+                        Occurrences that have already happened are kept for record, same as any
+                        regular cancel.</p>
+                    </div>
+                    <div class="policy-item">
+                        <strong>Series length</strong>
+                        <p>Capped at 52 occurrences per series as a sanity check against a mis-set end
+                        date. A genuine need beyond that can be entered as two series.</p>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+</div><!-- /mainContent -->
+
+<!-- Day Modal -->
+<div class="modal" id="dayModal">
+    <div class="modal-content">
+        <div class="modal-header">
+            <div class="modal-title" id="dayModalTitle">Date</div>
+            <button class="modal-close" onclick="closeDayModal()">&times;</button>
+        </div>
+        <div class="modal-body" id="dayModalEvents"></div>
+    </div>
+</div>
+
+
+<!-- Booking Details Modal -->
+<div class="modal" id="bookingModal">
+    <div class="modal-content">
+        <div class="modal-header">
+            <div class="modal-title">Booking Details</div>
+            <button class="modal-close" onclick="closeBookingModal()">&times;</button>
+        </div>
+        <div class="modal-body" id="bookingModalContent"></div>
+    </div>
+</div>
+
+<!-- Loading -->
+<div id="loading" class="loading-overlay">
+    <div class="loading-spinner"></div>
+    <div class="loading-text" id="loadingText">Loading...</div>
+</div>
+
+<script>
+// ===== CONFIGURATION =====
+const IN_OPERATIONS = new URLSearchParams(window.location.search).get('portal') === 'operations';
+    const PORTAL_PAGE = IN_OPERATIONS ? 'OperationsPortal.html' : 'AdminPortal.html';
+const CONFIG = {
+    BACKEND_URL: 'https://script.google.com/macros/s/AKfycbwHwXWJdSpRP6j3CJVDWSZ_n6vEBjEhpA9wZv1AunaGsCfKPBaIGnzrexJe_8asf6PF/exec',
+    MGMT_CENTRAL_URL: 'https://script.google.com/macros/s/AKfycbzVF25ss7kEmhE42Sf-i_vpLIL1FpTe2AjNeb0b8MqP_eBXAxV9ghWcuwe25hdEuqBFjw/exec',
+    // V2.0.2: was 'calendarManagerVerified' -- a module-specific key that
+    // didn't match AdminPortal's own session key ('portalAdminVerified'),
+    // so an admin who'd already verified in AdminPortal moments earlier
+    // was re-prompted here anyway, unlike every other admin module
+    // (ComplaintsManager, DocumentLibraryManager, etc.), which all share
+    // AdminPortal's key for exactly this reason. Role gating (ALLOWED_ROLES
+    // below, checked in handleVerificationSuccess()) is unaffected -- it
+    // only reads userData.roleTags, never the session key name itself.
+    SESSION_KEY: IN_OPERATIONS ? 'portalOperationsVerified' : 'portalAdminVerified',
+    ALLOWED_ROLES: ['Calendar-Manager', 'Developer']
+};
+const BACKEND_URL = CONFIG.BACKEND_URL;
+// V1.5.0: ADMIN_EMAIL is no longer a hardcoded constant -- it's whoever is
+// actually verified and using this module right now, captured in
+// handleVerificationSuccess(). The old hardcoded irc.mtceteam@gmail.com
+// assumed whoever operates Calendar Manager has access to that inbox,
+// which won't be true once a Stage 2 resident takes over manual calendar
+// management -- she has no access to that address.
+let currentAdminEmail = '';
+
+// ===== RESIDENT DIRECTORY (V1.5.0) =====
+let allResidents = [];
+
+function loadResidentList() {
+    callAPI2(CONFIG.MGMT_CENTRAL_URL, 'getUnitListData', {}, function (response) {
+        if (response && response.success && response.residents) {
+            allResidents = response.residents;
+        }
+    }, { silent: true });
+}
+
+// ===== CACHE STATE =====
+// V1.2.0: simplified, matching FacilitiesBooking V2.8.0. The background
+// polling and TTL/staleness-check machinery below was solving for a
+// performance problem tied to a separate BookingDataService that was
+// apparently explored at some point but never went into use -- its Apps
+// Script project has since been renamed "Deprecated". Every real call
+// site already always passed forceRefresh=true, so the staleness check
+// had never once been exercised. Kept: cacheLastUpdated (harmless to
+// retain) and isCacheLoading (a simple in-flight-request guard).
+let cacheLastUpdated = 0;
+let isCacheLoading = false;
+
+// ===== GLOBAL STATE =====
+let allBookings = [];
+let eventsByDate = {};
+let adminFilter = 'upcoming';
+let adminFacilityFilter = 'all';
+let currentTab = 'calendar';
+let currentDate = new Date();
+let currentMonth = currentDate.getMonth();
+let currentYear = currentDate.getFullYear();
+// V2.0.0: Week/Month calendar view switcher. currentWeekStart is always
+// normalized to that week's Sunday, midnight.
+let currentCalendarView = 'month';
+let currentWeekStart = getWeekStart(currentDate);
+
+// ===== VERIFICATION =====
+document.addEventListener('DOMContentLoaded', function () {
+        if (IN_OPERATIONS) document.querySelectorAll('[data-portal-back]').forEach(function (el) { el.textContent = '\u2190 Back to Portal'; });
+    const alreadyVerified = VerificationModal.init({
+        moduleName: 'Calendar Manager',
+        moduleIcon: '\u{1F4C5}',
+        sessionKey: CONFIG.SESSION_KEY,
+        onSuccess: handleVerificationSuccess
+    });
+    if (!alreadyVerified) VerificationModal.show();
+});
+
+function handleVerificationSuccess(userData) {
+    const roles = userData.roleTags || [];
+    const hasAccess = VerificationModal.checkAccess(CONFIG.ALLOWED_ROLES).ok;
+
+    if (!hasAccess) {
+        document.getElementById('deniedName').textContent = userData.name || 'Unknown';
+        document.getElementById('deniedRoles').textContent = roles.join(', ') || 'None';
+        document.getElementById('deniedView').classList.remove('hidden');
+        return;
+    }
+
+    document.getElementById('mainContent').style.display = '';
+
+    // V1.5.0: use the verified admin's own email as the fallback for
+    // genuine admin-only bookings (e.g. Block Time), instead of a
+    // hardcoded address that whoever is actually operating this module
+    // might not have access to.
+    currentAdminEmail = userData.email || '';
+
+    const tomorrow = new Date();
+    tomorrow.setDate(tomorrow.getDate() + 1);
+    document.getElementById('adminDate').valueAsDate = tomorrow;
+
+    renderCalendar();
+    loadBookings(true);
+    loadResidentList();
+    setupResidentLookup();
+}
+
+// ===== TABS =====
+function showTab(tabName) {
+    currentTab = tabName;
+
+    document.querySelectorAll('.tab-content').forEach(tab => tab.classList.remove('active'));
+    document.querySelectorAll('.nav-tab').forEach(btn => btn.classList.remove('active'));
+
+    const selectedTab = document.getElementById(tabName + '-tab');
+    if (selectedTab) selectedTab.classList.add('active');
+
+    const correctButton = document.querySelector(`.nav-tab[data-tab="${tabName}"]`);
+    if (correctButton) correctButton.classList.add('active');
+
+    if (tabName === 'calendar' || tabName === 'managebookings') {
+        loadBookings(true);
+    }
+}
+
+// V2.0.0: these three keep their original names (the Book tab's/calendar
+// header's onclick attributes reference them unchanged) but now branch on
+// currentCalendarView -- shifts by week instead of by month when the Week
+// view is active. No change to their month-view behaviour.
+function previousMonth() {
+    if (currentCalendarView === 'week') {
+        currentWeekStart.setDate(currentWeekStart.getDate() - 7);
+    } else {
+        currentMonth--;
+        if (currentMonth < 0) { currentMonth = 11; currentYear--; }
+    }
+    renderCalendarView();
+}
+
+function nextMonth() {
+    if (currentCalendarView === 'week') {
+        currentWeekStart.setDate(currentWeekStart.getDate() + 7);
+    } else {
+        currentMonth++;
+        if (currentMonth > 11) { currentMonth = 0; currentYear++; }
+    }
+    renderCalendarView();
+}
+
+function goToToday() {
+    const today = new Date();
+    currentMonth = today.getMonth();
+    currentYear = today.getFullYear();
+    currentWeekStart = getWeekStart(today);
+    renderCalendarView();
+}
+
+// V2.0.0: Sunday, midnight, of the week containing the given date.
+function getWeekStart(date) {
+    const d = new Date(date.getFullYear(), date.getMonth(), date.getDate());
+    d.setDate(d.getDate() - d.getDay());
+    return d;
+}
+
+function setCalendarView(view) {
+    if (currentCalendarView === view) return;
+    currentCalendarView = view;
+    document.getElementById('viewToggleWeek').classList.toggle('active', view === 'week');
+    document.getElementById('viewToggleMonth').classList.toggle('active', view === 'month');
+
+    if (view === 'week') {
+        // Anchor the week to whatever month/day context Month view was
+        // last showing, so switching views doesn't jump the visible range
+        // somewhere unexpected.
+        currentWeekStart = getWeekStart(new Date(currentYear, currentMonth, 1));
+    } else {
+        currentYear = currentWeekStart.getFullYear();
+        currentMonth = currentWeekStart.getMonth();
+    }
+    renderCalendarView();
+}
+
+// V2.0.0: dispatches to the active view's render function. Both leave the
+// grid populated the same way (a set of .day-cell elements with a
+// data-date attribute), so updateCalendarEvents() and showDayDetails()
+// work unchanged for either view.
+function renderCalendarView() {
+    if (currentCalendarView === 'week') renderWeekView();
+    else renderCalendar();
+}
+
+function reVerify() {
+    document.getElementById('deniedView').classList.add('hidden');
+    VerificationModal.clearVerification();
+    VerificationModal.show();
+}
+
+function loadBookings(forceRefresh = false) {
+    if (isCacheLoading) return;
+
+    isCacheLoading = true;
+    showLoading(true, forceRefresh ? 'Refreshing bookings...' : 'Loading bookings...');
+
+    callAPI('getBookings', { _t: Date.now() }, function (response) {
+        isCacheLoading = false;
+        showLoading(false);
+
+        if (response && response.success && response.bookings) {
+            allBookings = response.bookings;
+            cacheLastUpdated = Date.now();
+            rebuildDateIndex();
+            if (currentTab === 'calendar') updateCalendarEvents();
+            if (currentTab === 'managebookings') renderAdminBookings();
+        } else {
+            showMessage('Failed to load bookings. Please try refreshing.', 'error', 8000);
+        }
+    });
+}
+
+function rebuildDateIndex() {
+    eventsByDate = {};
+    allBookings.forEach(booking => {
+        if (booking && booking.start) {
+            try {
+                const date = new Date(booking.start);
+                if (!isNaN(date.getTime())) {
+                    const dateStr = formatDate(date);
+                    if (!eventsByDate[dateStr]) eventsByDate[dateStr] = [];
+                    eventsByDate[dateStr].push(booking);
+                }
+            } catch (e) {}
+        }
+    });
+}
+
+// ===== CALENDAR FUNCTIONS (V1.1.0 — ported from FacilitiesBooking.html) =====
+function renderCalendar() {
+    const monthNames = ['January','February','March','April','May','June','July','August','September','October','November','December'];
+    document.getElementById('monthTitle').textContent = `${monthNames[currentMonth]} ${currentYear}`;
+
+    const firstDay = new Date(currentYear, currentMonth, 1);
+    const startingDay = firstDay.getDay();
+    const daysInMonth = new Date(currentYear, currentMonth + 1, 0).getDate();
+    const prevMonthDays = new Date(currentYear, currentMonth, 0).getDate();
+    const today = new Date();
+
+    const daysGrid = document.getElementById('daysGrid');
+    daysGrid.innerHTML = '';
+    daysGrid.classList.remove('week-view'); // V2.0.0
+
+    for (let i = 0; i < startingDay; i++) {
+        const day = prevMonthDays - startingDay + i + 1;
+        daysGrid.appendChild(createDayCell(day, currentMonth - 1, currentYear, false));
+    }
+
+    for (let day = 1; day <= daysInMonth; day++) {
+        const dayCell = createDayCell(day, currentMonth, currentYear, true);
+        if (currentYear === today.getFullYear() && currentMonth === today.getMonth() && day === today.getDate()) {
+            dayCell.classList.add('today');
+        }
+        daysGrid.appendChild(dayCell);
+    }
+
+    let nextMonthDay = 1;
+    while (daysGrid.children.length < 42) {
+        daysGrid.appendChild(createDayCell(nextMonthDay, currentMonth + 1, currentYear, false));
+        nextMonthDay++;
+    }
+
+    updateCalendarEvents();
+}
+
+// V2.0.0: Week view. Always exactly 7 cells (Sun-Sat from currentWeekStart)
+// -- none of them are dimmed as "other month" the way month view's padding
+// cells are, since every day shown is equally relevant in a week view
+// regardless of which month it falls in.
+function renderWeekView() {
+    const weekEnd = new Date(currentWeekStart);
+    weekEnd.setDate(weekEnd.getDate() + 6);
+    document.getElementById('monthTitle').textContent = formatWeekRangeLabel(currentWeekStart, weekEnd);
+
+    const daysGrid = document.getElementById('daysGrid');
+    daysGrid.innerHTML = '';
+    daysGrid.classList.add('week-view');
+
+    const today = new Date();
+    for (let i = 0; i < 7; i++) {
+        const d = new Date(currentWeekStart);
+        d.setDate(d.getDate() + i);
+        const dayCell = createDayCell(d.getDate(), d.getMonth(), d.getFullYear(), true);
+        if (d.getFullYear() === today.getFullYear() && d.getMonth() === today.getMonth() && d.getDate() === today.getDate()) {
+            dayCell.classList.add('today');
+        }
+        daysGrid.appendChild(dayCell);
+    }
+
+    updateCalendarEvents();
+}
+
+function formatWeekRangeLabel(start, end) {
+    const startOpts = { day: 'numeric', month: 'short' };
+    if (start.getFullYear() !== end.getFullYear()) startOpts.year = 'numeric';
+    const startStr = start.toLocaleDateString('en-AU', startOpts);
+    const endStr = end.toLocaleDateString('en-AU', { day: 'numeric', month: 'short', year: 'numeric' });
+    return `${startStr} \u2013 ${endStr}`;
+}
+
+function createDayCell(day, month, year, isCurrentMonth) {
+    const dayCell = document.createElement('div');
+    dayCell.className = 'day-cell';
+    if (!isCurrentMonth) dayCell.classList.add('other-month');
+
+    const date = new Date(year, month, day);
+    const dateStr = formatDate(date);
+    dayCell.dataset.date = dateStr;
+
+    const dayNumber = document.createElement('div');
+    dayNumber.className = 'day-number';
+    dayNumber.textContent = day;
+    dayCell.appendChild(dayNumber);
+
+    const eventsList = document.createElement('div');
+    eventsList.className = 'day-events-list';
+    eventsList.id = `events-${dateStr}`;
+    dayCell.appendChild(eventsList);
+
+    dayCell.addEventListener('click', () => showDayDetails(date));
+    return dayCell;
+}
+
+function updateCalendarEvents() {
+    const isMobile = window.innerWidth <= 768;
+    // V2.0.0: week cells have far more vertical room than month cells (7
+    // cells instead of up to 42), so show more bookings before truncating.
+    const isWeekView = document.getElementById('daysGrid').classList.contains('week-view');
+    const maxVisible = isWeekView ? 6 : 3;
+
+    document.querySelectorAll('.day-cell').forEach(dayCell => {
+        const dateStr = dayCell.dataset.date;
+        const eventsList = dayCell.querySelector('.day-events-list');
+        const dayEvents = eventsByDate[dateStr] || [];
+        const activeEvents = dayEvents.filter(event => !isBookingCancelled(event));
+
+        eventsList.innerHTML = '';
+
+        if (activeEvents.length > 0) {
+            if (isMobile) {
+                const dot = document.createElement('div');
+                dot.style.cssText = 'width:8px;height:8px;background:white;border-radius:50%;margin:4px auto 0;';
+                eventsList.appendChild(dot);
+            } else {
+                activeEvents.sort((a, b) => new Date(a.start) - new Date(b.start));
+                activeEvents.slice(0, maxVisible).forEach(event => eventsList.appendChild(createCalendarEventItem(event)));
+                if (activeEvents.length > maxVisible) {
+                    const more = document.createElement('div');
+                    more.className = 'day-event-item';
+                    more.innerHTML = '<span style="font-style:italic;">+' + (activeEvents.length - maxVisible) + ' more</span>';
+                    eventsList.appendChild(more);
+                }
+            }
+        }
+    });
+}
+
+function createCalendarEventItem(event) {
+    const eventItem = document.createElement('div');
+    eventItem.className = 'day-event-item';
+
+    const startTime = new Date(event.start);
+    const timeStr = startTime.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', hour12: true }).toLowerCase().replace(' ', '');
+
+    const facility = event.facility || 'Clubhouse';
+    const facilityClass = getFacilityClass(facility);
+    const eventName = event.title || event.eventName || 'Event';
+    const shortName = eventName.length > 15 ? eventName.substring(0, 15) + '...' : eventName;
+
+    eventItem.innerHTML = `
+        <span class="event-time">${timeStr}</span>
+        <span class="event-dot ${facilityClass}"></span>
+        <span class="event-name" title="${escapeHtml(eventName)}">${escapeHtml(shortName)}</span>
+    `;
+    return eventItem;
+}
+
+function showDayDetails(date) {
+    const dateStr = formatDate(date);
+    const options = { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' };
+    document.getElementById('dayModalTitle').textContent = date.toLocaleDateString('en-US', options);
+
+    const dayEvents = eventsByDate[dateStr] || [];
+    const activeEvents = dayEvents.filter(event => !isBookingCancelled(event));
+
+    let html = '';
+    if (activeEvents.length === 0) {
+        html = '<p style="text-align: center; color: #666; font-style: italic;">No bookings for this date</p>';
+    } else {
+        const eventsByFacility = {};
+        activeEvents.forEach(event => {
+            const facilityClass = getFacilityClass(event.facility);
+            if (!eventsByFacility[facilityClass]) eventsByFacility[facilityClass] = [];
+            eventsByFacility[facilityClass].push(event);
+        });
+
+        Object.keys(eventsByFacility).forEach(facilityClass => {
+            const facilityEvents = eventsByFacility[facilityClass];
+            const displayFacility = formatFacilityDisplayName(facilityClass);
+            const color = getFacilityColor(facilityClass);
+            const icon = facilityClass === 'clubhouse' ? '\u{1F3E0}' : facilityClass === 'gazebo' ? '\u{1F333}' : '\u{1F3AE}';
+
+            html += `<div style="margin-bottom: 20px;">
+                <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 12px; padding-bottom: 8px; border-bottom: 2px solid ${color};">
+                    <span style="font-size: 20px;">${icon}</span>
+                    <span style="font-weight: 600; color: ${color};">${displayFacility}</span>
+                </div>`;
+
+            facilityEvents.sort((a, b) => new Date(a.start) - new Date(b.start));
+            facilityEvents.forEach(event => {
+                const startTime = new Date(event.start);
+                const endTime = event.end ? new Date(event.end) : new Date(startTime.getTime() + 3600000);
+                const startStr = startTime.toLocaleTimeString([], {hour: 'numeric', minute: '2-digit', hour12: true});
+                const endStr = endTime.toLocaleTimeString([], {hour: 'numeric', minute: '2-digit', hour12: true});
+
+                // V1.8.2: three-case "Booked by" wording -- see formatBookedByAdmin().
+                // Replaces the V1.8.1 approach (suppress "Unit Admin" + separate
+                // "Booked by Admin" badge) with one consistent line.
+                const adminLine = formatBookedByAdmin(event);
+                const bookedByLine = adminLine || `Booked by: ${escapeHtml(event.residentName || 'Unknown')} &bull; Unit ${escapeHtml(cleanUnitNumber(event.unitNumber) || 'N/A')}`;
+
+                html += `<div style="background: #f8f9fa; padding: 12px; border-radius: 2px; margin-bottom: 8px; border-left: 4px solid ${color};">
+                    <div style="font-weight: 500; margin-bottom: 4px;">${startStr} - ${endStr}</div>
+                    <div style="font-size: 14px; margin-bottom: 4px;">${escapeHtml(event.title || event.eventName || 'Event')}</div>
+                    <div style="font-size: 12px; color: #666;">${bookedByLine}</div>
+                </div>`;
+            });
+            html += '</div>';
+        });
+    }
+
+    document.getElementById('dayModalEvents').innerHTML = html;
+    document.getElementById('dayModal').classList.add('active');
+}
+
+function closeDayModal() {
+    document.getElementById('dayModal').classList.remove('active');
+}
+
+// ===== FACILITY HELPERS =====
+function getFacilityClass(facility) {
+    if (!facility) return 'clubhouse';
+    const normalized = facility.toString().toLowerCase().trim();
+    if (normalized.includes('clubhouse') || normalized.includes('club house')) return 'clubhouse';
+    if (normalized.includes('gazebo')) return 'gazebo';
+    if (normalized.includes('rec') || normalized.includes('room') || normalized.includes('recroom')) return 'recroom';
+    return 'clubhouse';
+}
+
+function getFacilityColor(facility) {
+    const norm = getFacilityClass(facility);
+    if (norm === 'clubhouse') return 'var(--facility-clubhouse)';
+    if (norm === 'gazebo') return 'var(--facility-gazebo)';
+    if (norm === 'recroom') return 'var(--facility-recroom)';
+    return 'var(--facility-clubhouse)';
+}
+
+function formatFacilityDisplayName(facility) {
+    const norm = getFacilityClass(facility);
+    if (norm === 'clubhouse') return 'Clubhouse';
+    if (norm === 'gazebo') return 'Gazebo';
+    if (norm === 'recroom') return 'Rec Room';
+    return 'Clubhouse';
+}
+
+// ===== QUICK CREATE / AVAILABILITY =====
+function selectAdminFacility(element, facility) {
+    document.querySelectorAll('#book-tab .facility-option').forEach(opt => opt.classList.remove('selected'));
+    element.classList.add('selected');
+    document.getElementById('adminFacility').value = facility;
+}
+
+// ===== RESIDENT LOOKUP (V1.5.0) =====
+function setupResidentLookup() {
+    const input = document.getElementById('adminResidentName');
+    const resultsEl = document.getElementById('residentLookupResults');
+    if (!input || !resultsEl || input.dataset.lookupWired) return;
+    input.dataset.lookupWired = 'true';
+
+    input.addEventListener('input', function () {
+        const query = input.value.trim().toLowerCase();
+
+        if (!query) { resultsEl.classList.remove('active'); resultsEl.innerHTML = ''; return; }
+
+        if (allResidents.length === 0) {
+            resultsEl.innerHTML = '<div class="resident-lookup-empty">Resident list still loading — try again in a moment.</div>';
+            resultsEl.classList.add('active');
+            return;
+        }
+
+        const matches = allResidents.filter(r => r.residentName && r.residentName.toLowerCase().indexOf(query) !== -1).slice(0, 8);
+
+        if (matches.length === 0) {
+            resultsEl.innerHTML = `<div class="resident-lookup-empty">No residents found matching "${escapeHtml(query)}".</div>`;
+            resultsEl.classList.add('active');
+            return;
+        }
+
+        resultsEl.innerHTML = '';
+        matches.forEach(r => {
+            const item = document.createElement('div');
+            item.className = 'resident-lookup-item';
+            item.innerHTML = `<span>${escapeHtml(r.residentName)}</span><span class="unit-tag">Unit ${escapeHtml(r.unitNumber)}</span>`;
+            item.addEventListener('click', () => selectAdminResident(r));
+            resultsEl.appendChild(item);
+        });
+        resultsEl.classList.add('active');
+    });
+
+    document.addEventListener('click', function (e) {
+        if (!e.target.closest('.resident-lookup-wrap')) {
+            resultsEl.classList.remove('active');
+        }
+    });
+}
+
+function selectAdminResident(resident) {
+    document.getElementById('adminResidentName').value = resident.residentName || '';
+    document.getElementById('adminResidentEmail').value = resident.email || '';
+    document.getElementById('adminResidentPhone').value = resident.phone || '';
+    document.getElementById('adminUnitNumber').value = cleanUnitNumber(resident.unitNumber);
+    document.getElementById('residentLookupResults').classList.remove('active');
+}
+
+function clearAdminForm() {
+    document.getElementById('adminEventName').value = '';
+    const tomorrow = new Date();
+    tomorrow.setDate(tomorrow.getDate() + 1);
+    document.getElementById('adminDate').valueAsDate = tomorrow;
+    document.getElementById('adminStartTime').value = '14:00';
+    document.getElementById('adminEndTime').value = '16:00';
+    document.getElementById('adminResidentName').value = '';
+    document.getElementById('adminResidentEmail').value = '';
+    document.getElementById('adminResidentPhone').value = '';
+    document.getElementById('adminUnitNumber').value = '';
+    document.getElementById('residentLookupResults').classList.remove('active');
+    document.getElementById('adminCheckResult').innerHTML = '';
+    document.querySelectorAll('#book-tab .facility-option').forEach(opt => opt.classList.remove('selected'));
+    document.querySelector('#book-tab .facility-option.clubhouse').classList.add('selected');
+    document.getElementById('adminFacility').value = 'Clubhouse';
+    // V1.9.0
+    document.getElementById('adminRecurringToggle').checked = false;
+    document.getElementById('adminRecurringPattern').value = 'weekly';
+    document.getElementById('adminRecurringEndDate').value = '';
+    toggleRecurringOptions();
+}
+
+// V1.9.0: shows/hides the Pattern + End Date fields. Block Time
+// deliberately doesn't touch this toggle -- a block is a one-off by
+// definition, and showBlockTimeModal() already clears the resident
+// fields for the same reason.
+function toggleRecurringOptions() {
+    const checked = document.getElementById('adminRecurringToggle').checked;
+    document.getElementById('adminRecurringOptions').classList.toggle('hidden', !checked);
+    document.getElementById('adminRecurringHint').classList.toggle('hidden', !checked);
+}
+
+function showBlockTimeModal() {
+    const tomorrow = new Date();
+    tomorrow.setDate(tomorrow.getDate() + 1);
+
+    document.getElementById('adminEventName').value = '\u{1F6AB} BLOCKED: Maintenance/Cleaning';
+    document.getElementById('adminDate').valueAsDate = tomorrow;
+    document.getElementById('adminStartTime').value = '08:00';
+    document.getElementById('adminEndTime').value = '22:00';
+    // A block is deliberately not attributed to any resident.
+    document.getElementById('adminResidentName').value = '';
+    document.getElementById('adminResidentEmail').value = '';
+    document.getElementById('adminResidentPhone').value = '';
+    document.getElementById('adminUnitNumber').value = '';
+    document.getElementById('residentLookupResults').classList.remove('active');
+    // V2.0.1: a block is a one-off by definition, but this button never
+    // reset the recurring toggle -- if it was left checked from an earlier
+    // interaction, Submit Booking would silently create a recurring series
+    // of block-time entries instead of one block. Found in a critical
+    // review of the module, not by report -- worth fixing regardless.
+    document.getElementById('adminRecurringToggle').checked = false;
+    toggleRecurringOptions();
+
+    showMessage('Block time form filled. Review and click "Submit Booking".', 'info', 8000);
+}
+
+function refreshAdminData() {
+    loadBookings(true);
+    showMessage('Admin data refreshed', 'info', 8000);
+}
+
+function checkAdminAvailability() {
+    const facility = document.getElementById('adminFacility').value;
+    const date = document.getElementById('adminDate').value;
+    const startTime = document.getElementById('adminStartTime').value;
+    const endTime = document.getElementById('adminEndTime').value;
+
+    const resultDiv = document.getElementById('adminCheckResult');
+    resultDiv.innerHTML = '<div style="text-align: center; padding: 10px; color: #666;">Checking availability...</div>';
+
+    if (!date) { resultDiv.innerHTML = '<div class="admin-check-error">&#9888;&#65039; Please select a date</div>'; return; }
+
+    const startDateTime = new Date(date + 'T' + startTime);
+    const endDateTime = new Date(date + 'T' + endTime);
+
+    if (endDateTime <= startDateTime) { resultDiv.innerHTML = '<div class="admin-check-error">\u274C End time must be after start time</div>'; return; }
+
+    const dateStr = formatDate(startDateTime);
+    const dayEvents = eventsByDate[dateStr] || [];
+    const conflicts = dayEvents.filter(booking => {
+        if (isBookingCancelled(booking)) return false;
+        if (getFacilityClass(booking.facility || 'Clubhouse') !== getFacilityClass(facility)) return false;
+        const bookingStart = new Date(booking.start);
+        const bookingEnd = booking.end ? new Date(booking.end) : new Date(bookingStart.getTime() + 3600000);
+        return (startDateTime < bookingEnd && endDateTime > bookingStart);
+    });
+
+    if (conflicts.length > 0) {
+        resultDiv.innerHTML = `<div class="admin-check-conflict"><strong>\u26D4 NOT AVAILABLE</strong><br><small>${conflicts.length} conflicting booking${conflicts.length > 1 ? 's' : ''} found.</small></div>`;
+    } else {
+        showLoading(true, 'Verifying with server...');
+        callAPI('getBookings', { date: date }, function (response) {
+            showLoading(false);
+            if (response && response.success && response.bookings) {
+                const backendConflicts = response.bookings.filter(booking => {
+                    if (isBookingCancelled(booking)) return false;
+                    if (getFacilityClass(booking.facility || 'Clubhouse') !== getFacilityClass(facility)) return false;
+                    const bookingStart = new Date(booking.start);
+                    const bookingEnd = booking.end ? new Date(booking.end) : new Date(bookingStart.getTime() + 3600000);
+                    return (startDateTime < bookingEnd && endDateTime > bookingStart);
+                });
+                resultDiv.innerHTML = backendConflicts.length > 0
+                    ? `<div class="admin-check-conflict"><strong>\u26D4 SERVER CONFLICT</strong><br><small>${backendConflicts.length} conflict${backendConflicts.length > 1 ? 's' : ''} found on server.</small></div>`
+                    : `<div class="admin-check-available"><strong>\u2705 AVAILABLE</strong><br><small>${facility} is confirmed available.</small></div>`;
+            } else {
+                resultDiv.innerHTML = `<div class="admin-check-available"><strong>\u2705 AVAILABLE (CACHE)</strong><br><small>No conflicts found in local cache.</small></div>`;
+            }
+        });
+    }
+}
+
+function createAdminBooking() {
+    // V1.9.0: recurring booking routes to its own function entirely --
+    // deliberately not woven into the logic below, to avoid any risk of
+    // regressing the already-working single-booking flow.
+    if (document.getElementById('adminRecurringToggle').checked) {
+        createRecurringSeriesBooking();
+        return;
+    }
+
+    const facility = document.getElementById('adminFacility').value;
+    const eventName = document.getElementById('adminEventName').value.trim();
+    const date = document.getElementById('adminDate').value;
+    const startTime = document.getElementById('adminStartTime').value;
+    const endTime = document.getElementById('adminEndTime').value;
+    const residentNameInput = document.getElementById('adminResidentName').value.trim();
+    const residentEmailInput = document.getElementById('adminResidentEmail').value.trim();
+    const residentPhoneInput = document.getElementById('adminResidentPhone').value.trim();
+    const unitNumberInput = document.getElementById('adminUnitNumber').value.trim();
+
+    if (!eventName) { showMessage('Please enter event name', 'error', 8000); return; }
+    if (!date) { showMessage('Please select date', 'error', 8000); return; }
+
+    // V1.8.3: was `if (residentNameInput && !residentEmailInput)` -- hard
+    // required email specifically whenever a resident name was entered.
+    // Changed to require at least one of email or phone, matching the
+    // backend's V2.2.0 validation and the same fix in FacilitiesBooking's
+    // resident form. A genuine admin-only booking (no resident name at
+    // all) was never affected by this -- bookingResidentEmail falls back
+    // to currentAdminEmail below regardless.
+    if (residentNameInput && !residentEmailInput && !residentPhoneInput) {
+        showMessage('Please enter the resident\'s email or phone number as well as their name', 'error', 8000);
+        return;
+    }
+
+    const startDateTime = new Date(date + 'T' + startTime);
+    const endDateTime = new Date(date + 'T' + endTime);
+
+    if (endDateTime <= startDateTime) { showMessage('End time must be after start time', 'error', 8000); return; }
+
+    if (window.isSubmittingAdminBooking) return;
+    window.isSubmittingAdminBooking = true;
+
+    showLoading(true, 'Creating admin booking...');
+
+    const normalizedFacility = getFacilityClass(facility);
+    const displayFacility = formatFacilityDisplayName(facility);
+
+    // V1.4.0: use the resident's actual details when the admin is booking
+    // on their behalf; fall back to the old "Admin Booking" placeholder
+    // only for a genuine admin-only booking (e.g. Block Time), where
+    // there's deliberately no resident to attribute it to.
+    // V1.8.4: bookingResidentEmail no longer defaults to currentAdminEmail
+    // for a genuine admin-only booking -- per Tony's decision, admin
+    // doesn't want or need a notification for their own admin-only
+    // bookings, and defaulting to their email was the only reason one was
+    // ever sent. Left blank instead; the backend now skips queuing a
+    // notification entirely when there's no resident contact at all
+    // (see FacilitiesBooking V2.3.0), so this correctly results in no
+    // notification going anywhere for this case, exactly as intended.
+    const isOnBehalfOfResident = !!residentNameInput;
+    const bookingResidentName = isOnBehalfOfResident ? residentNameInput : 'Admin Booking';
+    const bookingResidentEmail = isOnBehalfOfResident ? residentEmailInput : '';
+    const bookingResidentPhone = isOnBehalfOfResident ? residentPhoneInput : '';
+    const bookingUnitNumber = isOnBehalfOfResident ? (unitNumberInput || 'N/A') : 'Admin';
+
+    const apiData = {
+        title: eventName, purpose: eventName, facility: normalizedFacility, facilityName: displayFacility,
+        resident: bookingResidentName, residentName: bookingResidentName, residentEmail: bookingResidentEmail,
+        residentPhone: bookingResidentPhone, unitNumber: bookingUnitNumber, date: date, startTime: startTime, endTime: endTime,
+        start: startDateTime.toISOString().replace('.000Z', ''), end: endDateTime.toISOString().replace('.000Z', ''),
+        timestamp: new Date().toISOString(), status: 'Confirmed', admin: true, createdBy: 'Admin'
+    };
+
+    callAPI('createBooking', apiData, function (response) {
+        showLoading(false);
+        window.isSubmittingAdminBooking = false;
+
+        if (response && response.success) {
+            showAdminBookingSuccess({
+                bookingId: response.bookingId, facility: displayFacility, date: date,
+                startTime: startTime, endTime: endTime, eventName: eventName,
+                residentName: isOnBehalfOfResident ? bookingResidentName : null
+            });
+            clearAdminForm();
+            loadBookings(true);
+        } else {
+            if (response && response.outcomeUnknown) loadBookings(true);   // V2.1.0: show what actually happened
+            const msg = response && response.message;
+
+            if (response && response.conflicts && response.conflicts.length > 0) {
+                // V1.6.0: backend V1.6 rejects overlapping bookings via
+                // {success:false, message, conflicts}, with no .error field
+                // at all -- the old fallback only checked .error, so a real
+                // conflict always displayed as "Unknown error" instead of
+                // the actual clash.
+                const conflictLines = response.conflicts.map(c =>
+                    `&bull; ${escapeHtml(c.time || 'unknown time')}${c.title ? ' (' + escapeHtml(c.title) + ')' : ''}`
+                ).join('<br>');
+                showMessage(`\u26D4 Not available &mdash; this time conflicts with an existing booking:<br>${conflictLines}`, 'error', 10000);
+            } else if (msg && (msg.includes('some features failed') || msg.includes('saved but'))) {
+                showMessage('\u26A0\uFE0F Booking saved but with minor issues', 'info', 8000);
+            } else {
+                showMessage('\u274C Failed to create booking: ' + (msg || (response && response.error) || 'Unknown error'), 'error', 8000);
+            }
+        }
+    });
+}
+
+function showAdminBookingSuccess(bookingDetails) {
+    const existing = document.getElementById('adminBookingSuccessModal');
+    if (existing) document.body.removeChild(existing);
+
+    const modalOverlay = document.createElement('div');
+    modalOverlay.id = 'adminBookingSuccessModal';
+    modalOverlay.className = 'success-modal-overlay';
+    modalOverlay.innerHTML = `
+        <div class="success-modal-content">
+            <div style="font-size: 56px; color: #10b981; margin-bottom: 16px;">\u2705</div>
+            <div style="font-size: 22px; font-weight: 700; color: #166534; margin-bottom: 15px;">Booking ${bookingDetails.action === 'updated' ? 'Updated' : 'Created'}!</div>
+            <div style="background: #f8fafc; padding: 20px; border-radius: 2px; margin-bottom: 20px; text-align: left;">
+                <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
+                    <div><strong>Booking ID:</strong></div><div><code>${escapeHtml(bookingDetails.bookingId || 'N/A')}</code></div>
+                    <div><strong>Facility:</strong></div><div>${escapeHtml(bookingDetails.facility || 'N/A')}</div>
+                    <div><strong>Date:</strong></div><div>${escapeHtml(bookingDetails.date || 'N/A')}</div>
+                    <div><strong>Time:</strong></div><div>${escapeHtml(bookingDetails.startTime || 'N/A')} to ${escapeHtml(bookingDetails.endTime || 'N/A')}</div>
+                    <div><strong>Event:</strong></div><div>${escapeHtml(bookingDetails.eventName || 'N/A')}</div>
+                    ${bookingDetails.residentName ? `<div><strong>For:</strong></div><div>${escapeHtml(bookingDetails.residentName)}</div>` : ''}
+                </div>
+            </div>
+            <div style="display: flex; gap: 10px; justify-content: center; flex-wrap: wrap;">
+                <button class="btn btn-success" onclick="closeAdminSuccessModal()">OK, Close</button>
+            </div>
+        </div>`;
+    document.body.appendChild(modalOverlay);
+}
+
+function closeAdminSuccessModal() {
+    const modal = document.getElementById('adminBookingSuccessModal');
+    if (modal) document.body.removeChild(modal);
+}
+
+// ===== RECURRING BOOKING (V1.9.0) =====
+// Deliberately its own function rather than folded into createAdminBooking()
+// -- same field-gathering shape, but a genuinely different validation set
+// (pattern + end date required) and a genuinely different result shape
+// (partial success is normal here, not an error state), so keeping it
+// separate avoids any risk of regressing the already-working single-
+// booking path above.
+function createRecurringSeriesBooking() {
+    const facility = document.getElementById('adminFacility').value;
+    const eventName = document.getElementById('adminEventName').value.trim();
+    const date = document.getElementById('adminDate').value;
+    const startTime = document.getElementById('adminStartTime').value;
+    const endTime = document.getElementById('adminEndTime').value;
+    const residentNameInput = document.getElementById('adminResidentName').value.trim();
+    const residentEmailInput = document.getElementById('adminResidentEmail').value.trim();
+    const residentPhoneInput = document.getElementById('adminResidentPhone').value.trim();
+    const unitNumberInput = document.getElementById('adminUnitNumber').value.trim();
+    const pattern = document.getElementById('adminRecurringPattern').value;
+    const endDate = document.getElementById('adminRecurringEndDate').value;
+
+    if (!eventName) { showMessage('Please enter event name', 'error', 8000); return; }
+    if (!date) { showMessage('Please select a start date', 'error', 8000); return; }
+    if (!endDate) { showMessage('Please select an end date for the series', 'error', 8000); return; }
+    if (endDate < date) { showMessage('End date must be on or after the start date', 'error', 8000); return; }
+    if (residentNameInput && !residentEmailInput && !residentPhoneInput) {
+        showMessage('Please enter the resident\'s email or phone number as well as their name', 'error', 8000);
+        return;
+    }
+
+    const startDateTime = new Date(date + 'T' + startTime);
+    const endDateTime = new Date(date + 'T' + endTime);
+    if (endDateTime <= startDateTime) { showMessage('End time must be after start time', 'error', 8000); return; }
+
+    if (window.isSubmittingAdminBooking) return;
+    window.isSubmittingAdminBooking = true;
+
+    showLoading(true, 'Creating recurring booking...');
+
+    const normalizedFacility = getFacilityClass(facility);
+    const displayFacility = formatFacilityDisplayName(facility);
+
+    // Same on-behalf-of-resident vs. genuine admin-only logic as
+    // createAdminBooking() -- see that function's V1.4.0/V1.8.4 comments
+    // for the full rationale.
+    const isOnBehalfOfResident = !!residentNameInput;
+    const bookingResidentName = isOnBehalfOfResident ? residentNameInput : 'Admin Booking';
+    const bookingResidentEmail = isOnBehalfOfResident ? residentEmailInput : '';
+    const bookingResidentPhone = isOnBehalfOfResident ? residentPhoneInput : '';
+    const bookingUnitNumber = isOnBehalfOfResident ? (unitNumberInput || 'N/A') : 'Admin';
+
+    const apiData = {
+        purpose: eventName, facility: normalizedFacility,
+        residentName: bookingResidentName, residentEmail: bookingResidentEmail,
+        residentPhone: bookingResidentPhone, unitNumber: bookingUnitNumber,
+        date: date, startTime: startTime, endTime: endTime,
+        pattern: pattern, endDate: endDate
+    };
+
+    callAPI('createRecurringBooking', apiData, function (response) {
+        showLoading(false);
+        window.isSubmittingAdminBooking = false;
+
+        if (response && response.success) {
+            showRecurringBookingSuccess({
+                seriesId: response.seriesId, facility: displayFacility,
+                created: response.created || [], skipped: response.skipped || [],
+                startTime: startTime, endTime: endTime, eventName: eventName,
+                residentName: isOnBehalfOfResident ? bookingResidentName : null
+            });
+            clearAdminForm();
+            loadBookings(true);
+        } else {
+            if (response && response.outcomeUnknown) loadBookings(true);   // V2.1.0
+            const msg = response && (response.message || response.error);
+            showMessage('\u274C Failed to create recurring booking: ' + (msg || 'Unknown error'), 'error', 10000);
+        }
+    });
+}
+
+function showRecurringBookingSuccess(details) {
+    const existing = document.getElementById('adminBookingSuccessModal');
+    if (existing) document.body.removeChild(existing);
+
+    const createdCount = details.created.length;
+    const skippedCount = details.skipped.length;
+
+    const createdListHtml = details.created.map(c =>
+        `<div>${new Date(c.date + 'T00:00:00').toLocaleDateString('en-AU', {weekday: 'short', day: 'numeric', month: 'short'})}</div>`
+    ).join('');
+
+    const skippedSectionHtml = skippedCount > 0 ? `
+        <div style="background: #fef3c7; border-left: 3px solid #f59e0b; padding: 10px 14px; border-radius: 2px; margin-top: 12px; font-size: 13px; color: #92400e; text-align: left;">
+            <strong>${skippedCount} occurrence${skippedCount === 1 ? '' : 's'} skipped</strong> due to a scheduling conflict:<br>
+            ${details.skipped.map(s => `&bull; ${new Date(s.date + 'T00:00:00').toLocaleDateString('en-AU', {weekday: 'short', day: 'numeric', month: 'short'})}${s.reason ? ' (' + escapeHtml(s.reason) + ')' : ''}`).join('<br>')}
+        </div>` : '';
+
+    const modalOverlay = document.createElement('div');
+    modalOverlay.id = 'adminBookingSuccessModal';
+    modalOverlay.className = 'success-modal-overlay';
+    modalOverlay.innerHTML = `
+        <div class="success-modal-content">
+            <div style="font-size: 56px; color: #10b981; margin-bottom: 16px;">\u2705</div>
+            <div style="font-size: 22px; font-weight: 700; color: #166534; margin-bottom: 15px;">Recurring Booking Created!</div>
+            <div style="background: #f8fafc; padding: 20px; border-radius: 2px; margin-bottom: 8px; text-align: left;">
+                <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 12px;">
+                    <div><strong>Facility:</strong></div><div>${escapeHtml(details.facility || 'N/A')}</div>
+                    <div><strong>Time:</strong></div><div>${escapeHtml(details.startTime || 'N/A')} to ${escapeHtml(details.endTime || 'N/A')}</div>
+                    <div><strong>Event:</strong></div><div>${escapeHtml(details.eventName || 'N/A')}</div>
+                    ${details.residentName ? `<div><strong>For:</strong></div><div>${escapeHtml(details.residentName)}</div>` : ''}
+                    <div><strong>Confirmed:</strong></div><div>${createdCount} occurrence${createdCount === 1 ? '' : 's'}</div>
+                </div>
+                <div style="font-size: 13px; color: #666; display: grid; grid-template-columns: repeat(auto-fill, minmax(90px, 1fr)); gap: 4px;">
+                    ${createdListHtml}
+                </div>
+            </div>
+            ${skippedSectionHtml}
+            <div style="display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; margin-top: 16px;">
+                <button class="btn btn-success" onclick="closeAdminSuccessModal()">OK, Close</button>
+            </div>
+        </div>`;
+    document.body.appendChild(modalOverlay);
+}
+
+// ===== BOOKINGS LIST =====
+function setAdminFacilityFilter(facility) {
+    adminFacilityFilter = facility;
+    document.querySelectorAll('.facility-filter').forEach(btn => btn.classList.remove('active'));
+    if (facility === 'all') {
+        document.querySelector('.facility-filter:last-child').classList.add('active');
+    } else {
+        const btn = document.querySelector(`.facility-filter.${getFacilityClass(facility)}`);
+        if (btn) btn.classList.add('active');
+    }
+    renderAdminBookings();
+}
+
+function setAdminFilter(filter) {
+    adminFilter = filter;
+    document.querySelectorAll('.filter').forEach(btn => btn.classList.remove('active'));
+    if (window.event && window.event.target) window.event.target.classList.add('active');
+    renderAdminBookings();
+}
+
+function renderAdminBookings() {
+    let filteredBookings = allBookings;
+
+    if (adminFacilityFilter !== 'all') {
+        filteredBookings = filteredBookings.filter(booking => booking && getFacilityClass(booking.facility) === getFacilityClass(adminFacilityFilter));
+    }
+
+    const now = new Date();
+    switch (adminFilter) {
+        case 'upcoming': filteredBookings = filteredBookings.filter(b => b && !isBookingCancelled(b) && new Date(b.end) > now); break;
+        case 'past': filteredBookings = filteredBookings.filter(b => b && !isBookingCancelled(b) && new Date(b.end) < now); break;
+        case 'cancelled': filteredBookings = filteredBookings.filter(isBookingCancelled); break;
+        case 'all': break;
+    }
+
+    filteredBookings.sort((a, b) => adminFilter === 'upcoming' ? new Date(a.start) - new Date(b.start) : new Date(b.start) - new Date(a.start));
+
+    const bookingsByFacility = {};
+    filteredBookings.forEach(booking => {
+        if (!booking) return;
+        const facilityClass = getFacilityClass(booking.facility || 'Clubhouse');
+        if (!bookingsByFacility[facilityClass]) bookingsByFacility[facilityClass] = [];
+        bookingsByFacility[facilityClass].push(booking);
+    });
+
+    const container = document.getElementById('adminBookingsByFacility');
+    if (filteredBookings.length === 0) {
+        container.innerHTML = '<p style="text-align: center; color: #666; font-style: italic; padding: 40px;">No bookings found</p>';
+        return;
+    }
+
+    let html = '';
+    Object.keys(bookingsByFacility).forEach(facilityClass => {
+        const facilityBookings = bookingsByFacility[facilityClass];
+        const displayName = formatFacilityDisplayName(facilityClass);
+        const color = getFacilityColor(facilityClass);
+        const icon = facilityClass === 'clubhouse' ? '\u{1F3E0}' : facilityClass === 'gazebo' ? '\u{1F333}' : '\u{1F3AE}';
+
+        html += `<div style="margin-bottom: 24px;">
+            <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 12px; padding-bottom: 8px; border-bottom: 2px solid ${color};">
+                <span style="font-size: 20px;">${icon}</span>
+                <span style="font-weight: 600; color: ${color};">${displayName} (${facilityBookings.length})</span>
+            </div>`;
+
+        facilityBookings.forEach(booking => {
+            const isCancelled = isBookingCancelled(booking);
+            const isPast = new Date(booking.end) < new Date();
+            const startTime = new Date(booking.start);
+            const endTime = booking.end ? new Date(booking.end) : new Date(startTime.getTime() + 3600000);
+            const dateStr = startTime.toLocaleDateString('en-AU', {weekday: 'short', month: 'short', day: 'numeric'});
+            const timeStr = `${startTime.toLocaleTimeString([], {hour: 'numeric', minute: '2-digit', hour12: true})} - ${endTime.toLocaleTimeString([], {hour: 'numeric', minute: '2-digit', hour12: true})}`;
+
+            let status = 'Upcoming', statusClass = 'status-confirmed';
+            // V1.8.5: show who cancelled it, when it was an admin.
+            if (isCancelled) { status = booking.cancelledBy === 'Admin' ? 'Cancelled by Admin' : 'Cancelled'; statusClass = 'status-cancelled'; }
+            else if (isPast) { status = 'Past'; statusClass = 'status-past'; }
+
+            // V1.8.2: three-case "Booked by" wording -- see formatBookedByAdmin().
+            // Replaces the V1.8.1 approach (suppress "Unit Admin" + separate
+            // "Booked by Admin" badge on its own line) with one consistent line.
+            const adminLine = formatBookedByAdmin(booking);
+            const bookedBySegment = adminLine || `${escapeHtml(booking.residentName || 'N/A')} &bull; Unit ${escapeHtml(cleanUnitNumber(booking.unitNumber) || 'N/A')}`;
+            // V1.9.0
+            const seriesTagHtml = booking.seriesId ? ' <span class="series-tag">\u{1F501} Part of series</span>' : '';
+
+            html += `<div class="booking-card ${facilityClass} ${isCancelled ? 'cancelled' : ''}" onclick="showAdminBookingModal('${booking.id || booking.bookingId || ''}')">
+                <div class="booking-header">
+                    <div class="booking-title">${escapeHtml(booking.title || booking.eventName || 'Event')}</div>
+                    <div class="booking-status ${statusClass}">${status}</div>
+                </div>
+                <div class="booking-details">
+                    ${dateStr} &bull; ${timeStr}${seriesTagHtml}<br>
+                    ${bookedBySegment}
+                    ${booking.residentPhone ? ' &bull; \u{1F4DE}' : ''}
+                </div>
+            </div>`;
+        });
+
+        html += '</div>';
+    });
+
+    container.innerHTML = html;
+}
+
+function showAdminBookingModal(bookingId) {
+    const booking = allBookings.find(b => b.id === bookingId || b.bookingId === bookingId);
+    if (!booking) return;
+
+    const isCancelled = isBookingCancelled(booking);
+    const isPast = new Date(booking.end) < new Date();
+    const facility = booking.facility || 'Clubhouse';
+    const color = getFacilityColor(facility);
+
+    const startTime = new Date(booking.start);
+    const endTime = booking.end ? new Date(booking.end) : new Date(startTime.getTime() + 3600000);
+    const dateStr = startTime.toLocaleDateString('en-AU', {weekday: 'long', year: 'numeric', month: 'long', day: 'numeric'});
+    const timeStr = `${startTime.toLocaleTimeString([], {hour: 'numeric', minute: '2-digit', hour12: true})} - ${endTime.toLocaleTimeString([], {hour: 'numeric', minute: '2-digit', hour12: true})}`;
+
+    // V1.8.2: suppress the whole Unit field for genuine admin-only bookings
+    // (unitNumber === 'Admin' sentinel) -- the info box below covers this
+    // case with its own wording instead of a "Unit: Admin" field.
+    const modalUnitLabel = cleanUnitNumber(booking.unitNumber);
+    const isAdminOnly = isAdminOnlyBooking(booking);
+    const unitFieldHtml = isAdminOnly ? '' :
+        `<div style="margin-bottom: 12px;"><strong style="color: #666;">Unit:</strong><br><div>${escapeHtml(modalUnitLabel || 'Unknown')}</div></div>`;
+
+    // V1.8.2: the admin-booking info box now distinguishes two cases -- on
+    // behalf of a named resident vs. no resident attached at all (Block
+    // Time, or an admin's own use of a facility). The previous wording
+    // ("on this resident's behalf") was wrong for the second case, since
+    // nothing was done on anyone's behalf there.
+    const adminInfoBoxHtml = (booking.createdBy !== 'Admin') ? '' :
+        isAdminOnly
+            ? '<div style="margin-bottom: 12px; background: #dbeafe; padding: 10px 12px; border-radius: 2px; font-size: 13px; color: #1e40af;"><strong>&#128100; Booked by Admin</strong> via Calendar Manager.</div>'
+            : '<div style="margin-bottom: 12px; background: #dbeafe; padding: 10px 12px; border-radius: 2px; font-size: 13px; color: #1e40af;"><strong>&#128100; Booked by Admin</strong> on this resident\'s behalf via Calendar Manager.</div>';
+
+    let html = `<div style="background: #f8f9fa; padding: 16px; border-radius: 2px; margin-bottom: 16px; border-left: 4px solid ${color};">
+        <div style="margin-bottom: 12px;"><strong style="color: #666;">Event:</strong><br><div style="font-weight: 500; font-size: 16px;">${escapeHtml(booking.title || booking.eventName || 'Event')}</div></div>
+        <div style="margin-bottom: 12px;"><strong style="color: #666;">Facility:</strong><br><div style="font-weight: 500;">${facility}</div></div>
+        <div style="margin-bottom: 12px;"><strong style="color: #666;">Date &amp; Time:</strong><br><div>${dateStr}</div><div>${timeStr}</div></div>
+        <div style="margin-bottom: 12px;">
+            <strong style="color: #666;">Booked By:</strong><br>
+            <div style="font-weight: 500;">${escapeHtml(booking.residentName || 'Unknown')}</div>
+            <div style="display: flex; align-items: center; gap: 8px; margin-top: 4px;"><span>\u{1F4E7}</span><span style="font-size: 14px; color: #666;">${escapeHtml(booking.residentEmail || 'No email')}</span></div>
+            <div style="display: flex; align-items: center; gap: 8px; margin-top: 4px;"><span>\u{1F4DE}</span><span style="font-size: 14px; color: #666;">${escapeHtml(booking.residentPhone || 'No phone provided')}</span></div>
+        </div>
+        ${unitFieldHtml}
+        ${adminInfoBoxHtml}
+        <div><strong style="color: #666;">Status:</strong><br>
+            <div style="color: ${isCancelled ? '#dc2626' : (isPast ? '#6c757d' : '#10b981')}; font-weight: 500;">
+                ${isCancelled ? (booking.cancelledBy === 'Admin' ? 'Cancelled by Admin' : 'Cancelled') : (isPast ? 'Past' : 'Upcoming')}
+            </div>
+        </div>
+    </div>
+    <div style="background: #dbeafe; padding: 12px; border-radius: 2px; font-size: 13px; color: #555; margin-bottom: 16px;">
+        <strong>Booking ID:</strong> ${booking.bookingId || booking.id || 'N/A'}
+    </div>`;
+
+    if (!isCancelled && !isPast) {
+        // V1.9.0: cancel the rest of the series, in addition to the normal
+        // single-booking edit/cancel actions above. Only shown for a
+        // booking that actually has a seriesId -- a one-off booking never
+        // gets this button.
+        const cancelSeriesBtnHtml = booking.seriesId
+            ? `<button class="btn btn-warning" onclick="adminCancelSeries('${booking.seriesId}')">\u{1F501} Cancel Remaining Series</button>`
+            : '';
+        html += `<div class="btn-group">
+            <button class="btn btn-primary" onclick="adminEditBooking('${booking.id || booking.bookingId || ''}')">\u270F\uFE0F Edit</button>
+            <button class="btn btn-danger" onclick="adminCancelBooking('${booking.id || booking.bookingId || ''}'); closeBookingModal();">\u274C Cancel</button>
+            ${cancelSeriesBtnHtml}
+            <button class="btn btn-secondary" onclick="closeBookingModal();">Close</button>
+        </div>`;
+    } else {
+        html += `<div class="btn-group"><button class="btn btn-secondary" onclick="closeBookingModal();">Close</button></div>`;
+    }
+
+    document.getElementById('bookingModalContent').innerHTML = html;
+    document.getElementById('bookingModal').classList.add('active');
+}
+
+function closeBookingModal() {
+    document.getElementById('bookingModal').classList.remove('active');
+}
+
+function adminCancelBooking(bookingId) {
+    if (!confirm('Cancel this booking?')) return;
+
+    showLoading(true, 'Cancelling booking...');
+    callAPI('cancelBooking', { bookingId: bookingId, reason: 'Admin cancelled', admin: true }, function (response) {
+        showLoading(false);
+        if (response && response.success) {
+            showMessage('\u2705 Booking cancelled by admin', 'success', 8000);
+            loadBookings(true);
+        } else {
+            if (response && response.outcomeUnknown) loadBookings(true);   // V2.1.0
+            showMessage('\u274C Failed to cancel booking' + (response && response.outcomeUnknown ? ': ' + response.error : ''), 'error', 8000);
+        }
+    });
+}
+
+// V1.9.0: cancels every not-yet-cancelled, present-or-future occurrence
+// sharing this seriesId (backend cancelSeries action). Past occurrences
+// are left alone, same principle as a normal cancel -- see backend
+// V2.6.0's cancelSeries() comment for the full rationale.
+function adminCancelSeries(seriesId) {
+    if (!confirm('Cancel ALL remaining occurrences of this recurring booking? Occurrences that have already happened will be kept for record.')) return;
+
+    showLoading(true, 'Cancelling series...');
+    callAPI('cancelSeries', { seriesId: seriesId }, function (response) {
+        showLoading(false);
+        if (response && response.success) {
+            const n = response.cancelledCount || 0;
+            showMessage(`\u2705 Cancelled ${n} remaining occurrence${n === 1 ? '' : 's'} in this series`, 'success', 8000);
+            closeBookingModal();
+            loadBookings(true);
+        } else {
+            if (response && response.outcomeUnknown) loadBookings(true);   // V2.1.0
+            showMessage('\u274C Failed to cancel series' + (response && response.outcomeUnknown ? ': ' + response.error : ''), 'error', 8000);
+        }
+    });
+}
+
+// ===== ADMIN EDIT (V1.0.0: real updateBooking action, not cancel+recreate) =====
+let editingAdminBookingId = null;
+let originalAdminBookingData = null;
+
+function adminEditBooking(bookingId) {
+    const booking = allBookings.find(b => b.id === bookingId || b.bookingId === bookingId);
+    if (!booking) { showMessage('Booking not found', 'error', 5000); return; }
+
+    editingAdminBookingId = bookingId;
+    originalAdminBookingData = {...booking};
+
+    const facility = getFacilityClass(booking.facility);
+
+    let startTime, endTime;
+    if (booking.start) {
+        startTime = new Date(booking.start);
+    } else if (booking.date && booking.startTime) {
+        startTime = new Date(`${booking.date}T${booking.startTime}`);
+    } else {
+        showMessage('Error loading booking times', 'error', 5000);
+        return;
+    }
+    endTime = booking.end ? new Date(booking.end) : new Date(startTime.getTime() + 3600000);
+
+    const dateStr = booking.date || startTime.toISOString().split('T')[0];
+    const startTimeStr = booking.startTime || startTime.toTimeString().slice(0, 5);
+    const endTimeStr = booking.endTime || endTime.toTimeString().slice(0, 5);
+
+    const html = `
+        <div style="background: #f8f9fa; padding: 12px; border-radius: 2px; margin-bottom: 16px; font-size: 13px; color: #666;">
+            <strong>Booking ID:</strong> ${booking.bookingId || booking.id || 'N/A'}
+        </div>
+        <form id="adminEditForm" onsubmit="submitAdminEditBooking(event)">
+            <div class="form-group">
+                <label class="form-label required">Purpose (Event Name)</label>
+                <input type="text" id="adminEditPurpose" class="form-input" value="${escapeHtml(booking.purpose || booking.title || '')}" required>
+            </div>
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px;">
+                <div class="form-group">
+                    <label class="form-label required">Facility</label>
+                    <select id="adminEditFacility" class="form-select">
+                        <option value="clubhouse" ${facility === 'clubhouse' ? 'selected' : ''}>Clubhouse</option>
+                        <option value="gazebo" ${facility === 'gazebo' ? 'selected' : ''}>Gazebo</option>
+                        <option value="recroom" ${facility === 'recroom' ? 'selected' : ''}>Rec Room</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label class="form-label required">Date</label>
+                    <input type="date" id="adminEditDate" class="form-input" value="${dateStr}" required>
+                </div>
+            </div>
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px;">
+                <div class="form-group">
+                    <label class="form-label required">Start Time</label>
+                    <input type="time" id="adminEditStartTime" class="form-input" value="${startTimeStr}" required>
+                </div>
+                <div class="form-group">
+                    <label class="form-label required">End Time</label>
+                    <input type="time" id="adminEditEndTime" class="form-input" value="${endTimeStr}" required>
+                </div>
+            </div>
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px;">
+                <div class="form-group">
+                    <label class="form-label required">Resident Name</label>
+                    <input type="text" id="adminEditResidentName" class="form-input" value="${escapeHtml(booking.residentName || '')}" required>
+                </div>
+                <div class="form-group">
+                    <label class="form-label required">Unit Number</label>
+                    <input type="text" id="adminEditUnitNumber" class="form-input" value="${escapeHtml(booking.unitNumber || '')}" required>
+                </div>
+            </div>
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px;">
+                <div class="form-group">
+                    <label class="form-label">Resident Email</label>
+                    <input type="email" id="adminEditResidentEmail" class="form-input" value="${escapeHtml(booking.residentEmail || '')}">
+                </div>
+                <div class="form-group">
+                    <label class="form-label">Resident Phone</label>
+                    <input type="tel" id="adminEditResidentPhone" class="form-input" value="${escapeHtml(booking.residentPhone || '')}">
+                </div>
+            </div>
+            <div style="background: #fef3c7; padding: 12px; border-radius: 2px; margin-bottom: 16px; font-size: 14px; border-left: 4px solid #f59e0b;">
+                <strong>Note:</strong> We'll check availability before saving, if the date/time/facility changed.
+            </div>
+            <div class="btn-group">
+                <button type="submit" class="btn btn-success">\u2705 Save Changes</button>
+                <button type="button" class="btn btn-secondary" onclick="closeBookingModal()">Cancel</button>
+            </div>
+        </form>
+    `;
+
+    document.getElementById('bookingModalContent').innerHTML = html;
+}
+
+function submitAdminEditBooking(event) {
+    event.preventDefault();
+
+    if (!editingAdminBookingId) { showMessage('No booking selected for editing', 'error', 5000); return; }
+
+    const facility = document.getElementById('adminEditFacility').value;
+    const date = document.getElementById('adminEditDate').value;
+    const startTime = document.getElementById('adminEditStartTime').value;
+    const endTime = document.getElementById('adminEditEndTime').value;
+    const purpose = document.getElementById('adminEditPurpose').value.trim();
+    const residentName = document.getElementById('adminEditResidentName').value.trim();
+    const residentEmail = document.getElementById('adminEditResidentEmail').value.trim();
+    const residentPhone = document.getElementById('adminEditResidentPhone').value.trim();
+    const unitNumber = document.getElementById('adminEditUnitNumber').value.trim();
+
+    // V1.8.3: was `... || !residentEmail || ...`, hard-requiring email
+    // specifically as part of one combined check. Split out so email is
+    // no longer individually required -- at least one of email or phone
+    // must be present instead, matching the backend's V2.2.0 validation.
+    if (!date || !startTime || !endTime || !purpose || !residentName || !unitNumber) {
+        showMessage('Please fill in all required fields', 'error', 5000);
+        return;
+    }
+    // V1.8.4: exempt genuine admin-only bookings
+    // (unitNumber === 'Admin' sentinel) from the contact-method
+    // requirement -- these deliberately have no email or phone attached
+    // now (see createAdminBooking()), so this check would otherwise block
+    // saving any edit to one at all.
+    if (unitNumber !== 'Admin' && !residentEmail && !residentPhone) {
+        showMessage('Please provide an email or phone number for this resident', 'error', 5000);
+        return;
+    }
+
+    const startDateTime = new Date(`${date}T${startTime}`);
+    const endDateTime = new Date(`${date}T${endTime}`);
+    if (endDateTime <= startDateTime) { showMessage('End time must be after start time', 'error', 5000); return; }
+
+    const original = originalAdminBookingData;
+    const originalDate = new Date(original.start).toISOString().split('T')[0];
+    const originalStartTime = new Date(original.start).toTimeString().slice(0, 5);
+    const originalEndTime = new Date(original.end).toTimeString().slice(0, 5);
+    const dateChanged = date !== originalDate;
+    const timeChanged = startTime !== originalStartTime || endTime !== originalEndTime;
+    const facilityChanged = facility !== getFacilityClass(original.facility);
+
+    const performUpdate = () => {
+        showLoading(true, 'Updating booking...');
+        callAPI('updateBooking', {
+            bookingId: editingAdminBookingId, facility: facility, date: date, startTime: startTime, endTime: endTime,
+            purpose: purpose || 'General use', residentName: residentName, residentEmail: residentEmail,
+            residentPhone: residentPhone || '', unitNumber: unitNumber
+        }, function (response) {
+            showLoading(false);
+            if (response && response.success) {
+                showAdminBookingSuccess({
+                    bookingId: editingAdminBookingId, facility: formatFacilityDisplayName(facility), date: date,
+                    startTime: startTime, endTime: endTime, eventName: purpose, action: 'updated'
+                });
+                closeBookingModal();
+                editingAdminBookingId = null;
+                originalAdminBookingData = null;
+                loadBookings(true);
+            } else if (response && response.conflicts && response.conflicts.length > 0) {
+                const conflictLines = response.conflicts.map(c =>
+                    `&bull; ${escapeHtml(c.time || 'unknown time')}${c.title ? ' (' + escapeHtml(c.title) + ')' : ''}`
+                ).join('<br>');
+                showMessage(`\u26D4 Not available &mdash; this time conflicts with an existing booking:<br>${conflictLines}`, 'error', 10000);
+            } else {
+                if (response && response.outcomeUnknown) loadBookings(true);   // V2.1.0
+                showMessage('\u274C Failed to update: ' + ((response && response.message) || (response && response.error) || 'Unknown error'), 'error', 8000);
+            }
+        });
+    };
+
+    if (dateChanged || timeChanged || facilityChanged) {
+        showLoading(true, 'Checking availability...');
+        callAPI('checkAvailability', {
+            facility: facility, date: date, startTime: startTime, endTime: endTime, excludeBookingId: editingAdminBookingId
+        }, function (response) {
+            showLoading(false);
+            if (!response || !response.success) { showMessage('Failed to check availability', 'error', 5000); return; }
+
+            const conflicts = (response.conflicts || []).filter(c =>
+                c.bookingId !== editingAdminBookingId && c.id !== editingAdminBookingId && c.booking_id !== editingAdminBookingId
+            );
+
+            if (conflicts.length > 0) {
+                let msg = `\u26A0\uFE0F ${response.facility} is not available at that time.\n\nExisting bookings:\n`;
+                conflicts.forEach(c => { msg += `\u2022 ${c.start} - ${c.end} (${c.resident})\n`; });
+                if (response.availableSlots && response.availableSlots.length > 0) {
+                    msg += `\nAvailable time slots:\n`;
+                    response.availableSlots.forEach(slot => { msg += `\u2022 ${slot.start} - ${slot.end} (${slot.duration})\n`; });
+                }
+                alert(msg);
+                return;
+            }
+            performUpdate();
+        });
+    } else {
+        performUpdate();
+    }
+}
+
+function escapeHtml(text) {
+    return String(text === undefined || text === null ? '' : text)
+        .replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
+}
+
+// ===== HELPERS =====
+// V1.8.0: resident.unitNumber from the resident directory (getUnitListData)
+// comes through with a "Unit " style prefix already in some records --
+// same root cause fixed in FacilitiesBooking.html, just never ported here.
+// Strip it both where it's autofilled (selectAdminResident) and at every
+// read-only display of a unit number, so "Unit Unit 9" can't happen going
+// forward and already-written data with the prefix still displays right.
+function cleanUnitNumber(unit) {
+    if (!unit) return '';
+    return unit.toString().replace(/^unit\s*#?\s*/i, '').trim();
+}
+
+// V1.8.2: shared three-case "Booked by" wording, ported from
+// FacilitiesBooking.html V2.9.1 so both files present the same booking
+// the same way. Returns null for a resident's own self-service booking
+// (createdBy !== 'Admin'), so the caller falls back to its normal
+// display; returns a ready HTML string for the two admin-created cases.
+// Deliberately does NOT claim a booking was made "on behalf of" anyone
+// when there's no resident attached (Block Time, or an admin's own use
+// of a facility) -- an admin booking isn't always for a resident, and
+// the previous "Booked by Admin" badge plus separate "Unit Admin" text
+// read like two competing claims about who booked it.
+function isAdminOnlyBooking(booking) {
+    return !!(booking && booking.unitNumber === 'Admin');
+}
+
+function formatBookedByAdmin(booking) {
+    if (!booking || booking.createdBy !== 'Admin') return null;
+    if (isAdminOnlyBooking(booking)) {
+        return 'Booked by Admin';
+    }
+    const unit = cleanUnitNumber(booking.unitNumber);
+    return `Booked by Admin on behalf of ${escapeHtml(booking.residentName || 'Unknown')}${unit ? ' &bull; Unit ' + escapeHtml(unit) : ''}`;
+}
+
+function formatDate(date) {
+    const year = date.getFullYear();
+    const month = String(date.getMonth() + 1).padStart(2, '0');
+    const day = String(date.getDate()).padStart(2, '0');
+    return `${year}-${month}-${day}`;
+}
+
+function isBookingCancelled(booking) {
+    if (!booking) return false;
+    return booking.status === 'Cancelled' ||
+           booking.status === 'cancelled' ||
+           (booking.cancelled && booking.cancelled === true) ||
+           (typeof booking.cancelled === 'string' && booking.cancelled.toLowerCase() === 'true');
+}
+
+function showLoading(show, message = 'Loading...') {
+    const loadingEl = document.getElementById('loading');
+    const loadingText = document.getElementById('loadingText');
+    if (show) { loadingText.textContent = message; loadingEl.classList.add('active'); }
+    else { loadingEl.classList.remove('active'); }
+}
+
+function showMessage(text, type, duration = 5000) {
+    const messageEl = document.getElementById('message');
+    messageEl.innerHTML = text;
+    messageEl.className = `message message-${type}`;
+    messageEl.style.display = 'block';
+
+    if (type === 'success') {
+        const existingBtn = messageEl.querySelector('.message-close-btn');
+        if (existingBtn) existingBtn.remove();
+        const closeBtn = document.createElement('button');
+        closeBtn.className = 'message-close-btn';
+        closeBtn.innerHTML = '&times;';
+        closeBtn.onclick = function () {
+            messageEl.style.display = 'none';
+            if (messageEl.timeoutId) { clearTimeout(messageEl.timeoutId); messageEl.timeoutId = null; }
+        };
+        messageEl.appendChild(closeBtn);
+    }
+
+    if (messageEl.timeoutId) clearTimeout(messageEl.timeoutId);
+
+    if (type !== 'success') {
+        messageEl.timeoutId = setTimeout(() => {
+            if (messageEl) { messageEl.style.display = 'none'; messageEl.timeoutId = null; }
+        }, duration);
+    }
+    return messageEl;
+}
+
+// ===== API CALL (ApiClient) =====
+// V2.1.0: thin wrapper over the shared ApiClient (see version history).
+// Same name and contract as the old JSONP core: callback(response) is
+// called exactly once, with {success:false, error} on any transport
+// failure. An identical call already in flight is still ignored. Only the
+// actions below are READS (retried); everything else is a WRITE and is
+// never resent, so a new action is safe by default.
+const READ_ACTIONS = ['getBookings', 'checkAvailability', 'getUnitListData'];
+
+function _jsonpCall(targetUrl, action, data, callback, opts) {
+    const callKey = targetUrl + action + JSON.stringify(data);
+    if (window.activeAPICalls && window.activeAPICalls[callKey]) return;
+
+    if (!window.activeAPICalls) window.activeAPICalls = {};
+    window.activeAPICalls[callKey] = true;
+
+    const params = {};
+    Object.keys(data).forEach(key => {
+        if (data[key] !== undefined && data[key] !== null) params[key] = data[key];
+    });
+
+    function finish(response) {
+        if (window.activeAPICalls) delete window.activeAPICalls[callKey];
+        if (callback) callback(response);
+    }
+
+    if (typeof ApiClient === 'undefined') {
+        finish({success: false, error: 'ApiClient.js is not loaded'});
+        return;
+    }
+
+    const isRead = READ_ACTIONS.indexOf(action) !== -1;
+    ApiClient.call(targetUrl, action, params, {
+        write: !isRead,
+        timeout: 30000,
+        onRetry: (opts && opts.silent) ? undefined : function (info) {
+            const el = document.getElementById('loading');
+            if (el && el.classList.contains('active')) {
+                showLoading(true, 'Connection slow, retrying... (' + (info.attempt + 1) + '/' + info.maxAttempts + ')');
+            }
+        }
+    }).then(finish, function (err) {
+        if (err && err.reason === 'url-too-long') {
+            finish({success: false, urlTooLong: true, error: 'The request is too long to send. Please shorten the text and try again.'});
+        } else if (err && err.outcomeUnknown) {
+            finish({success: false, outcomeUnknown: true,
+                    error: 'No confirmation was received, so the change may have been saved. Check the bookings list before trying again.'});
+        } else {
+            finish({success: false, error: 'Network error'});
+        }
+    });
+}
+
+function callAPI(action, data, callback, opts) {
+    _jsonpCall(BACKEND_URL, action, data, callback, opts);
+}
+
+function callAPI2(targetUrl, action, data, callback, opts) {
+    _jsonpCall(targetUrl, action, data, callback, opts);
+}
+</script>
+</body>
+</html>
