@@ -1,0 +1,426 @@
+<!-- TRIAL COPY of ResidentDetailsUpdate.html V3.6.0 using lake.css + theme.js. ResidentDetailsUpdateTheme V1.0.0 (27 Dec 2026). Uses the LIVE backend: saving here changes real records. The live page is unchanged. -->
+<!--
+  VERSION: 3.6.0 (Nov 2026, tidy-up): Back button reads "Back to Portal". 
+  (Older history follows in the header block below.)
+-->
+<!--
+=====================================================================
+LAKE ILLAWONG MANAGEMENT CENTRAL SYSTEM - UPDATE MY DETAILS
+=====================================================================
+PURPOSE: Self-service contact details update for residents
+VERSION: 3.6.0
+LAST UPDATED: November 2026
+ARCHITECTURE: V5.6
+
+DESIGN SYSTEM: Lake Illawong Unified v2.0
+- Background: linear-gradient(135deg, #1e40af 0%, #1e3a8a 100%)
+- Surfaces: Glass panels (rgba(255,255,255,0.08) + backdrop-filter)
+- Header: Transparent with logo, white text
+- API Protocol: JSONP with proper callback cleanup (fixed V3.4, Aug 2026 --
+  previously deleted the callback rather than replacing it with a no-op)
+
+AUTHENTICATION: Standalone OTP via VerificationModal.js
+- VerificationModal.init() fires on DOMContentLoaded
+- Session key: lakeIllawongVerified (shared with ResidentDirectory,
+  DocumentLibrary, ComplaintForm, ComplaintStatus)
+- smsOnly: false
+- Verify once per browser session — all shared modules accessible
+- onSuccess: handleVerificationSuccess(userData)
+  userData contains: name, unit, roleTags (from session or fresh OTP)
+  No second verifyIdentity call — userData is sufficient
+
+SECURITY:
+- OTP verification via VerificationModal.js
+- Resident can only update own unit (unit from OTP session)
+- Cannot update Stage or Role Tags (admin-controlled)
+- Session-based (sessionStorage clears on browser close)
+
+BACKEND DEPENDENCIES:
+- ManagementCentral V1.4 (updateContactDetails)
+- NotificationServer V3.2.0 (confirmation notifications)
+
+RELATED FILES:
+- ResidentPortal.html (navigates here)
+- VerificationModal.js (OTP component)
+- ApiClient.js (shared JSONP transport)
+- ResidentDirectory.html, DocumentLibrary.html,
+  ComplaintForm.html, ComplaintStatus.html (share session)
+
+CHANGE LOG
+- V3.5.1 (Nov 2026): Display name corrected to "Lake Illawong Residential Village" (was "Residential Club"). Text only.
+- V3.5 (Nov 2026): Transport migrated to the shared ApiClient.js, and the OTP
+                   script tag moved to the generic VerificationModal.js
+                   (identical code; Nov 2026 rename). fetchCurrentValue()
+                   and submitUpdate() were single JSONP attempts with no
+                   timeout and no retry, so one lost reply left the Save
+                   button on "Saving..." with the page unable to say whether
+                   the change had been made. Both now go through
+                   ApiClient.call().
+                   - getUnitResidents (best-effort lookup of the current
+                     value for the audit log): a READ, 1 automatic retry, 15s
+                     per attempt; still non-fatal, an empty old value is
+                     recorded if it fails.
+                   - updateContactDetails: a WRITE, never resent
+                     automatically. If no reply arrives within 30s the page
+                     says the change may or may not have been saved, to look
+                     for the confirmation email, and that pressing Save again
+                     is safe (the update sets the same value; the only side
+                     effect is a second confirmation email and log row).
+                   Fixed as found: (1) a slow reply for the old-value lookup
+                   could land after the person had switched between Email and
+                   Phone and record the wrong old value; late/stale replies
+                   are now ignored. (2) Pressing Enter while a save was
+                   already in progress sent a second save; ignored now.
+                   Requires ApiClient.js in the same folder, loaded before
+                   VerificationModal.js. Layout, validation, wording of
+                   success and backend unchanged.
+- V3.4 (Aug 2026): System-wide JSONP audit fix -- fetchCurrentValue() and
+                   submitUpdate() both deleted their callback on
+                   completion/onerror instead of replacing it with a
+                   no-op. Neither has a timeout (onerror-only), so this
+                   was the redirect-chain race variant: a spurious onerror
+                   during Apps Script's redirect could race a genuinely
+                   late response and throw "jsonp_..." "is not defined".
+                   No functional change to the update flow itself.
+- V3.3 (May 2026): Full rewrite. Removed multi-step screen flow and
+                   second verifyIdentity API call. Now uses userData
+                   from VerificationModal session directly, consistent
+                   with all other resident portal modules. Glass V2.0
+                   design applied throughout.
+- V3.2 (May 2026): smsOnly changed to false.
+- V3.1 (Mar 2026): Standalone OTP authentication added.
+=====================================================================
+-->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Update My Details - Lake Illawong</title>
+    <script src="ApiClient.js"></script>
+    <script src="VerificationModal.js"></script>
+    <link rel="stylesheet" href="lake.css">
+    <script src="theme.js"></script>
+    <style>
+        /* Only what is special to Update My Details. Everything else is in lake.css. */
+        .greeting-line { margin-bottom: 24px; }
+        .option-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+        .option-card { padding: 20px 16px; text-align: center; cursor: pointer; transition: all 0.2s; background: var(--lake-glass); border: 1px solid var(--lake-line); border-radius: var(--lake-radius); font-weight: 600; font-size: 0.95rem; }
+        .option-card:hover { background: var(--lake-glass-strong); border-color: var(--lake-line-hover); }
+        .option-card.selected { background: #ffffff; border-color: #ffffff; color: var(--theme-bg-1, #1e40af); }
+        .option-icon { font-size: 2rem; margin-bottom: 8px; }
+        .done { text-align: center; }
+        .done-icon { font-size: 3rem; }
+        .done-title { font-size: 1.3rem; font-weight: 700; margin-bottom: 8px; }
+        .done-detail { margin-bottom: 24px; color: var(--lake-muted); overflow-wrap: anywhere; }
+        @media (max-width: 400px) { .option-grid { grid-template-columns: 1fr; } }
+    </style>
+</head>
+<body>
+    <div class="container w-narrow">
+
+        <!-- HEADER -->
+        <div class="header">
+            <div class="header-content">
+                <div class="logo-container">
+                    <img src="logo.png" alt="Lake Illawong Residential Village" class="logo-image">
+                </div>
+                <div class="header-text">
+                    <div class="header-title">Update My Details</div>
+                    <div class="header-subtitle">Lake Illawong Residential Village</div>
+                </div>
+            </div>
+            <div class="header-divider"></div>
+        </div>
+
+        <!-- BACK BUTTON -->
+        <button class="btn-back-glass" onclick="window.location.href='ResidentPortal.html'">&#8592; Back to Portal</button>
+
+        <!-- LOADING STATE -->
+        <div class="glass-panel" id="panelLoading">
+            <div class="empty-state">
+                <div class="loading-spinner"></div>
+                <div>Loading...</div>
+            </div>
+        </div>
+
+        <!-- MAIN FORM -->
+        <div class="glass-panel glass-form hidden" id="panelForm">
+            <div class="panel-title">Contact Details</div>
+            <div class="muted greeting-line" id="greeting"></div>
+
+            <div id="statusMessage" class="status-message hidden"></div>
+
+            <div class="form-group">
+                <div class="form-label">What would you like to update?</div>
+                <div class="option-grid">
+                    <div class="option-card" id="optionEmail" onclick="selectOption('email')">
+                        <div class="option-icon">&#128231;</div>
+                        <div class="option-label">Email Address</div>
+                    </div>
+                    <div class="option-card" id="optionPhone" onclick="selectOption('phone')">
+                        <div class="option-icon">&#128241;</div>
+                        <div class="option-label">Phone Number</div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="form-group hidden" id="inputGroup">
+                <label class="form-label" id="inputLabel" for="newValue">New value</label>
+                <input
+                    type="text"
+                    id="newValue"
+                    class="form-input"
+                    placeholder=""
+                    autocomplete="off">
+            </div>
+
+            <button class="btn-primary btn-block hidden" id="btnSubmit" onclick="submitUpdate()">Save Changes</button>
+        </div>
+
+        <!-- SUCCESS STATE -->
+        <div class="glass-panel hidden" id="panelSuccess">
+            <div class="done">
+                <div class="done-icon">&#10003;</div>
+                <div class="done-title">Details Updated</div>
+                <div class="done-detail" id="successDetail"></div>
+                <button class="btn-primary btn-block" onclick="resetForm()">Update Another</button>
+            </div>
+        </div>
+
+
+
+    </div>
+
+    <script>
+// =====================================================================
+// UPDATE MY DETAILS V3.5
+// =====================================================================
+// Authentication: VerificationModal V1.0, session key lakeIllawongVerified
+// No second API call post-OTP — unit and name come from userData directly.
+// Backend: ManagementCentral V1.4 updateContactDetails action.
+// =====================================================================
+
+const API_URL = 'https://script.google.com/macros/s/AKfycbzVF25ss7kEmhE42Sf-i_vpLIL1FpTe2AjNeb0b8MqP_eBXAxV9ghWcuwe25hdEuqBFjw/exec';
+
+let currentUnit = null;
+let currentName = null;     // full name — used for API call
+let currentFirstName = null; // display only
+let selectedOption = null;  // 'email' or 'phone'
+let currentOldValue = null;  // current value from sheet, for audit log
+
+// ---------------------------------------------------------------
+// INITIALISATION
+// ---------------------------------------------------------------
+
+document.addEventListener('DOMContentLoaded', function() {
+    const alreadyVerified = VerificationModal.init({
+        moduleName: 'Update My Details',
+        moduleIcon: '&#127968;',
+        sessionKey: 'lakeIllawongVerified',
+        smsOnly: false,
+        onSuccess: handleVerificationSuccess
+    });
+
+    if (!alreadyVerified) {
+        showPanel('panelLoading');
+        VerificationModal.show();
+    }
+});
+
+function handleVerificationSuccess(userData) {
+    currentUnit = userData.unit;
+    currentName = userData.name || '';
+    currentFirstName = currentName.split(' ')[0] || 'Resident';
+
+    document.getElementById('greeting').textContent =
+        'Hello ' + currentFirstName + '. Select what you would like to update below.';
+
+    showPanel('panelForm');
+}
+
+// ---------------------------------------------------------------
+// OPTION SELECTION
+// ---------------------------------------------------------------
+
+function selectOption(type) {
+    selectedOption = type;
+    currentOldValue = null;
+
+    document.getElementById('optionEmail').classList.toggle('selected', type === 'email');
+    document.getElementById('optionPhone').classList.toggle('selected', type === 'phone');
+
+    const inputGroup = document.getElementById('inputGroup');
+    const inputLabel = document.getElementById('inputLabel');
+    const input      = document.getElementById('newValue');
+    const btnSubmit  = document.getElementById('btnSubmit');
+
+    inputLabel.textContent = type === 'email' ? 'New Email Address' : 'New Phone Number';
+    input.type        = type === 'email' ? 'email' : 'tel';
+    input.placeholder = type === 'email' ? 'example@email.com' : '0412 345 678';
+    input.value = '';
+
+    inputGroup.classList.remove('hidden');
+    btnSubmit.classList.remove('hidden');
+
+    clearStatus();
+    input.focus();
+
+    // Fetch current value for audit log oldValue
+    fetchCurrentValue(type);
+}
+
+let currentLookupSeq = 0;   // V3.5: ignores a late reply for a superseded lookup
+
+function fetchCurrentValue(type) {
+    // V3.5: via the shared ApiClient (read, 1 retry). Non-fatal as before.
+    const mySeq = ++currentLookupSeq;
+    if (typeof ApiClient === 'undefined') return;
+
+    ApiClient.call(API_URL, 'getUnitResidents', { unitNumber: currentUnit },
+        { write: false, retries: 1, timeout: 15000 }
+    ).then(function(response) {
+        // Ignore if the person has since switched option or reset the form
+        if (mySeq !== currentLookupSeq || selectedOption !== type) return;
+        if (response.success && response.residents && response.residents.length > 0) {
+            const resident = response.residents.find(function(r) {
+                return r.name === currentName;
+            }) || response.residents[0];
+            currentOldValue = type === 'email' ? (resident.email || '') : (resident.phone || '');
+        }
+    }).catch(function() {
+        // Non-fatal — oldValue will be empty string if fetch fails
+    });
+}
+
+// ---------------------------------------------------------------
+// SUBMISSION
+// ---------------------------------------------------------------
+
+document.addEventListener('keydown', function(e) {
+    if (e.key === 'Enter' && selectedOption) submitUpdate();
+});
+
+let saveInProgress = false;   // V3.5: a second save cannot start while one is running
+
+function submitUpdate() {
+    if (saveInProgress) return;
+    const newValue = document.getElementById('newValue').value.trim();
+
+    if (!selectedOption) {
+        showStatus('Please select what you want to update.', 'error');
+        return;
+    }
+
+    if (!newValue) {
+        showStatus('Please enter a new value.', 'error');
+        return;
+    }
+
+    if (selectedOption === 'email' && !validateEmail(newValue)) {
+        showStatus('Please enter a valid email address.', 'error');
+        return;
+    }
+
+    if (selectedOption === 'phone' && !validatePhone(newValue)) {
+        showStatus('Please enter a valid phone number.', 'error');
+        return;
+    }
+
+    const btnSubmit = document.getElementById('btnSubmit');
+    btnSubmit.disabled = true;
+    btnSubmit.textContent = 'Saving...';
+    clearStatus();
+
+    if (typeof ApiClient === 'undefined') {
+        btnSubmit.disabled = false;
+        btnSubmit.textContent = 'Save Changes';
+        showStatus('Cannot save: ApiClient.js is not loaded on this page.', 'error');
+        return;
+    }
+    saveInProgress = true;
+
+    // V3.5: a WRITE -- never resent automatically (see change log).
+    ApiClient.call(API_URL, 'updateContactDetails', {
+        unitNumber: currentUnit,
+        residentName: currentName,
+        detailType: selectedOption,
+        newValue: newValue,
+        oldValue: currentOldValue || ''
+    }, { write: true, timeout: 30000 }).then(function(response) {
+        saveInProgress = false;
+        btnSubmit.disabled = false;
+        btnSubmit.textContent = 'Save Changes';
+
+        if (response.success) {
+            const label = selectedOption === 'email' ? 'Email address' : 'Phone number';
+            document.getElementById('successDetail').textContent =
+                label + ' updated to: ' + newValue;
+            showPanel('panelSuccess');
+        } else {
+            showStatus('Unable to save changes: ' + (response.error || 'Please try again.'), 'error');
+        }
+    }).catch(function(err) {
+        saveInProgress = false;
+        btnSubmit.disabled = false;
+        btnSubmit.textContent = 'Save Changes';
+        if (err && err.outcomeUnknown) {
+            showStatus('No confirmation was received, so your change may or may not have been saved. ' +
+                'Please check your email for a confirmation. If none arrives within a few minutes, ' +
+                'press Save Changes again - saving the same details twice is safe.', 'error');
+        } else {
+            showStatus('Connection error. Please try again.', 'error');
+        }
+    });
+}
+
+// ---------------------------------------------------------------
+// RESET
+// ---------------------------------------------------------------
+
+function resetForm() {
+    selectedOption = null;
+    document.getElementById('newValue').value = '';
+    document.getElementById('inputGroup').classList.add('hidden');
+    document.getElementById('btnSubmit').classList.add('hidden');
+    document.getElementById('optionEmail').classList.remove('selected');
+    document.getElementById('optionPhone').classList.remove('selected');
+    clearStatus();
+    showPanel('panelForm');
+}
+
+// ---------------------------------------------------------------
+// HELPERS
+// ---------------------------------------------------------------
+
+function showPanel(id) {
+    ['panelLoading', 'panelForm', 'panelSuccess'].forEach(function(p) {
+        document.getElementById(p).classList.add('hidden');
+    });
+    document.getElementById(id).classList.remove('hidden');
+}
+
+function showStatus(msg, type) {
+    const el = document.getElementById('statusMessage');
+    el.textContent = msg;
+    el.className = 'status-message ' + type;
+    el.classList.remove('hidden');
+}
+
+function clearStatus() {
+    const el = document.getElementById('statusMessage');
+    el.classList.add('hidden');
+    el.textContent = '';
+}
+
+function validateEmail(email) {
+    return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
+}
+
+function validatePhone(phone) {
+    return /^[\d\s\-\(\)\+]+$/.test(phone) && phone.replace(/\D/g, '').length >= 8;
+}
+
+    </script>
+</body>
+</html>
