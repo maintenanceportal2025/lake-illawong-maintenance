@@ -348,7 +348,7 @@ html[data-lake-page="noticeboard"] :is(.noticeboard-shell,.modal-content) .btn-d
 .noticeboard-shell .filter-btn{color:var(--nb-ink);background:transparent;border:1px solid var(--nb-rule);border-radius:3px;min-height:44px;padding:8px 12px;font-size:.88rem;white-space:normal;box-shadow:none}
 .noticeboard-shell .filter-btn.active,.noticeboard-shell #btnMine[aria-pressed="true"]{background:#59694d;border-color:#59694d;color:#fff}
 .noticeboard-shell .filters{gap:7px;margin-bottom:14px}
-#board{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:20px 16px;align-items:start;padding:7px 2px 9px}
+#board{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:20px 16px;align-items:stretch;grid-auto-flow:row;padding:7px 2px 9px}
 #board > :not(.post-card){grid-column:1/-1}
 #board .post-card{
  --card-ink:var(--nb-ink);--card-muted:var(--nb-muted);--card-line:#25433731;
@@ -356,14 +356,13 @@ html[data-lake-page="noticeboard"] :is(.noticeboard-shell,.modal-content) .btn-d
  padding:27px 21px 15px;margin:0;min-width:0;overflow-wrap:anywhere;display:flex;flex-direction:column;align-items:flex-start;box-shadow:2px 5px 9px #574e3940;
 }
 #board .post-card:before{content:"";position:absolute;top:9px;left:50%;width:11px;height:11px;border-radius:50%;background:radial-gradient(circle at 35% 28%,#f7c7ad,#a34937 50%,#743528 83%);box-shadow:1px 2px 2px #32281d80;pointer-events:none}
-#board .post-card[data-cat="events"]{grid-column:span 5;background:#f0d99c;transform:rotate(.55deg)}
+#board .post-card[data-cat="events"]{background:#f0d99c}
 #board .post-card[data-cat="events"] .post-when{border-bottom:1px dashed #94794b;padding:7px 0;width:100%}
-#board .post-card[data-cat="sale"]{grid-column:span 5;background:#e8edde;transform:rotate(.35deg)}
-#board .post-card[data-cat="help"]{grid-column:span 4;background:#f0d9c8;transform:rotate(-.4deg)}
-#board .post-card[data-cat="lost"]{grid-column:span 3;background:#e1e8e6;transform:rotate(.45deg)}
-#board .post-card.pinned{grid-column:span 7;background:#f4edda;transform:rotate(-.35deg);padding:27px 27px 17px}
-#board .post-card.pinned h3{font-size:clamp(1.65rem,3vw,2.55rem);font-weight:700}
-#board .post-card:only-of-type{grid-column:1/-1;max-width:760px;width:100%}
+#board .post-card[data-cat="sale"]{background:#e8edde}
+#board .post-card[data-cat="help"]{background:#f0d9c8}
+#board .post-card[data-cat="lost"]{background:#e1e8e6}
+#board .post-card.pinned{background:#f4edda}
+#board .post-card.pinned h3{font-weight:700}
 #board .post-card:hover,#board .post-card:focus-within{transform:none;z-index:1}
 .noticeboard-shell .post-card h3{font-size:clamp(1.23rem,2.1vw,1.57rem);line-height:1.18;letter-spacing:-.02em;margin:12px 0;color:var(--nb-ink)}
 .noticeboard-shell .post-cat{background:transparent;color:var(--nb-muted);padding:0;font-size:.8rem;border-radius:2px}
@@ -401,7 +400,7 @@ html[data-lake-page="noticeboard"] .drop-over{outline:2px dashed #59694d;backgro
 html[data-lake-page="noticeboard"] :is(button,input,select,summary,textarea,a):focus-visible{outline:3px solid #a66335;outline-offset:3px}
 html[data-lake-page="noticeboard"] .notice-back:focus-visible{outline-color:white}
 html[data-lake-page="noticeboard"] .lightbox button{background:#35483b;color:white;border:1px solid white}
-@media(max-width:1000px){.board-tools{grid-template-columns:1fr;gap:11px}#board .post-card[data-cat]{grid-column:span 6}#board .post-card.pinned{grid-column:span 6}#board .post-card:only-of-type{grid-column:1/-1}}
+@media(max-width:1000px){.board-tools{grid-template-columns:1fr;gap:11px}#board .post-card{grid-column:span 6}}
 @media(max-width:650px){.noticeboard-shell.container{padding:13px 12px 23px}.independent-nav{padding:8px 10px;gap:8px}.mini-brand{gap:8px}.mini-brand h1{font-size:1.3rem}.notice-back{margin-left:auto}.board-tools .top-actions .btn-glass{flex:1 1 auto;padding-inline:9px}#board{grid-template-columns:1fr;gap:12px}#board .post-card[data-cat],#board .post-card.pinned{grid-column:1/-1;padding:28px 20px 15px;transform:none}#board .post-card.pinned h3{font-size:1.65rem}.noticeboard-shell .rules-panel{padding:5px 10px}.modal-content{padding:18px}}
 @media(prefers-reduced-motion:reduce){#board .post-card{transform:none!important}}
 
@@ -1285,8 +1284,19 @@ function wireSearch() {
     });
 }
 
+// Preserve the meaning of pinned notices. Within each group, newest posted first.
+function noticePostedKey(post) {
+    const m = /^(\d{4}-\d{2}-\d{2})(?:[T ](\d{2}:\d{2})(?::(\d{2}))?)?/.exec(String(post.created || ''));
+    return m ? m[1] + 'T' + (m[2] || '00:00') + ':' + (m[3] || '00') : '';
+}
+function noticeOrder(a, b) {
+    const pinned = Number(Boolean(b.pinned)) - Number(Boolean(a.pinned));
+    if (pinned) return pinned;
+    const first = noticePostedKey(a), second = noticePostedKey(b);
+    return first === second ? 0 : (first < second ? 1 : -1);
+}
 function renderBoard() {
-    const list = board.posts.filter(postShown);
+    const list = board.posts.filter(postShown).sort(noticeOrder);
     const el = $('board');
     if (!list.length) {
         el.innerHTML = '<div class="glass-panel empty">' + (board.posts.length
