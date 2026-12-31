@@ -405,6 +405,37 @@ html[data-lake-page="noticeboard"] .lightbox button{background:#35483b;color:whi
 @media(max-width:650px){.noticeboard-shell.container{padding:13px 12px 23px}.independent-nav{padding:8px 10px;gap:8px}.mini-brand{gap:8px}.mini-brand h1{font-size:1.3rem}.notice-back{margin-left:auto}.board-tools .top-actions .btn-glass{flex:1 1 auto;padding-inline:9px}#board{grid-template-columns:1fr;gap:12px}#board .post-card[data-cat],#board .post-card.pinned{grid-column:1/-1;padding:28px 20px 15px;transform:none}#board .post-card.pinned h3{font-size:1.65rem}.noticeboard-shell .rules-panel{padding:5px 10px}.modal-content{padding:18px}}
 @media(prefers-reduced-motion:reduce){#board .post-card{transform:none!important}}
 
+
+/* Spacious notice detail, separate from the paper-card grid. */
+html[data-lake-page="noticeboard"] .notice-detail-overlay{z-index:950;align-items:flex-start;padding:16px;overscroll-behavior:contain}
+html[data-lake-page="noticeboard"] .notice-detail-window{width:min(100%,800px);max-width:800px;margin:0 auto;max-height:calc(100dvh - 32px);overflow-y:auto;padding:0;background:#f7f4ea;color:var(--nb-ink);overscroll-behavior:contain}
+.notice-detail-bar{position:sticky;top:0;z-index:2;display:flex;justify-content:space-between;align-items:center;gap:12px;padding:12px 20px;background:#35483b;color:#fff;border-bottom:4px solid #c6d5b6}
+.notice-detail-bar h2{margin:0!important;color:#fff;font-size:1.15rem!important}
+html[data-lake-page="noticeboard"] .notice-detail-bar #noticeDetailClose{color:white;border:1px solid #ffffff80;background:transparent;white-space:nowrap}
+html[data-lake-page="noticeboard"] .notice-detail-bar #noticeDetailClose:hover{background:#ffffff20}
+#noticeDetailBody{padding:20px 24px 24px}
+#noticeDetailBody .post-card{padding:0;border:0;box-shadow:none;background:transparent;color:var(--nb-ink);margin:0;backdrop-filter:none}
+#noticeDetailBody .post-heading{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+#noticeDetailBody .post-card h3{font-size:clamp(1.45rem,3.5vw,2.1rem);line-height:1.2}
+#noticeDetailBody .post-cat,#noticeDetailBody .pinned-tag,#noticeDetailBody .mine-tag,#noticeDetailBody .post-meta,#noticeDetailBody .comment-meta,#noticeDetailBody .no-comments{color:var(--nb-muted);background:transparent}
+#noticeDetailBody .post-when,#noticeDetailBody .post-body{color:var(--nb-ink)}
+#noticeDetailBody .post-photos{grid-template-columns:repeat(auto-fit,minmax(min(100%,160px),1fr))}
+#noticeDetailBody .photo-btn{background:#fffdf5;border:1px solid #aaa690;height:220px;max-width:350px;padding:4px}
+#noticeDetailBody .post-actions,#noticeDetailBody .comments{border-top:1px solid #aaa690;padding-top:12px;margin-top:12px}
+#noticeDetailBody .comment{background:#e8e7d9;border:1px solid #c8c5b1;color:var(--nb-ink);border-radius:2px}
+#noticeDetailBody .comments h4{font-size:1.15rem;line-height:1.3;margin:0 0 12px}
+#noticeDetailBody .comment-form{background:#fffdf7;border:1px solid #aaa690;border-radius:2px;padding:15px;margin-top:14px}
+#noticeDetailBody .comment-form label{display:block;font-weight:650;margin-bottom:7px}
+#noticeDetailBody .comment-form textarea{width:100%;min-height:135px;resize:vertical;font-size:16px}
+#noticeDetailBody .comment-form .comment-compose-actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+#noticeDetailBody .comment-form .status-line:empty{min-height:0;margin:0}
+#noticeDetailBody .comment-form .btn-primary:disabled{opacity:.56;cursor:not-allowed}
+.noticeboard-shell .notice-title-button{font:inherit;line-height:inherit;color:inherit;text-align:left;background:transparent;border:0;padding:0;cursor:pointer;overflow-wrap:anywhere;text-decoration:underline;text-decoration-color:#7e8575;text-underline-offset:4px}
+#board .post-card .notice-title-button:hover{text-decoration-color:currentColor}
+#board .post-card .notice-detail-link{font-size:.9rem}
+body.notice-detail-open{overflow:hidden}
+@media(max-width:650px){html[data-lake-page="noticeboard"] .notice-detail-overlay{padding:6px}html[data-lake-page="noticeboard"] .notice-detail-window{max-height:calc(100dvh - 12px)}.notice-detail-bar{padding:10px 12px}#noticeDetailBody{padding:14px}#noticeDetailBody .comment-form{padding:12px}#noticeDetailBody .comment-form textarea{min-height:130px}#noticeDetailBody .photo-btn{height:180px}}
+
 </style>
 </head>
 <body>
@@ -467,6 +498,18 @@ else document.body.style.display = 'none';   // no loader file: stay hidden unti
     </div>
     <div class="filters" id="filters" role="group" aria-label="Show posts in"></div>
     <div id="board"><div class="loading">Loading the noticeboard...</div></div>
+</div>
+
+
+<!-- Notice detail, read and comment in one spacious window. -->
+<div class="modal-overlay notice-detail-overlay" id="noticeDetail" role="dialog" aria-modal="true" aria-labelledby="noticeDetailTitle">
+    <div class="modal-content notice-detail-window">
+        <div class="notice-detail-bar">
+            <h2 id="noticeDetailTitle">Notice details</h2>
+            <button type="button" class="btn-glass" id="noticeDetailClose" onclick="closeNoticeDetail()">Close ✕</button>
+        </div>
+        <div id="noticeDetailBody"></div>
+    </div>
 </div>
 
 <!-- New post -->
@@ -600,7 +643,9 @@ let sending = false;           // a write is in flight
 let draft = { postId: null, photos: [] };
 let editingPostId = null;      // set while the New post box is being used to edit
 let seenBaseline = '';         // server time of this person's PREVIOUS visit (blank on a first visit)   // photos: { blob, base64, url, bytes, uploadedFor }
-const openThreads = {};        // postId -> true while its comments are open
+let detailPostId = null;       // the one open detail window
+let detailReturnFocus = null;
+let commentSendingId = null;
 const commentDrafts = {};      // postId -> { text, id } (id kept after a lost reply so it can never post twice)
 
 const $ = id => document.getElementById(id);
@@ -811,7 +856,13 @@ function goToWhatIsNew(prev) {
         if (newComment) { target = '[data-comment="' + newComment.commentId + '"]'; threadToOpen = p.postId; break; }
     }
     if (!target) return;
-    if (threadToOpen) { openThreads[threadToOpen] = true; renderBoard(); }   // comments are closed by default: open the thread that has the new one
+    if (threadToOpen) {
+        if (filter !== 'All' || searchText || onlyMine) { clearNarrowing(); buildFilters(); renderBoard(); }
+        openNoticeDetail(threadToOpen, false);
+        const comment = document.querySelector('#noticeDetailBody ' + target);
+        if (comment) { comment.scrollIntoView({behavior:'auto',block:'nearest'}); comment.classList.add('flash-new'); setTimeout(() => comment.classList.remove('flash-new'),15200); }
+        return;
+    }
     let el = document.querySelector('#board ' + target);
     if (!el && (filter !== 'All' || searchText || onlyMine)) {     // hidden by a filter or search: show everything so it can be seen
         clearNarrowing(); buildFilters(); renderBoard();
@@ -994,24 +1045,24 @@ function commentHtml(c) {
         '<div class="comment-actions">' + acts + '</div></div>';
 }
 
-function commentsBlock(p) {
+function commentsBlock(p, mode) {
     const list = p.comments || [];
-    const open = !!openThreads[p.postId];
     const id = esc(p.postId);
+    if (mode !== 'detail') {
+        return '<div class="comments"><button type="button" class="btn-glass notice-detail-link" data-openpost="' + id + '" data-compose="true" aria-haspopup="dialog">' +
+            '&#128172; ' + (list.length ? 'Comments (' + list.length + ')' : 'Add comment') + (newCommentCount(p) ? ' &middot; ' + newCommentCount(p) + ' new' : '') + '</button></div>';
+    }
     const max = (board.limits && board.limits.commentMax) || 500;
     const d = commentDrafts[p.postId] || { text: '' };
-    let h = '<div class="comments"><button type="button" class="btn-glass comments-toggle" data-toggle="' + id + '" aria-expanded="' + open + '">' +
-        '&#128172; ' + (list.length ? 'Comments (' + list.length + ')' : 'Comment') + (newCommentCount(p) ? ' &middot; ' + newCommentCount(p) + ' new' : '') + (open ? ' &#9650;' : ' &#9660;') + '</button>';
-    if (open) {
-        h += '<div class="comment-list">';
-        h += list.length ? list.map(commentHtml).join('') : '<div class="no-comments">No comments yet. Be the first.</div>';
-        h += '</div><div class="comment-form">' +
-            '<label class="sr-only" for="cm-text-' + id + '">Your comment</label>' +
-            '<textarea class="form-input" id="cm-text-' + id + '" data-cmtext="' + id + '" maxlength="' + max + '" placeholder="Write a comment...">' + esc(d.text) + '</textarea>' +
-            '<div class="status-line" id="cm-status-' + id + '" aria-live="polite"></div>' +
-            '<button type="button" class="btn-glass btn-primary" data-addcomment="' + id + '">Add comment</button></div>';
-    }
-    return h + '</div>';
+    let h = '<section class="comments"><h4>Comments (' + list.length + ')</h4><div class="comment-list">';
+    h += list.length ? list.map(commentHtml).join('') : '<div class="no-comments">No comments yet. Be the first.</div>';
+    h += '</div><div class="comment-form" id="noticeCommentForm">' +
+        '<label for="cm-text-' + id + '">Your comment</label>' +
+        '<textarea class="form-input" id="cm-text-' + id + '" data-cmtext="' + id + '" maxlength="' + max + '"' + (commentSendingId === p.postId ? ' disabled' : '') + ' placeholder="Write a comment...">' + esc(d.text) + '</textarea>' +
+        '<div class="status-line" id="cm-status-' + id + '" aria-live="polite"></div>' +
+        '<div class="comment-compose-actions"><button type="button" class="btn-glass btn-primary" data-addcomment="' + id + '"' + (sending || !String(d.text || '').trim() ? ' disabled' : '') + '>Add comment</button>' +
+        '<button type="button" class="btn-glass" data-close-detail>Close without posting</button></div></div></section>';
+    return h;
 }
 
 function modCommentHtml(c) {
@@ -1051,7 +1102,7 @@ function postHtml(p, mode) {
     // mode: 'board' or 'moderation'
     const when = p.eventDate ? 'Event: ' + fmtDate(p.eventDate, true) : 'Up until ' + fmtDate(p.expiresOn, false);
     let actions = '';
-    if (mode === 'board') {
+    if (mode !== 'moderation') {
         if (p.isMine) {
             if (p.canCancel) actions += '<button class="btn-glass" data-act="cancel" data-id="' + esc(p.postId) + '">Cancel event</button>';
             if (p.canResolve) actions += '<button class="btn-glass" data-act="resolve" data-id="' + esc(p.postId) + '">' + esc(resolveLabel(p.category)) + '</button>';
@@ -1081,31 +1132,32 @@ function postHtml(p, mode) {
     return '<article class="glass-panel post-card' + (p.pinned ? ' pinned' : '') + (p.resolved ? ' is-resolved' : '') + '" data-post="' + esc(p.postId) + '" data-cat="' + paperCategory(p.category) + '">' +
         '<div class="post-heading"><span class="post-cat">' + esc(p.category) + '</span>' +
         (p.pinned ? '<span class="pinned-tag">&#128204; Pinned</span>' : '') +
-        (mode === 'board' && isNewPost(p) ? '<span class="new-tag">New</span>' : '') +
+        (mode !== 'moderation' && isNewPost(p) ? '<span class="new-tag">New</span>' : '') +
         (p.cancelled ? '<span class="cancelled-tag">&#10007; Cancelled</span>' : (p.resolved ? '<span class="resolved-tag">&#10003; ' + esc(resolvedWord(p.category)) + '</span>' : '')) +
         (mode === 'moderation' ? '<span class="status-tag ' + (p.status === 'Hidden' ? 'status-hidden' : 'status-live') + '">' + esc(p.status) + '</span>' : '') +
-        (p.isMine && mode === 'board' ? '<span class="mine-tag">Your post</span>' : '') +
-        '</div><h3>' + esc(p.title) + '</h3>' +
+        (p.isMine && mode !== 'moderation' ? '<span class="mine-tag">Your post</span>' : '') +
+         '</div><h3>' + (mode === 'board' ? '<button type="button" class="notice-title-button" data-openpost="' + esc(p.postId) + '" aria-haspopup="dialog">' + esc(p.title) + '</button>' : esc(p.title)) + '</h3>'  +
         '<div class="post-when">' + esc(when) + '</div>' +
         (p.body ? '<div class="post-body">' + esc(p.body) + '</div>' : '') +
         (p.photos.length ? '<div class="post-photos">' + p.photos.map((_, i) => photoHtml(p, i)).join('') + '</div>' : '') +
         '<div class="post-meta">' + esc(p.authorName) + (p.authorUnit ? ', ' + esc(p.authorUnit) : '') + ' &middot; posted ' + esc(fmtDate(p.created)) + (p.edited ? ' (edited)' : '') + '</div>' +
         reports +
         (actions ? '<div class="post-actions">' + actions + '</div>' : '') +
-        (mode === 'board' ? commentsBlock(p) : '') +
+        (mode !== 'moderation' ? commentsBlock(p, mode) : '') +
         '</article>';
 }
 
 function wirePosts(container) {
-    container.querySelectorAll('[data-toggle]').forEach(b => b.addEventListener('click', () => {
-        const id = b.getAttribute('data-toggle');
-        openThreads[id] = !openThreads[id];
-        renderBoard();
-        if (openThreads[id]) { const t = document.getElementById('cm-text-' + id); if (t && window.innerWidth > 480) t.focus(); }
+    container.querySelectorAll('[data-openpost]').forEach(b => b.addEventListener('click', () => {
+        openNoticeDetail(b.getAttribute('data-openpost'), b.getAttribute('data-compose') === 'true', b);
     }));
+    container.querySelectorAll('[data-close-detail]').forEach(b => b.addEventListener('click', closeNoticeDetail));
     container.querySelectorAll('[data-cmtext]').forEach(t => t.addEventListener('input', () => {
         const id = t.getAttribute('data-cmtext');
         commentDrafts[id] = Object.assign(commentDrafts[id] || {}, { text: t.value });
+        updateCommentButton(id);
+        const st = $('cm-status-' + id);
+        if (st && st.className === 'status-line bad' && !sending) { st.textContent = ''; st.className = 'status-line'; }
     }));
     container.querySelectorAll('[data-addcomment]').forEach(b => b.addEventListener('click', () => addCommentFor(b.getAttribute('data-addcomment'))));
     container.querySelectorAll('[data-cact]').forEach(b => b.addEventListener('click', () => onCommentAction(b.getAttribute('data-cact'), b.getAttribute('data-cid'))));
@@ -1125,6 +1177,85 @@ function wirePosts(container) {
         });
     });
 }
+
+// A single detail overlay avoids duplicate form IDs and never requires text to close.
+function noticeDetailActive() { return detailPostId !== null; }
+function updateCommentButton(id) {
+    const t = $('cm-text-' + id);
+    if (t) t.disabled = commentSendingId === id;
+    $('noticeDetailBody').querySelectorAll('[data-addcomment]').forEach(b => {
+        if (b.getAttribute('data-addcomment') === id) b.disabled = sending || !(t && t.value.trim());
+    });
+}
+function renderNoticeDetail() {
+    if (!noticeDetailActive()) return;
+    const post = board.posts.find(p => p.postId === detailPostId);
+    if (!post) { closeNoticeDetail(); toast('This post is no longer on the noticeboard.'); return; }
+    const body = $('noticeDetailBody');
+    const win = $('noticeDetail').querySelector('.notice-detail-window');
+    const oldInput = $('cm-text-' + detailPostId);
+    const restoreInput = oldInput && document.activeElement === oldInput;
+    const scroll = win.scrollTop;
+    body.innerHTML = postHtml(post, 'detail');
+    wirePosts(body);
+    win.scrollTop = scroll;
+    if (restoreInput) { const t = $('cm-text-' + detailPostId); if (t) t.focus({preventScroll:true}); }
+}
+function openNoticeDetail(id, compose, trigger) {
+    if (!board.posts.some(p => p.postId === id)) return;
+    detailPostId = id;
+    detailReturnFocus = trigger || document.activeElement;
+    const overlay = $('noticeDetail');
+    overlay.classList.add('active');
+    document.querySelector('.noticeboard-shell').inert = true;
+    document.body.classList.add('notice-detail-open');
+    const win = overlay.querySelector('.notice-detail-window');
+    win.scrollTop = 0;
+    renderNoticeDetail();
+    $('noticeDetailClose').focus({preventScroll:true});
+    if (compose) {
+        const form = $('noticeCommentForm');
+        if (form) form.scrollIntoView({block:'nearest',behavior:'auto'});
+    }
+}
+function closeNoticeDetail() {
+    if (!noticeDetailActive()) return;
+    const id = detailPostId;
+    detailPostId = null;
+    $('noticeDetail').classList.remove('active');
+    $('noticeDetailBody').innerHTML = '';
+    document.querySelector('.noticeboard-shell').inert = false;
+    document.body.classList.remove('notice-detail-open');
+    const target = detailReturnFocus && detailReturnFocus.isConnected ? detailReturnFocus
+        : Array.from(document.querySelectorAll('#board [data-openpost]')).find(b => b.getAttribute('data-openpost') === id);
+    detailReturnFocus = null;
+    if (target && target.focus) target.focus({preventScroll:true});
+    else if ($('searchBox')) $('searchBox').focus({preventScroll:true});
+}
+// Main shell stays inert; existing higher overlays (edit/report/photo) take priority.
+function activeNoticeOverlay() {
+    for (const id of ['lightbox','askModal','newModal','alertModal','noticeDetail']) {
+        const el = $(id);
+        if (el && el.classList.contains('active')) return el;
+    }
+    return null;
+}
+$('noticeDetail').addEventListener('click', e => { if (e.target === $('noticeDetail')) closeNoticeDetail(); });
+document.addEventListener('keydown', e => {
+    if (!noticeDetailActive()) return;
+    const top = activeNoticeOverlay();
+    if (!top) return;
+    if (e.key === 'Escape' && top.id === 'noticeDetail') { e.preventDefault(); closeNoticeDetail(); return; }
+    if (e.key !== 'Tab') return;
+    const focusable = Array.from(top.querySelectorAll('button:not([disabled]),input:not([disabled]),textarea:not([disabled]),select:not([disabled]),a[href],[tabindex="0"]'))
+        .filter(el => el.getClientRects().length && !el.classList.contains('sr-only'));
+    if (!focusable.length) return;
+    const first = focusable[0], last = focusable[focusable.length - 1];
+    if (!top.contains(document.activeElement) || (e.shiftKey && document.activeElement === first) || (!e.shiftKey && document.activeElement === last)) {
+        e.preventDefault();
+        (e.shiftKey ? last : first).focus();
+    }
+});
 
 // ---------- search and My posts (V1.9.0) ----------
 function postShown(p) {
@@ -1161,6 +1292,7 @@ function renderBoard() {
         el.innerHTML = '<div class="glass-panel empty">' + (board.posts.length
             ? (searchText.trim() || onlyMine ? 'No posts match. Clear the search or choose All to see everything.' : 'No posts in this category right now.')
             : 'Nothing on the noticeboard yet. Be the first to post something for the village.') + '</div>';
+        renderNoticeDetail();
         return;
     }
     const newPosts = board.posts.filter(isNewPost).length;
@@ -1173,6 +1305,7 @@ function renderBoard() {
     }
     el.innerHTML = banner + list.map(p => postHtml(p, 'board')).join('');
     wirePosts(el);
+    renderNoticeDetail();
 }
 
 // =====================================================================
@@ -1195,6 +1328,7 @@ function askBox(opts) {
         $('askOk').disabled = false;
         $('askCancel').disabled = false;
         $('askModal').classList.add('active');
+        if (noticeDetailActive()) $('askCancel').focus();
         let busy = false;
         $('askCancel').onclick = () => { if (busy) return; closeAsk(); resolve(false); };
         $('askOk').onclick = async () => {
@@ -1220,7 +1354,7 @@ function askBox(opts) {
         };
     });
 }
-function closeAsk() { $('askModal').classList.remove('active'); }
+function closeAsk() { $('askModal').classList.remove('active'); if (noticeDetailActive()) $('noticeDetailClose').focus({preventScroll:true}); }
 
 async function onPostAction(act, postId) {
     if (sending) return;
@@ -1238,7 +1372,7 @@ async function onPostAction(act, postId) {
             toast(want ? 'You are following this post. If you have text alerts on, the 5pm summary will include its new comments.' : 'You have stopped following this post.');
         } catch (e) {
             toast(e.message || 'That did not work. Please try again.');
-        } finally { sending = false; }
+        } finally { sending = false; if (detailPostId) updateCommentButton(detailPostId); }
         return;
     }
     const send = (action, extra, doneMsg) => async value => {
@@ -1285,9 +1419,11 @@ async function addCommentFor(postId) {
     const ta = document.getElementById('cm-text-' + postId);
     const st = document.getElementById('cm-status-' + postId);
     const text = (ta ? ta.value : '').trim();
-    if (!text) { if (st) { st.textContent = 'Please write something first.'; st.className = 'status-line bad'; } return; }
+    if (!text) { updateCommentButton(postId); return; }
     // lock first, before anything slow
     sending = true;
+    commentSendingId = postId;
+    if (ta) ta.disabled = true;
     document.querySelectorAll('[data-addcomment]').forEach(b => { b.disabled = true; });
     if (st) { st.textContent = 'Sending...'; st.className = 'status-line'; }
     const d = commentDrafts[postId] = Object.assign(commentDrafts[postId] || {}, { text: text });
@@ -1296,12 +1432,19 @@ async function addCommentFor(postId) {
         await writeCall('addComment', { commentId: d.id, postId: postId, body: text });
         delete commentDrafts[postId];
         sending = false;
+        commentSendingId = null;
+        if ($('cm-text-' + postId)) $('cm-text-' + postId).value = '';
+        if (detailPostId) updateCommentButton(detailPostId);
         toast('Comment added.');
         await loadBoard();
     } catch (e) {
         sending = false;
-        document.querySelectorAll('[data-addcomment]').forEach(b => { b.disabled = false; });
-        if (st) { st.textContent = e.message + (e.unsure ? ' Pressing Add comment again will not post it twice.' : ''); st.className = 'status-line bad'; }
+        commentSendingId = null;
+        if (detailPostId) updateCommentButton(detailPostId);
+        const currentStatus = $('cm-status-' + postId);
+        const message = e.message + (e.unsure ? ' Pressing Add comment again will not post it twice.' : '');
+        if (currentStatus) { currentStatus.textContent = message; currentStatus.className = 'status-line bad'; }
+        else toast(message, true);
     }
 }
 
@@ -1393,8 +1536,8 @@ async function loadModeration() {
 // =====================================================================
 // PHOTO LIGHTBOX
 // =====================================================================
-function openLightbox(url) { $('lightboxImg').src = url; $('lightbox').classList.add('active'); }
-function closeLightbox() { $('lightbox').classList.remove('active'); $('lightboxImg').removeAttribute('src'); }
+function openLightbox(url) { $('lightboxImg').src = url; $('lightbox').classList.add('active'); if (noticeDetailActive()) $('lightbox').querySelector('button').focus(); }
+function closeLightbox() { $('lightbox').classList.remove('active'); $('lightboxImg').removeAttribute('src'); if (noticeDetailActive()) $('noticeDetailClose').focus({preventScroll:true}); }
 
 // =====================================================================
 // NEW POST
@@ -1439,7 +1582,7 @@ function openEditPost(post) {
     updateCounts();
     $('newModal').classList.add('active');
 }
-function closeNewPost() { if (sending) return; $('newModal').classList.remove('active'); }
+function closeNewPost() { if (sending) return; $('newModal').classList.remove('active'); if (noticeDetailActive()) $('noticeDetailClose').focus({preventScroll:true}); }
 
 function onCategoryChange() {
     const cats = board.categories || DEFAULT_CATEGORIES;
@@ -1672,4 +1815,5 @@ window.addEventListener('error', e => { console.error('Noticeboard page error:',
 </script>
 </body>
 </html>
+
 
