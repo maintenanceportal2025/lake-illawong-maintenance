@@ -1,3 +1,14 @@
+<!-- Redesign-test: Lakeside Counter, based on authenticated ResidentSubmissionFormTest V1.15.1. All navigation uses branch-relative generic pages. -->
+<!--
+  TEST COPY (25 Dec 2026) - ResidentSubmissionFormTest.html, made from ResidentSubmissionForm.html V1.15.1.
+  (1) Sign-in required: uses the shared VerificationModal (any signed-in person). Resident names are not requested until
+      sign-in has passed. Cancel on the sign-in screen goes to ResidentPortalTest.html.
+  (2) The form no longer writes its own "opened" Access Log row; VerificationModal records the open. The Submitted row is unchanged.
+  (3) Back to Portal (form and success box) goes to ResidentPortalTest.html.
+  Same LIVE backend as the production form: a report sent from this page is a real report.
+  AT GO-LIVE: rename to ResidentSubmissionForm.html, point goToPortal() and the success box link back to ResidentPortal.html,
+  set cancelUrl to 'ResidentPortal.html', and give it a version number.
+-->
 <!--
   V1.15.1 (Nov 2026, access log): The "opened" row is now marked as done for the day only after the server confirms it. Before, the mark was saved before sending, so one lost send meant no row for that device for the rest of the day (the same fault found and fixed in the other modules). A lost send is now tried again on the next open. The Submitted row and everything else are unchanged.
 -->
@@ -146,7 +157,7 @@ TECHNICAL:
 =====================================================================
 -->
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-lake-page="resident-submission" data-lake-family="service">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -155,6 +166,7 @@ TECHNICAL:
 
     <!-- ApiClient - shared JSONP transport (V1.12.0) -->
     <script src="ApiClient.js"></script>
+    <script src="VerificationModal.js"></script>
 
 
     <style>
@@ -1144,6 +1156,8 @@ TECHNICAL:
         }
 
     </style>
+    <link rel="stylesheet" href="lake-next.css">
+    <link rel="stylesheet" href="lake-service-counter.css">
 </head>
 <body>
     <div id="loadingScreen" class="loading-container">
@@ -1152,51 +1166,42 @@ TECHNICAL:
     </div>
 
 
-    <div class="container content-hidden" id="mainContent">
+    <div class="container service-shell content-hidden" id="mainContent">
         <!-- UPDATED: Header section with logo and text side by side -->
         <div class="header-section">
             <div class="header-content">
                 <div class="logo-container">
-                    <img src="logo.png" class="logo-image" alt="Lake Illawong Residential Village">
+                    <img src="logo.png" class="logo-image lake-next-logo" alt="Lake Illawong Residential Village">
                 </div>
                 <div class="header-text">
                     <h1 class="system-title">Report a Problem</h1>
-                    <p class="system-subtitle">Lake Illawong Residential Village</p>
+                </div>
+                <div class="back-row">
+                    <button type="button" class="btn-back-glass" id="backToPortalBtn" onclick="backToPortal()">&#8592; Back to Portal</button>
                 </div>
             </div>
-            <div class="header-divider"></div>
-        </div>
-
-        <!-- V1.13.0 - Back button (no browser back arrow when opened from a home-screen link) -->
-        <div class="back-row">
-            <button type="button" class="btn-back-glass" id="backToPortalBtn" onclick="backToPortal()">&#8592; Back to Portal</button>
-        </div>
-
-        <!-- Resident Form title section -->
-        <div class="title-card">
-            <h1>Resident Form</h1>
-            <p>Report problem issues for your unit or common areas</p>
         </div>
 
         <!-- Form section -->
         <div class="form-card">
             <div class="form-container">
-                <div class="info-box">
-    <strong>📌 Quick Reminders:</strong><br><br>
-
-    • For Clubhouse/Common Areas issues, check if already reported: <strong><a href="CommonAreasQueue.html" target="_blank" style="color: #0891b2; text-decoration: none;">[View Common Area Problems]</a></strong><br><br>
-
-    • For updates on existing problems, contact: 📧 <strong><a href="mailto:irc.mtceteam@gmail.com" style="color: #0891b2; text-decoration: none;">irc.mtceteam@gmail.com</a></strong><br><br>
-
-    <strong>⏱️ Response time:</strong> Varies depending on urgency and nature of the problem
-</div>
+                <div class="counter-notes">
+                    <p class="counter-intro">Report a maintenance issue in your unit or a common area.</p>
+                    <aside class="info-box">
+                        <strong>Before you begin</strong>
+                        <p>For Clubhouse/Common Areas issues, check if already reported: <a href="CommonAreasQueue.html" target="_blank" rel="noopener">View Common Area Problems</a></p>
+                        <p>For updates on existing problems, contact: <a href="mailto:irc.mtceteam@gmail.com">irc.mtceteam@gmail.com</a></p>
+                        <p><strong>Response time:</strong> Varies depending on urgency and nature of the problem.</p>
+                    </aside>
+                </div>
 
                 <form id="faultForm">
+                    <p class="counter-required">All three fields are required.</p>
 <div class="form-group">
-    <label class="form-label" for="unitNumber">
+    <label class="form-label" for="unitNumberField">
         Location <span class="required">*</span>
     </label>
-    <button type="button" class="picker-field" id="unitNumberField" onclick="openPicker('unitNumber')">
+    <button type="button" class="picker-field" id="unitNumberField" aria-required="true" aria-haspopup="dialog" onclick="openPicker('unitNumber')">
         <span class="picker-placeholder" id="unitNumberDisplay">Tap to select your location</span>
         <span class="picker-arrow" id="unitNumberArrow">&#9660;</span>
     </button>
@@ -1204,11 +1209,11 @@ TECHNICAL:
 </div>
 
 <div class="form-group">
-    <label class="form-label" for="reportedBy">
+    <label class="form-label" for="reportedByField">
         Who is filling in this form? <span class="required">*</span>
     </label>
-    <div class="field-hint">Choose the name of the person filling in this form. If you are reporting for someone else, choose your own name, not theirs.</div>
-    <button type="button" class="picker-field" id="reportedByField" onclick="openPicker('reportedBy')">
+    <div class="field-hint" id="reporterHint">Choose the name of the person filling in this form. If you are reporting for someone else, choose your own name, not theirs.</div>
+    <button type="button" class="picker-field" id="reportedByField" aria-required="true" aria-haspopup="dialog" aria-describedby="reporterHint" onclick="openPicker('reportedBy')">
         <span class="picker-placeholder" id="reportedByDisplay">Tap to select your name</span>
         <span class="picker-arrow" id="reportedByArrow">&#9660;</span>
     </button>
@@ -1229,6 +1234,8 @@ TECHNICAL:
                     </button>
                 </form>
 
+                <p class="counter-support">After submitting your report, you can email photographs using the tracking number provided.</p>
+                <div class="counter-status">
                 <div class="loading" id="loading">
                     <div class="loading-dots">
                         <div></div><div></div><div></div>
@@ -1238,6 +1245,7 @@ TECHNICAL:
 
                 <div class="result" id="result">
                     <div id="resultMessage"></div>
+                </div>
                 </div>
             </div>
         </div>
@@ -1320,10 +1328,19 @@ TECHNICAL:
 
         // Load dropdowns on page load
         document.addEventListener('DOMContentLoaded', function() {
-            logFormOpened();
-            loadDropdownOptions();
             document.getElementById('submitBtn').disabled = true;
             document.getElementById('problemDescription').addEventListener('input', updateSubmitButton);
+
+            // TEST: sign-in first. onSuccess also runs when a shared sign-in already exists.
+            const alreadyVerified = VerificationModal.init({
+                moduleName: 'Report a Problem',
+                moduleIcon: '📝',
+                sessionKey: 'lakeIllawongVerified',
+                smsOnly: false,
+                cancelUrl: 'ResidentPortal.html',
+                onSuccess: loadDropdownOptions
+            });
+            if (!alreadyVerified) VerificationModal.show();
         });
 
         async function loadDropdownOptions() {
@@ -1508,7 +1525,7 @@ TECHNICAL:
             const unitOk     = document.getElementById('unitNumber').value !== '';
             const reporterOk = document.getElementById('reportedBy').value !== '';
             const descOk     = document.getElementById('problemDescription').value.trim() !== '';
-            document.getElementById('submitBtn').disabled = !(unitOk && reporterOk && descOk);
+            document.getElementById('submitBtn').disabled = isSubmitting || !(unitOk && reporterOk && descOk);
         }
 
         // V1.13.0 - Back to Resident Portal ---------------------------------
@@ -1580,6 +1597,9 @@ TECHNICAL:
         // Form submit handler
         document.getElementById('faultForm').addEventListener('submit', async function(e) {
             e.preventDefault();
+            if (isSubmitting) return;
+            updateSubmitButton();
+            if (document.getElementById('submitBtn').disabled) return;
 
             const submitBtn = document.getElementById('submitBtn');
             const loading = document.getElementById('loading');
@@ -1657,10 +1677,9 @@ TECHNICAL:
                 result.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
             }
 
-            // Re-enable submit button
-            submitBtn.disabled = false;
-            // V1.13.0 - request finished (either way): Back to Portal is available again
+            // Restore valid form state after success/reset or failure.
             isSubmitting = false;
+            updateSubmitButton();
             document.getElementById('backToPortalBtn').disabled = false;
         });
 
@@ -1747,7 +1766,7 @@ function submitAnother() {
     </script>
 
     <!-- Loading Modal -->
-    <div class="loading-modal" id="loadingModal">
+    <div class="loading-modal" id="loadingModal" role="dialog" aria-modal="true" aria-label="Processing request">
         <div class="loading-content">
             <div class="loading-spinner"></div>
             <div class="loading-title">Processing Request</div>
@@ -1756,7 +1775,7 @@ function submitAnother() {
     </div>
 
    <!-- Success Modal -->
-    <div class="modal-overlay" id="successModal">
+    <div class="modal-overlay" id="successModal" role="dialog" aria-modal="true" aria-label="Request submitted successfully">
         <div class="modal-scroll-container" id="modalScrollContainer">
             <div class="modal-content">
                 <div class="modal-header">
@@ -1787,11 +1806,11 @@ function submitAnother() {
                     </div>
 
                     <!-- Action Buttons -->
-                    <div style="display: flex; gap: 12px; margin-top: 25px; flex-wrap: wrap;">
-                        <button onclick="submitAnother()" style="flex: 1; min-width: 200px; background: var(--glass-bg-strong); backdrop-filter: var(--glass-blur); -webkit-backdrop-filter: var(--glass-blur); border: 1px solid var(--glass-border-hover); color: white; padding: 14px 24px; border-radius: 2px; font-size: 1rem; font-weight: 600; cursor: pointer; transition: all 0.2s; min-height: 44px;">
+                    <div class="counter-success-actions">
+                        <button type="button" onclick="submitAnother()" class="counter-success-primary">
                             &#x2795; Submit Another Problem
                         </button>
-                        <a href="ResidentPortal.html" style="flex: 1; min-width: 200px; background: var(--glass-bg); backdrop-filter: var(--glass-blur); -webkit-backdrop-filter: var(--glass-blur); border: 1px solid var(--glass-border); color: white; text-decoration: none; display: flex; align-items: center; justify-content: center; padding: 14px 24px; border-radius: 2px; font-size: 1rem; font-weight: 600; transition: all 0.2s; min-height: 44px;">
+                        <a href="ResidentPortal.html" class="counter-success-back">
                             &#x2190; Back to Portal
                         </a>
                     </div>
@@ -1802,7 +1821,7 @@ function submitAnother() {
     </div>
 
     <!-- Location Picker Modal -->
-    <div class="picker-modal" id="unitNumberModal">
+    <div class="picker-modal" id="unitNumberModal" role="dialog" aria-modal="true" aria-label="Select location">
         <div class="picker-modal-inner">
             <div class="picker-modal-header">
                 <span class="picker-modal-title">Select Location</span>
@@ -1815,7 +1834,7 @@ function submitAnother() {
     </div>
 
     <!-- Who Is Filling In This Form Picker Modal -->
-    <div class="picker-modal" id="reportedByModal">
+    <div class="picker-modal" id="reportedByModal" role="dialog" aria-modal="true" aria-label="Select your name">
         <div class="picker-modal-inner">
             <div class="picker-modal-header">
                 <span class="picker-modal-title" id="reportedByModalTitle">Select Your Name</span>
@@ -1827,7 +1846,7 @@ function submitAnother() {
     </div>
 
     <!-- V1.13.0 - Discard confirmation -->
-    <div class="confirm-modal" id="discardConfirmModal">
+    <div class="confirm-modal" id="discardConfirmModal" role="dialog" aria-modal="true" aria-label="Discard this report?">
         <div class="confirm-modal-inner">
             <div class="confirm-modal-title">Discard this report?</div>
             <div class="confirm-modal-text">You have started filling in this form. If you go back to the portal, what you have entered will be lost.</div>
