@@ -1048,6 +1048,17 @@ html[data-lake-family="workbench"] :is(.queue-page,#problemModal) .photo-badge {
  #problemModal {padding:10px}
 }
 
+    
+/* Compact status detail strip and photo indicator in problem identity. */
+.queue-page .queue-identity-line {display:flex;align-items:center;gap:7px;flex-wrap:wrap;min-width:0}
+.queue-page .queue-photo-icon {display:inline-flex;align-items:center;justify-content:center;color:var(--wb-steel);font-size:1rem;line-height:1;flex:none}
+#problemModal .modal-badge-strip {grid-column:1/-1;display:flex;flex-wrap:wrap;align-items:flex-start;gap:12px 20px;min-width:0;padding:10px 12px;background:#f0f3f4;border:1px solid var(--wb-rule);border-radius:3px}
+#problemModal .modal-badge-field {display:flex;flex-direction:column;align-items:flex-start;gap:4px;min-width:0;max-width:100%}
+#problemModal .modal-badge-field .modal-label {margin:0}
+#problemModal .modal-badge-field :is(.priority-badge,.status-badge,.aging-badge) {font-size:.85rem;margin:0;max-width:100%}
+@media(max-width:650px) {
+ #problemModal .modal-badge-strip {gap:10px 14px;padding:9px 10px}
+}
     </style>
 </head>
 <body>
@@ -1631,6 +1642,18 @@ function goBackToPortal() {
             return copy;
         }
 
+        function formatQueueUnit(value) {
+            const unit = String(value ?? '').trim().replace(/^(?:unit\s*)+/i, '').trim();
+            return unit ? 'Unit ' + unit : '-';
+        }
+
+        function hasQueuePhoto(record) {
+            try {
+                const photoUrl = new URL(record.photoUrls);
+                return photoUrl.protocol === 'https:' || photoUrl.protocol === 'http:';
+            } catch (_) { return false; }
+        }
+
         function createQueueCard(record) {
             const problem = safeRecord(record);
             const card = document.createElement('button');
@@ -1670,13 +1693,15 @@ function goBackToPortal() {
             card.innerHTML = `
                 <span class="queue-position-badge">${problem.queuePosition}</span>
                 <span class="queue-card-title">
-                    <span class="queue-pid">${friendlyPID}</span>
-                    <span class="queue-unit">Unit ${problem.unitNumber || '-'}</span>
+                    <span class="queue-identity-line">
+                        <span class="queue-pid">${friendlyPID}</span>
+                        ${hasQueuePhoto(record) ? '<span class="queue-photo-icon" role="img" aria-label="Photos available" title="Photos available">📷</span>' : ''}
+                    </span>
+                    <span class="queue-unit">${formatQueueUnit(problem.unitNumber)}</span>
                 </span>
                 <span class="queue-priority"><span class="priority-badge ${priorityClass}">${problem.problemPriority || 'None'}</span></span>
                 <span class="queue-status">
                     <span class="status-badge ${statusClass}">${statusText}</span>
-                    ${problem.photoUrls && problem.photoUrls.trim() !== '' ? '<span class="photo-badge">📷 Photos</span>' : ''}
                 </span>
                 <span class="queue-age">
                     <span class="queue-days-large">${problem.daysInQueue} <span class="queue-days-label">Days</span></span>
@@ -1742,11 +1767,7 @@ function applySearch() {
             const modal = document.getElementById('problemModal');
             const modalBody = document.getElementById('modalBody');
 
-            let hasPhotoLink = false;
-            try {
-                const photoUrl = new URL(record.photoUrls);
-                hasPhotoLink = photoUrl.protocol === 'https:' || photoUrl.protocol === 'http:';
-            } catch (_) {}
+            const hasPhotoLink = hasQueuePhoto(record);
 
 
             const friendlyPID = getFriendlyPID(problem.internalId || problem.problemId);
@@ -1764,20 +1785,16 @@ function applySearch() {
             let agingBadgeHTML = '';
             if (problem.daysInQueue >= 60) {
                 agingBadgeHTML = `
-                    <div class="modal-field">
+                    <div class="modal-badge-field">
                         <div class="modal-label">Aging Alert</div>
-                        <div class="modal-value">
-                            <span class="aging-badge aging-alert">🚨 60+ DAYS - URGENT ATTENTION REQUIRED</span>
-                        </div>
+                        <span class="aging-badge aging-alert">🚨 60+ DAYS - URGENT ATTENTION REQUIRED</span>
                     </div>
                 `;
             } else if (problem.daysInQueue >= 30) {
                 agingBadgeHTML = `
-                    <div class="modal-field">
+                    <div class="modal-badge-field">
                         <div class="modal-label">Aging Alert</div>
-                        <div class="modal-value">
-                            <span class="aging-badge aging-warning">⚠️ 30-59 DAYS - NEEDS ATTENTION</span>
-                        </div>
+                        <span class="aging-badge aging-warning">⚠️ 30-59 DAYS - NEEDS ATTENTION</span>
                     </div>
                 `;
             }
@@ -1799,17 +1816,16 @@ function applySearch() {
                     <div class="modal-label">Zone</div>
                     <div class="modal-value">${problem.zone || '-'}</div>
                 </div>
-                <div class="modal-field">
-                    <div class="modal-label">Priority</div>
-                    <div class="modal-value">
+                <div class="modal-badge-strip">
+                    <div class="modal-badge-field">
+                        <div class="modal-label">Priority</div>
                         <span class="priority-badge ${priorityClass}">${problem.problemPriority || 'None'}</span>
                     </div>
-                </div>
-                <div class="modal-field">
-                    <div class="modal-label">Status</div>
-                    <div class="modal-value">
+                    <div class="modal-badge-field">
+                        <div class="modal-label">Status</div>
                         <span class="status-badge ${statusClass}">${statusText}</span>
                     </div>
+                    ${agingBadgeHTML}
                 </div>
                 <div class="modal-field">
                     <div class="modal-label">Date Reported</div>
@@ -1819,7 +1835,6 @@ function applySearch() {
                     <div class="modal-label">Days in Queue</div>
                     <div class="modal-value">${problem.daysInQueue} days</div>
                 </div>
-                ${agingBadgeHTML}
                 <div class="modal-field full-width">
                     <div class="modal-label">Problem Description</div>
                     <div class="modal-value">${problem.problemDescription || 'No description'}</div>
