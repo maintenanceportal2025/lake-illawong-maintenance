@@ -271,7 +271,7 @@ html[data-lake-family="village"] .denied .glass-btn{background:var(--village-dar
         <main class="village-main survey-page">
         <div id="listView">
             <div class="survey-list-intro">
-                <div><h2>Active Surveys</h2><p>Share your feedback and help shape village life.</p></div>
+                <div><h2>Available Surveys</h2><p>Share your feedback and help shape village life.</p></div>
                 <span id="activeCount"></span>
             </div>
             <div id="surveyList">
@@ -354,6 +354,8 @@ html[data-lake-family="village"] .denied .glass-btn{background:var(--village-dar
 
         // STATE
         let allSurveys = [];
+        let surveyListGeneration = 0;
+        let uncheckedSurveyIds = new Set();
         let currentSurvey = null;
         let currentQuestionIndex = 0;
         let responses = {};
@@ -490,27 +492,62 @@ html[data-lake-family="village"] .denied .glass-btn{background:var(--village-dar
 
         // LOAD SURVEYS
         function loadSurveys() {
+            const generation = ++surveyListGeneration;
             const container = document.getElementById('surveyList');
             document.getElementById('activeCount').textContent = '';
             container.innerHTML = '<div class="loading-message"><div class="loading-spinner"></div><div>Loading surveys...</div></div>';
 
-            console.log('🔍 Loading surveys...');
             if (window.PageLoader) PageLoader.active('surveys');
-            console.log('🔍 API URL:', SURVEY_API_URL);
 
-            callAPI('getSurveys', { includeArchived: 'false', isAdmin: 'false' }, function(data) {
-                console.log('✅ Surveys response:', data);
-                
-                if (data.success) {
-                    allSurveys = data.surveys;
-                    renderSurveys();
-                    coverFinished();
-                } else {
+            callAPI('getSurveys', { includeArchived: 'false', isAdmin: 'false' }, async function(data) {
+                if (generation !== surveyListGeneration) return;
+                if (!data.success || !Array.isArray(data.surveys)) {
                     const errorMsg = data.message || data.error || 'Unknown error';
-                    console.error('❌ Error:', errorMsg);
-                    container.innerHTML = `<div class="status-line bad">❌ Error loading surveys: ${errorMsg}</div>`;
+                    container.innerHTML = '<div class="status-line bad">Error loading surveys: ' + escapeHtml(errorMsg) + '</div><button class="glass-btn" type="button" onclick="loadSurveys()">Try again</button>';
                     if (window.PageLoader) PageLoader.fail('surveys', 'Surveys did not load', { retry: loadSurveys });
+                    return;
                 }
+                const surveys = data.surveys;
+                if (surveys.length && !isTestMode) {
+                    container.innerHTML = '<div class="loading-message"><div class="loading-spinner"></div><div>Checking which surveys are available to your household...</div></div>';
+                    if (window.PageLoader) PageLoader.note('Checking household participation…');
+                }
+
+                // Reuse the existing household check; do not infer completion from
+                // response totals or identity. Keep repeatable surveys and test mode.
+                // Limit concurrency to avoid flooding the shared Apps Script service.
+                const results = new Array(surveys.length);
+                let index = 0;
+                async function worker() {
+                    while (index < surveys.length && generation === surveyListGeneration) {
+                        const i = index++;
+                        const survey = surveys[i];
+                        if (isTestMode || survey.allowMultipleResponses === true) {
+                            results[i] = 'available';
+                            continue;
+                        }
+                        if (!currentUser || !currentUser.unit || !survey.surveyId) {
+                            results[i] = 'unknown';
+                            continue;
+                        }
+                        results[i] = await new Promise(resolve => {
+                            callAPI('getSurveyDetails', { surveyId: survey.surveyId, participant: currentUser.unit }, function(detail) {
+                                const checked = detail.success && detail.survey;
+                                if (!checked) resolve('unknown');
+                                else if (checked.allowMultipleResponses === true) resolve('available');
+                                else if (checked.alreadyResponded === true) resolve('completed');
+                                else if (checked.alreadyResponded === false) resolve('available');
+                                else resolve('unknown');
+                            });
+                        });
+                    }
+                }
+                await Promise.all(Array.from({length: Math.min(3, surveys.length)}, worker));
+                if (generation !== surveyListGeneration) return;
+                uncheckedSurveyIds = new Set(surveys.filter((survey, i) => results[i] === 'unknown').map(survey => survey.surveyId));
+                allSurveys = surveys.filter((survey, i) => results[i] === 'available').concat(surveys.filter((survey, i) => results[i] === 'unknown'));
+                renderSurveys();
+                coverFinished();
             }, coverRetryHint(surveyRetryHint(container)));
         }
 
@@ -518,17 +555,19 @@ html[data-lake-family="village"] .denied .glass-btn{background:var(--village-dar
         function renderSurveys() {
             const container = document.getElementById('surveyList');
             const count = document.getElementById('activeCount');
-            count.textContent = allSurveys.length ? allSurveys.length + (allSurveys.length === 1 ? ' active survey' : ' active surveys') : '';
+            const confirmed = allSurveys.filter(survey => !uncheckedSurveyIds.has(survey.surveyId)).length;
+            count.textContent = confirmed ? confirmed + (confirmed === 1 ? ' available survey' : ' available surveys') : '';
             if (allSurveys.length === 0) {
-                container.innerHTML = '<div class="empty-state"><div class="empty-state-icon">📊</div><div class="empty-state-title">No Active Surveys</div><div class="empty-state-description">There are currently no surveys available. Check back soon!</div></div>';
+                container.innerHTML = '<div class="empty-state"><div class="empty-state-icon">📊</div><div class="empty-state-title">You’re up to date</div><div class="empty-state-description">There are no surveys awaiting your response.</div></div>';
                 return;
             }
             function card(survey, index) {
                 const lead = index === 0;
+                const unchecked = uncheckedSurveyIds.has(survey.surveyId);
                 const dateLabel = survey.closeDate ? 'Closes: ' + formatDate(survey.closeDate) : 'Created: ' + formatDate(survey.createdDate);
                 return `<article class="survey-item ${lead ? 'survey-lead' : 'record-card'}" data-survey-index="${index}">
                     <div class="survey-item-header"><div class="survey-icon" aria-hidden="true">${escapeHtml(survey.icon || '📋')}</div>
-                    <div><h3 class="survey-title">${escapeHtml(survey.title)}</h3><span class="status-pill status-completed">Active</span></div></div>
+                    <div><h3 class="survey-title">${escapeHtml(survey.title)}</h3><span class="status-pill status-completed">${unchecked ? 'Status not confirmed' : 'Available'}</span></div></div>
                     <p class="survey-description">${escapeHtml(survey.description || 'No description available')}</p>
                     <div class="survey-meta">
                         <div class="survey-meta-item">📅 ${escapeHtml(dateLabel)}</div>
@@ -536,9 +575,9 @@ html[data-lake-family="village"] .denied .glass-btn{background:var(--village-dar
                         <div class="survey-meta-item">⏱️ ${escapeHtml(String(survey.estimatedTime || '~5 minutes'))}</div>
                         ${survey.isAnonymous ? '<div class="survey-meta-item">🔒 Anonymous</div>' : ''}
                     </div>
-                    <div class="survey-actions"><button type="button" class="btn-primary btn-block btn-take-survey">Take Survey →</button></div></article>`;
+                    <div class="survey-actions"><button type="button" class="btn-primary btn-block btn-take-survey">${unchecked ? 'Check Survey →' : 'Take Survey →'}</button></div></article>`;
             }
-            container.innerHTML = '<div class="survey-list' + (allSurveys.length === 1 ? ' single' : '') + '">' +
+            container.innerHTML = (uncheckedSurveyIds.size ? '<div class="status-line bad">We could not confirm the response status of every survey. You can check those surveys individually or <button class="glass-btn" type="button" onclick="loadSurveys()">Try again</button>.</div>' : '') + '<div class="survey-list' + (allSurveys.length === 1 ? ' single' : '') + '">' +
                 card(allSurveys[0], 0) + (allSurveys.length > 1 ? '<div class="survey-secondary">' + allSurveys.slice(1).map((survey, index) => card(survey, index + 1)).join('') + '</div>' : '') + '</div>';
             container.querySelectorAll('[data-survey-index]').forEach(item => {
                 const survey = allSurveys[Number(item.dataset.surveyIndex)];
@@ -551,6 +590,7 @@ html[data-lake-family="village"] .denied .glass-btn{background:var(--village-dar
 
         // LOAD SURVEY DETAILS
         function loadSurveyDetails(surveyId, button = null) {
+            ++surveyListGeneration;
             if (button) {
                 button.disabled = true;
                 button.textContent = 'Loading...';
