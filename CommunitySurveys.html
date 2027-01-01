@@ -158,6 +158,7 @@ CHANGES IN V2.0:
     <style>
 /* Village Voice, live survey views. */
 #pageContainer{width:100%}
+.survey-page .loading-message{color:var(--village-ink);font-weight:600}
 .survey-page #listView,.survey-page #surveyView{padding:0;margin:0;background:transparent;border:0;box-shadow:none}
 .survey-list-intro{display:flex;justify-content:space-between;align-items:flex-end;flex-wrap:wrap;gap:12px;margin-bottom:20px}
 .survey-list-intro h2{font-size:clamp(1.8rem,3.6vw,2.6rem);font-weight:730;letter-spacing:-.035em;line-height:1.1;margin:0 0 7px}
@@ -233,20 +234,23 @@ html[data-lake-family="village"] .denied .glass-btn{background:var(--village-dar
     <script>
         function startCover() {
             if (!window.PageLoader) return;
-            const oneSurvey = new URLSearchParams(window.location.search).get('survey');
+            const params = new URLSearchParams(window.location.search);
+            const oneSurvey = params.get('survey');
+            const steps = [{ id: 'surveys', loading: oneSurvey ? 'Loading the survey…' : 'Loading surveys…', done: oneSurvey ? 'Survey loaded' : 'Surveys loaded' }];
+            if (!oneSurvey && params.get('testMode') !== 'true') {
+                steps.push({ id: 'participation', loading: 'Checking household participation…', done: 'Survey availability checked' });
+            }
             PageLoader.start({
                 title: 'Community Surveys',
                 theme: 'boat',
                 backUrl: 'ResidentPortal.html',
-                steps: [oneSurvey
-                    ? { id: 'surveys', loading: 'Loading the survey\u2026', done: 'Survey loaded' }
-                    : { id: 'surveys', loading: 'Loading surveys\u2026', done: 'Surveys loaded' }]
+                steps: steps
             });
         }
         startCover();
 
         function coverFinished() {
-            if (window.PageLoader) { PageLoader.done('surveys'); PageLoader.finish(); }
+            if (window.PageLoader) { PageLoader.done('surveys'); PageLoader.done('participation'); PageLoader.finish(); }
         }
         function coverRetryHint(hint) {
             return function (info) {
@@ -275,7 +279,7 @@ html[data-lake-family="village"] .denied .glass-btn{background:var(--village-dar
                 <span id="activeCount"></span>
             </div>
             <div id="surveyList">
-                <div class="loading-message">
+                <div class="loading-message" role="status">
                     <div class="loading-spinner"></div>
                     <div>Loading surveys...</div>
                 </div>
@@ -495,7 +499,7 @@ html[data-lake-family="village"] .denied .glass-btn{background:var(--village-dar
             const generation = ++surveyListGeneration;
             const container = document.getElementById('surveyList');
             document.getElementById('activeCount').textContent = '';
-            container.innerHTML = '<div class="loading-message"><div class="loading-spinner"></div><div>Loading surveys...</div></div>';
+            container.innerHTML = '<div class="loading-message" role="status"><div class="loading-spinner"></div><div>Loading surveys...</div></div>';
 
             if (window.PageLoader) PageLoader.active('surveys');
 
@@ -509,8 +513,11 @@ html[data-lake-family="village"] .denied .glass-btn{background:var(--village-dar
                 }
                 const surveys = data.surveys;
                 if (surveys.length && !isTestMode) {
-                    container.innerHTML = '<div class="loading-message"><div class="loading-spinner"></div><div>Checking which surveys are available to your household...</div></div>';
-                    if (window.PageLoader) PageLoader.note('Checking household participation…');
+                    container.innerHTML = '<div class="loading-message" role="status"><div class="loading-spinner"></div><div>Checking which surveys are available to your household...</div></div>';
+                    if (window.PageLoader) {
+                        PageLoader.done('surveys');
+                        PageLoader.active('participation');
+                    }
                 }
 
                 // Reuse the existing household check; do not infer completion from
@@ -538,6 +545,8 @@ html[data-lake-family="village"] .denied .glass-btn{background:var(--village-dar
                                 else if (checked.alreadyResponded === true) resolve('completed');
                                 else if (checked.alreadyResponded === false) resolve('available');
                                 else resolve('unknown');
+                            }, function(info) {
+                                if (generation === surveyListGeneration) coverRetryHint(surveyRetryHint(container))(info);
                             });
                         });
                     }
@@ -596,7 +605,7 @@ html[data-lake-family="village"] .denied .glass-btn{background:var(--village-dar
                 button.textContent = 'Loading...';
             }
             const container = document.getElementById('questionsContainer');
-            container.innerHTML = '<div class="loading-message"><div class="loading-spinner"></div><div>Loading survey...</div></div>';
+            container.innerHTML = '<div class="loading-message" role="status"><div class="loading-spinner"></div><div>Loading survey...</div></div>';
             if (window.PageLoader) PageLoader.active('surveys');
 
             callAPI('getSurveyDetails', { surveyId: surveyId, participant: (currentUser && currentUser.unit) || '' }, function(data) {
