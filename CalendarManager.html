@@ -836,7 +836,7 @@ html[data-lake-page="calendar-manager"] .admin-repeat-grid select option{backgro
                     <select class="glass-select" id="adminRecurringPattern">
                         <option value="weekly">Weekly</option>
                         <option value="fortnightly">Fortnightly</option>
-                        <option value="monthly">Monthly (same weekday of month)</option>
+                        <option value="monthly">Monthly (same date each month)</option>
                     </select>
                 </div>
                 <div class="form-group">
@@ -848,7 +848,7 @@ html[data-lake-page="calendar-manager"] .admin-repeat-grid select option{backgro
                 Uses the Date/Start Time/End Time above for the first occurrence and
                 every one after it. Any occurrence that conflicts with an existing
                 booking is skipped, not rejected -- you'll get a summary of what was
-                created and what was skipped. Use Check Availability to preview conflicts across the series. Up to 52 occurrences per series.
+                created and what was skipped. Use Check Availability to preview conflicts across the series. Up to 52 occurrences per series. <strong>Monthly currently repeats the calendar date (e.g. the 6th), not the weekday. Recurrence by weekday requires a backend update.</strong>
             </p>
             <div class="btn-group">
                 <button class="glass-btn" onclick="clearAdminForm()">Clear</button>
@@ -933,7 +933,7 @@ html[data-lake-page="calendar-manager"] .admin-repeat-grid select option{backgro
                 <div class="guideline-content">
                     <p>Available from the Book tab — tick "Make this a recurring booking" to reveal
                     Pattern (Weekly / Fortnightly / Monthly) and an end date. The Date/Start Time/End
-                    Time fields above are used for every occurrence. Admin-only: residents can't
+                    Time fields above are used for every occurrence. Monthly currently repeats the same numbered day, not the weekday position. Admin-only: residents can't
                     create a recurring booking themselves.</p>
                     <div class="policy-item">
                         <strong>Conflicts skip, they don't block the series</strong>
@@ -1600,16 +1600,13 @@ function previewBookingDates(first, last, pattern) {
     if (!['single','weekly','fortnightly','monthly'].includes(pattern)) return [];
     if (pattern === 'single') return [first];
     const dates = [];
-    const weekday = start.getDay();
-    const ordinal = Math.floor((start.getDate() - 1) / 7);
+    // Current backend repeats day-of-month, as verified by live user testing.
+    // End-of-month rollover policy is not yet verified: do not predict those series.
+    if (pattern === "monthly" && start.getDate() > 28) return [];
     for (let n = 0; n < 600 && dates.length < 53; n++) {
         let d;
         if (pattern === 'monthly') {
-            const month = new Date(start.getFullYear(), start.getMonth() + n, 1, 12);
-            const day = 1 + (weekday - month.getDay() + 7) % 7 + ordinal * 7;
-            d = new Date(month.getFullYear(), month.getMonth(), day, 12);
-            if (month > end) break;
-            if (d.getMonth() !== month.getMonth()) continue; // no fifth weekday in this month
+            d = new Date(start.getFullYear(), start.getMonth() + n, start.getDate(), 12);
         } else {
             d = new Date(start);
             d.setDate(start.getDate() + n * (pattern === 'weekly' ? 7 : 14));
@@ -1658,6 +1655,7 @@ function checkAdminAvailability() {
     if (!date || !last) { error(recurring ? 'Select the first and last date for the series.' : 'Please select a date.'); return; }
     if (!startTime || !endTime || endTime <= startTime) { error('End time must be after start time.'); return; }
     if (last < date) { error('Until date must be on or after the start date.'); return; }
+    if (pattern === "monthly" && new Date(date + "T12:00:00").getDate() > 28) { error("Monthly availability preview for dates after the 28th is not yet verified. Check the calendar manually. No booking has been made."); return; }
     const dates = previewBookingDates(date, last, pattern);
     if (!dates.length || dates.length > 52) { error('Please choose a series of no more than 52 occurrences.'); return; }
     if (window.isCheckingAdminAvailability) return;
